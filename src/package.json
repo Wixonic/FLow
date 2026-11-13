@@ -1,0 +1,28 @@
+{
+	"name": "flow",
+	"displayName": "FLow",
+	"description": "Matrix enhanced homeserver and client with extra features and an integrated Discord mirror and replacement.",
+	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
+	"version": "0.0.0-0",
+	"license": "Wixonic Non-Commercial License",
+	"repository": "github:Wixonic/FLow",
+	"type": "module",
+	"private": true,
+	"workspaces": [
+		"app",
+		"discord",
+		"homeserver",
+		"web"
+	],
+	"engines": {
+		"node": ">=26.13.1"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {},
+	"devDependencies": {
+		"@types/node": "^26.6.6",
+		"typescript": "^7.0.2"
+	}
+}

@@ -1,0 +1,23 @@
+{
+	"name": "flow-homeserver",
+	"displayName": "FLow Homeserver",
+	"description": "Custom Matrix Homeserver.",
+	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
+	"version": "0.0.0-0",
+	"license": "Wixonic Non-Commercial License",
+	"repository": "github:Wixonic/FLow",
+	"type": "module",
+	"main": "./main.ts",
+	"engines": {
+		"node": ">=26.13.1"
+	},
+	"scripts": {
+		"start": "node ./main.ts",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {},
+	"devDependencies": {
+		"@types/node": "^26.6.6",
+		"typescript": "^7.0.2"
+	}
+}

@@ -35,7 +35,7 @@ v1 objectives:
 | ID | Decision | Rationale | Status |
 |---|---|---|---|
 | AD-01 | Matrix homeserver **built from scratch in TypeScript** | Rejects Synapse/Python/Docker; full control | Accepted |
-| AD-02 | Runtime **Node.js 22 or newer** (target 24) | Deno to Node migration is decided | Accepted |
+| AD-02 | Runtime **Node.js 26 or newer** | Deno to Node migration is decided | Accepted |
 | AD-03 | No federation in v1 | Removes state resolution v2, S2S and signatures | Accepted |
 | AD-04 | Remote communities through **multi-account** support in the client | Covers the need without S2S | Accepted |
 | AD-05 | Server name `flow.wixonic.fr`, base URL `https://api.flow.wixonic.fr` | `.well-known` delegation from Firebase | Accepted |
