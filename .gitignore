@@ -1,0 +1,7 @@
+node_modules/
+storage/
+
+secrets.js*
+
+*.log
+.DS_Store
