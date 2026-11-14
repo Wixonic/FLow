@@ -18,6 +18,8 @@
 		"node": ">=26.13.1"
 	},
 	"scripts": {
+		"homeserver": "npm run start --workspace=homeserver",
+		"dev:homeserver": "npm run dev:start --workspace=homeserver",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {},
