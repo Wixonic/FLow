@@ -3,7 +3,7 @@
 	"displayName": "FLow Homeserver",
 	"description": "Custom Matrix Homeserver.",
 	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
-	"version": "0.0.0-0",
+	"version": "0.0.0-1",
 	"license": "Wixonic Non-Commercial License",
 	"repository": "github:Wixonic/FLow",
 	"type": "module",

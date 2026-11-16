@@ -1,4 +1,6 @@
-export const colors = {
+import { Freezer } from "./freezer.ts";
+
+export const colors = Freezer.deepFreeze({
 	reset: "\x1b[0m",
 	bright: "\x1b[1m",
 	dim: "\x1b[2m",
@@ -28,7 +30,7 @@ export const colors = {
 	get warn(): string {
 		return this.yellow;
 	}
-};
+});
 
 export interface LoggerOptions {
 	displayDate: boolean;

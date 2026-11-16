@@ -3,7 +3,7 @@
 	"displayName": "FLow",
 	"description": "Matrix enhanced homeserver and client with extra features and an integrated Discord mirror and replacement.",
 	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
-	"version": "0.0.0-0",
+	"version": "0.0.0-1",
 	"license": "Wixonic Non-Commercial License",
 	"repository": "github:Wixonic/FLow",
 	"type": "module",
