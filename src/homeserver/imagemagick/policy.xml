@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policymap [
+	<!ELEMENT policymap (policy)*>
+	<!ELEMENT policy EMPTY>
+	<!ATTLIST policy
+		domain  NMTOKEN #REQUIRED
+		name    NMTOKEN #IMPLIED
+		pattern CDATA   #IMPLIED
+		rights  NMTOKEN #IMPLIED
+		stealth NMTOKEN #IMPLIED
+		value   CDATA   #IMPLIED
+	>
+]>
+<policymap>
+	<!-- Never let a decoded image trigger a network or external-program fetch. -->
+	<policy domain="delegate" rights="none" pattern="*" />
+	<policy domain="coder" rights="none" pattern="URL" />
+	<policy domain="coder" rights="none" pattern="HTTP" />
+	<policy domain="coder" rights="none" pattern="HTTPS" />
+	<policy domain="coder" rights="none" pattern="FTP" />
+	<policy domain="coder" rights="none" pattern="MVG" />
+	<policy domain="coder" rights="none" pattern="MSL" />
+	<policy domain="coder" rights="none" pattern="EPHEMERAL" />
+	<policy domain="coder" rights="none" pattern="SHOW" />
+	<policy domain="coder" rights="none" pattern="WIN" />
+	<policy domain="coder" rights="none" pattern="PLT" />
+
+	<!-- SVG is rejected by the upload path, but keep the coder disabled as a second line of defence. -->
+	<policy domain="coder" rights="none" pattern="SVG" />
+
+	<!-- Do not allow indirect file references such as @/etc/passwd. -->
+	<policy domain="path" rights="none" pattern="@*" />
+
+	<!-- Hard resource ceilings. The upload path also enforces size and pixel limits. -->
+	<policy domain="resource" name="memory" value="256MiB" />
+	<policy domain="resource" name="map" value="512MiB" />
+	<policy domain="resource" name="disk" value="1GiB" />
+	<policy domain="resource" name="time" value="20" />
+	<policy domain="resource" name="width" value="16384" />
+	<policy domain="resource" name="height" value="16384" />
+	<policy domain="resource" name="thread" value="2" />
+</policymap>

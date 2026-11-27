@@ -2,6 +2,7 @@ import { Freezer } from "../shared/freezer.ts";
 
 export const configuration = Freezer.deepFreeze({
 	server: {
+		name: "flow.wixonic.fr",
 		versions: [
 			"v1.1"
 		],
@@ -9,17 +10,139 @@ export const configuration = Freezer.deepFreeze({
 	},
 
 	request: {
-		identifierPattern: Object.freeze(/^[A-Za-z0-9._-]{8,128}$/)
+		identifierPattern: Object.freeze(/^[A-Za-z0-9._-]{8,128}$/),
+		maximumBodyBytes: 2 ** 20 // 1 Mo
+	},
+
+	media: {
+		identifierBytes: 16,
+		filenamePattern: Object.freeze(/^[^\u0000-\u001f\u007f/\\]{1,255}$/),
+		maximumUploadBytes: 256 * 1024 * 1024,
+		maximumImagePixels: 100_000_000,
+		maximumImageDimension: 4096,
+		imageQuality: 85,
+		thumbnail: {
+			defaultWidth: 96,
+			defaultHeight: 96,
+			maximumWidth: 1024,
+			maximumHeight: 1024
+		},
+		imagemagick: {
+			binary: "magick",
+			timeoutMilliseconds: 20_000,
+			maximumConcurrentJobs: 2,
+			memoryLimit: "256MiB",
+			mapLimit: "512MiB",
+			diskLimit: "1GiB"
+		},
+		previewUrl: {
+			timeoutMilliseconds: 10_000,
+			maximumBytes: 2 * 1024 * 1024,
+			maximumRedirects: 3,
+			allowedHosts: [] as string[]
+		},
+		retentionIntervalMilliseconds: 60_000
+	},
+
+	room: {
+		defaultVersion: "10",
+		availableVersions: {
+			"10": "stable"
+		},
+		identifierBytes: 16,
+		aliasPattern: Object.freeze(/^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/),
+		maximumNameLength: 256,
+		maximumTopicLength: 1024,
+		maximumAliasLength: 255,
+		maximumTagLength: 255,
+		powerLevels: {
+			ban: 50,
+			events: {},
+			eventsDefault: 0,
+			invite: 0,
+			kick: 50,
+			redact: 50,
+			stateDefault: 50,
+			usersDefault: 0
+		}
+	},
+
+	event: {
+		maximumTypeLength: 255,
+		maximumStateKeyLength: 255,
+		maximumTransactionIdentifierLength: 255,
+		maximumReasonLength: 1024
 	},
 
 	authentication: {
 		tokenPrefix: "flow_",
 		tokenBytes: 32,
-		deviceIdentifierBytes: 8
+		deviceIdentifierBytes: 8,
+		deviceIdentifierPattern: Object.freeze(/^[A-Za-z0-9._-]{1,64}$/),
+		password: {
+			minimumLength: 8,
+			maximumLength: 128,
+			saltBytes: 16,
+			keyLength: 32,
+			scrypt: {
+				N: 32768,
+				r: 8,
+				p: 1,
+				maxmem: 64 * 1024 * 1024
+			}
+		}
+	},
+
+	user: {
+		localpartPattern: Object.freeze(/^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/),
+		reservedLocalparts: [
+			"admin",
+			"system"
+		],
+		reservedLocalpartPrefixes: [
+			"_discord_",
+			"_flow_"
+		]
+	},
+
+	profile: {
+		maximumDisplayNameLength: 256
+	},
+
+	storage: {
+		directory: "storage",
+		databaseFileName: "flow.sqlite"
+	},
+
+	sync: {
+		defaultTimelineLimit: 20,
+		maximumTimelineLimit: 100,
+		maximumTimeoutMilliseconds: 30_000
+	},
+
+	messages: {
+		defaultLimit: 10,
+		maximumLimit: 100
+	},
+
+	directory: {
+		defaultLimit: 20,
+		maximumLimit: 100
+	},
+
+	userDirectory: {
+		defaultLimit: 20,
+		maximumLimit: 100
+	},
+
+	typing: {
+		defaultTimeoutMilliseconds: 30_000,
+		maximumTimeoutMilliseconds: 120_000
 	},
 
 	rateLimiting: {
 		enabled: true,
+		trustClientAddressHeader: true,
 		sourceAddress: {
 			capacity: 120,
 			windowMilliseconds: 60_000

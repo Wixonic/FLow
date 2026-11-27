@@ -1,4 +1,4 @@
-import { ErrorCode, ErrorDefault, HTTPCode } from "../../shared/error.ts";
+import { ErrorCode, ErrorDefault, HTTPCode, type ErrorResponseOptions } from "../../shared/error.ts";
 import { Freezer } from "../../shared/freezer.ts";
 import type { Logger } from "../../shared/logger.ts";
 
@@ -16,15 +16,6 @@ export type RouteListener = (
 	request: HomeserverRequest,
 	parameters: RouteParameters
 ) => Promise<Response | undefined> | Response | undefined;
-
-export interface ErrorResponseOptions {
-	errcode?: ErrorCode;
-	status?: number;
-	statusText?: string;
-	headers?: Headers | Record<string, string>;
-	cause?: unknown;
-	extra?: Record<string, unknown>;
-};
 
 export class ErrorResponse extends Error {
 	readonly errcode: ErrorCode;

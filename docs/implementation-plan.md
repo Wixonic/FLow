@@ -256,8 +256,9 @@ FLow/
 
 - [ ] `/upload`, `/download`, `/thumbnail`, `mxc://` URLs.
 - [ ] Content-addressed storage and deduplication.
-- [ ] Size limits, MIME sniffing, `Content-Disposition`.
-- [ ] Thumbnails through `sharp`.
+- [ ] 256 MiB upload limit, pixel limits, MIME sniffing, `Content-Disposition`.
+- [ ] Thumbnails and EXIF stripping through ImageMagick, with fallback.
+- [ ] Larger files handled outside the homeserver by Onion Storage Service.
 
 ### 8.7 E2EE (opaque server)
 
@@ -642,7 +643,10 @@ FLow/
 - [ ] `FLow` repository initialized with CI.
 - [ ] `package.json` and `tsconfig.json`.
 - [ ] Node migration.
-- [ ] Homeserver.
+- [x] Homeserver lot 1: login, profile, sync, devices, E2EE keys.
+- [x] Homeserver lot 2: rooms, messages, relations, receipts, tags.
+- [x] Homeserver lot 3: media upload, download, thumbnails, EXIF stripping, retention.
+- [x] Homeserver lot 4: E2EE keys, to-device messages, cross-signing, key backup, device list changes.
 - [ ] Everything else.
 
 ---

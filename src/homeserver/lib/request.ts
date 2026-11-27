@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 
 import { configuration } from "../config.ts";
 
@@ -57,10 +58,15 @@ export class HomeserverRequestAugmentation {
 	};
 
 	static getClientAddress(request: HomeserverRequest): string {
-		const injected = request.headers.get("x-client-ip");
-		if (injected) return HomeserverRequestAugmentation.normalizeAddress(injected);
+		if (!configuration.rateLimiting.trustClientAddressHeader) return "unknown";
 
-		return "unknown";
+		const injected = request.headers.get("x-client-ip");
+
+		if (!injected) return "unknown";
+
+		const normalized = HomeserverRequestAugmentation.normalizeAddress(injected);
+
+		return isIP(normalized) === 0 ? "unknown" : normalized;
 	};
 
 	private static normalizeAddress(address: string): string {

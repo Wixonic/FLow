@@ -4,26 +4,138 @@ import { logger, type Logger } from "../../shared/logger.ts";
 
 import { configuration } from "../config.ts";
 import { BaseComponent } from "../lib/base.ts";
+import { database } from "../lib/database.ts";
+import { parseStoredJsonObject, readJsonObject } from "../lib/json.ts";
+import { getDummyPasswordHash, verifyPassword } from "../lib/password.ts";
 import { RateLimiter } from "../lib/rate-limit.ts";
 import { HomeserverRequestAugmentation, type HomeserverRequest } from "../lib/request.ts";
+import { roomQueue } from "../lib/room-queue.ts";
 import { ErrorResponse, Route, RouteStatus, Router, type RouteParameters } from "../lib/route.ts";
+import { stream } from "../lib/stream.ts";
 
+import { AccountData } from "./account-data.ts";
 import { Client } from "./client.ts";
+import { Device } from "./device.ts";
+import { Encryption } from "./encryption.ts";
+import { Event } from "./event.ts";
+import { Filter } from "./filter.ts";
+import { Media } from "./media.ts";
+import { Receipt } from "./receipt.ts";
+import { Room } from "./room.ts";
+import { RoomAccountData } from "./room-account-data.ts";
+import { Synchronizer, type SyncFilterOptions } from "./synchronizer.ts";
+import { Tag } from "./tag.ts";
+import { Transaction } from "./transaction.ts";
+import { typing } from "./typing.ts";
+import { User } from "./user.ts";
 
 export class Server extends BaseComponent {
 	private static readonly routes: readonly Route[] = Freezer.deepFreeze([
-		Route.get("/_matrix/client/versions", (logger, server) => Response.json({
-			unstable_features: server.unstableFeatures,
-			versions: server.versions
-		}), false, false),
-		Route.get("/_matrix/client/v3/login", (logger, server) => Response.json({
-			flows: []
-		}), true, false)
+		Route.get("/_matrix/client/versions", Server.handleVersions, false, false),
+		Route.get("/_matrix/client/v3/login", Server.handleLoginFlows, false, false),
+		Route.post("/_matrix/client/v3/login", Server.handleLogin, true, false),
+		Route.get("/_matrix/client/v3/account/whoami", Server.handleWhoAmI),
+		Route.post("/_matrix/client/v3/logout", Server.handleLogout),
+		Route.post("/_matrix/client/v3/logout/all", Server.handleLogoutAll),
+		Route.get("/_matrix/client/v3/capabilities", Server.handleCapabilities),
+		Route.get("/_matrix/client/v3/pushrules", Server.handlePushRules),
+		Route.post("/_matrix/client/v3/user/:userIdentifier/filter", Server.handleCreateFilter),
+		Route.get("/_matrix/client/v3/user/:userIdentifier/filter/:filterIdentifier", Server.handleGetFilter),
+		Route.get("/_matrix/client/v3/sync", Server.handleSync),
+		Route.get("/_matrix/client/v3/joined_rooms", Server.handleJoinedRooms),
+		Route.get("/_matrix/client/v3/profile/:userIdentifier", Server.handleGetProfile, true, false),
+		Route.get("/_matrix/client/v3/profile/:userIdentifier/displayname", Server.handleGetDisplayName, true, false),
+		Route.put("/_matrix/client/v3/profile/:userIdentifier/displayname", Server.handleSetDisplayName),
+		Route.get("/_matrix/client/v3/profile/:userIdentifier/avatar_url", Server.handleGetAvatarUrl, true, false),
+		Route.put("/_matrix/client/v3/profile/:userIdentifier/avatar_url", Server.handleSetAvatarUrl),
+		Route.get("/_matrix/client/v3/user/:userIdentifier/account_data/:type", Server.handleGetAccountData),
+		Route.put("/_matrix/client/v3/user/:userIdentifier/account_data/:type", Server.handleSetAccountData),
+		Route.get("/_matrix/client/v3/devices", Server.handleGetDevices),
+		Route.get("/_matrix/client/v3/devices/:deviceIdentifier", Server.handleGetDevice),
+		Route.put("/_matrix/client/v3/devices/:deviceIdentifier", Server.handleUpdateDevice),
+		Route.delete("/_matrix/client/v3/devices/:deviceIdentifier", Server.handleDeleteDevice),
+		Route.get("/_matrix/client/v3/account/3pid", Server.handleGetThirdPartyIdentifiers),
+		Route.get("/_matrix/client/v3/thirdparty/protocols", Server.handleThirdPartyProtocols),
+		Route.get("/_matrix/client/v3/voip/turnServer", Server.handleTurnServer),
+		Route.post("/_matrix/client/v3/keys/upload", Server.handleKeysUpload),
+		Route.post("/_matrix/client/v3/keys/query", Server.handleKeysQuery),
+		Route.post("/_matrix/client/v3/keys/claim", Server.handleKeysClaim),
+		Route.put("/_matrix/client/v3/sendToDevice/:eventType/:transactionIdentifier", Server.handleSendToDevice),
+		Route.post("/_matrix/client/v3/keys/device_signing/upload", Server.handleDeviceSigningUpload),
+		Route.post("/_matrix/client/v3/keys/signatures/upload", Server.handleSignaturesUpload),
+		Route.get("/_matrix/client/v3/room_keys/version", Server.handleGetRoomKeysVersion),
+		Route.post("/_matrix/client/v3/room_keys/version", Server.handleCreateRoomKeysVersion),
+		Route.put("/_matrix/client/v3/room_keys/version/:version", Server.handleUpdateRoomKeysVersion),
+		Route.delete("/_matrix/client/v3/room_keys/version/:version", Server.handleDeleteRoomKeysVersion),
+		Route.put("/_matrix/client/v3/room_keys/keys", Server.handlePutRoomKeys),
+		Route.get("/_matrix/client/v3/room_keys/keys", Server.handleGetRoomKeys),
+		Route.delete("/_matrix/client/v3/room_keys/keys", Server.handleDeleteRoomKeys),
+		Route.put("/_matrix/client/v3/room_keys/keys/:roomIdentifier", Server.handlePutRoomKeys),
+		Route.get("/_matrix/client/v3/room_keys/keys/:roomIdentifier", Server.handleGetRoomKeys),
+		Route.delete("/_matrix/client/v3/room_keys/keys/:roomIdentifier", Server.handleDeleteRoomKeys),
+		Route.put("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handlePutRoomKeys),
+		Route.get("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handleGetRoomKeys),
+		Route.delete("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handleDeleteRoomKeys),
+
+		Route.post("/_matrix/media/v3/upload", Server.handleMediaUpload),
+		Route.get("/_matrix/media/v3/config", Server.handleMediaConfig, true, false),
+		Route.get("/_matrix/media/v3/download/:serverName/:mediaIdentifier", Server.handleMediaDownload, true, false),
+		Route.get("/_matrix/media/v3/download/:serverName/:mediaIdentifier/:fileName", Server.handleMediaDownload, true, false),
+		Route.get("/_matrix/media/v3/thumbnail/:serverName/:mediaIdentifier", Server.handleMediaThumbnail, true, false),
+		Route.get("/_matrix/media/v3/preview_url", Server.handleMediaPreviewUrl),
+		Route.get("/_matrix/client/v1/media/config", Server.handleMediaConfig),
+		Route.get("/_matrix/client/v1/media/download/:serverName/:mediaIdentifier", Server.handleMediaDownload),
+		Route.get("/_matrix/client/v1/media/download/:serverName/:mediaIdentifier/:fileName", Server.handleMediaDownload),
+		Route.get("/_matrix/client/v1/media/thumbnail/:serverName/:mediaIdentifier", Server.handleMediaThumbnail),
+		Route.get("/_matrix/client/v1/media/preview_url", Server.handleMediaPreviewUrl),
+
+		Route.post("/_matrix/client/v3/createRoom", Server.handleCreateRoom),
+		Route.get("/_matrix/client/v3/directory/room/:roomAlias", Server.handleGetRoomAlias, true, false),
+		Route.put("/_matrix/client/v3/directory/room/:roomAlias", Server.handleSetRoomAlias),
+		Route.delete("/_matrix/client/v3/directory/room/:roomAlias", Server.handleDeleteRoomAlias),
+		Route.get("/_matrix/client/v3/publicRooms", Server.handlePublicRooms, true, false),
+		Route.get("/_matrix/client/v1/rooms/:roomIdentifier/hierarchy", Server.handleHierarchy),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/state", Server.handleGetRoomState),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/state/:eventType", Server.handleGetRoomStateEvent),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/state/:eventType/:stateKey", Server.handleGetRoomStateEvent),
+		Route.put("/_matrix/client/v3/rooms/:roomIdentifier/state/:eventType", Server.handleSetRoomStateEvent),
+		Route.put("/_matrix/client/v3/rooms/:roomIdentifier/state/:eventType/:stateKey", Server.handleSetRoomStateEvent),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/members", Server.handleGetRoomMembers),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/joined_members", Server.handleGetJoinedMembers),
+		Route.post("/_matrix/client/v3/join/:roomIdentifierOrAlias", Server.handleJoinRoomByIdentifier),
+		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/join", Server.handleJoinRoom),
+		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/leave", Server.handleLeaveRoom),
+		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/forget", Server.handleForgetRoom),
+		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/invite", Server.handleInviteUser),
+		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/kick", Server.handleKickUser),
+		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/ban", Server.handleBanUser),
+		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/unban", Server.handleUnbanUser),
+		Route.put("/_matrix/client/v3/rooms/:roomIdentifier/send/:eventType/:transactionIdentifier", Server.handleSendEvent),
+		Route.put("/_matrix/client/v3/rooms/:roomIdentifier/redact/:eventIdentifier/:transactionIdentifier", Server.handleRedactEvent),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/messages", Server.handleMessages),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/context/:eventIdentifier", Server.handleContext),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/event/:eventIdentifier", Server.handleGetEvent),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/relations/:eventIdentifier", Server.handleRelations),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/relations/:eventIdentifier/:relationType", Server.handleRelations),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/relations/:eventIdentifier/:relationType/:eventType", Server.handleRelations),
+		Route.put("/_matrix/client/v3/rooms/:roomIdentifier/typing/:userIdentifier", Server.handleTyping),
+		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/receipt/:receiptType/:eventIdentifier", Server.handleReceipt),
+		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/read_markers", Server.handleReadMarkers),
+		Route.get("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/tags", Server.handleGetTags),
+		Route.put("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/tags/:tag", Server.handleSetTag),
+		Route.delete("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/tags/:tag", Server.handleDeleteTag),
+		Route.get("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/account_data/:type", Server.handleGetRoomAccountData),
+		Route.put("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/account_data/:type", Server.handleSetRoomAccountData),
+		Route.post("/_matrix/client/v3/user_directory/search", Server.handleUserDirectorySearch)
 	]);
 
 	readonly versions = configuration.server.versions;
 
 	readonly unstableFeatures = configuration.server.unstableFeatures;
+
+	readonly roomVersions = configuration.room;
+
+	readonly synchronizer = new Synchronizer();
 
 	private readonly router = new Router();
 
@@ -66,6 +178,1494 @@ export class Server extends BaseComponent {
 			case RouteStatus.Matched:
 				return this.handleRoute(logger, match.route, request, match.parameters);
 		}
+	};
+
+	private static handleVersions(logger: Logger, server: Server): Response {
+		return Response.json({
+			unstable_features: server.unstableFeatures,
+			versions: server.versions
+		});
+	};
+
+	private static handleLoginFlows(): Response {
+		return Response.json({
+			flows: [
+				{
+					type: "m.login.password"
+				}
+			]
+		});
+	};
+
+	private static async handleLogin(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const body = await readJsonObject(request);
+
+		if (body.type !== "m.login.password") throw new ErrorResponse("Unsupported login type.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		const userIdentifierValue = Server.readLoginIdentifier(body);
+		const user = User.resolve(userIdentifierValue);
+		const password = body.password;
+
+		if (typeof password !== "string") throw new ErrorResponse("Missing password.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		if (!user || user.isGhost || user.isDeactivated || user.passwordHash === null) {
+			await verifyPassword(password, await getDummyPasswordHash());
+
+			throw new ErrorResponse("Invalid username or password.", {
+				errcode: ErrorCode.Forbidden
+			});
+		}
+
+		if (!await verifyPassword(password, user.passwordHash)) throw new ErrorResponse("Invalid username or password.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		let deviceIdentifier: string | undefined;
+
+		if (body.device_id !== undefined && body.device_id !== null) {
+			if (typeof body.device_id !== "string") throw new ErrorResponse("Invalid device identifier.", {
+				errcode: ErrorCode.InvalidParameter
+			});
+
+			deviceIdentifier = Device.validateIdentifier(body.device_id);
+		}
+
+		let deviceDisplayName: string | null | undefined;
+
+		if (body.initial_device_display_name !== undefined) {
+			if (typeof body.initial_device_display_name !== "string") throw new ErrorResponse("Invalid device display name.", {
+				errcode: ErrorCode.InvalidParameter
+			});
+
+			if (body.initial_device_display_name.length > configuration.profile.maximumDisplayNameLength) throw new ErrorResponse("The device display name is too long.", {
+				errcode: ErrorCode.InvalidParameter
+			});
+
+			deviceDisplayName = body.initial_device_display_name;
+		}
+
+		const credentials = Client.create({
+			userIdentifier: user.userIdentifier,
+			deviceIdentifier,
+			deviceDisplayName
+		}, logger);
+
+		return Response.json({
+			user_id: user.userIdentifier,
+			access_token: credentials.accessToken,
+			device_id: credentials.client.deviceIdentifier
+		});
+	};
+
+	private static readLoginIdentifier(body: Record<string, unknown>): string {
+		const identifier = body.identifier;
+
+		if (identifier !== undefined) {
+			if (typeof identifier !== "object" || identifier === null || Array.isArray(identifier)) throw new ErrorResponse("Invalid identifier.", {
+				errcode: ErrorCode.BadJson
+			});
+
+			const identifierRecord = identifier as Record<string, unknown>;
+
+			if (identifierRecord.type !== "m.id.user") throw new ErrorResponse("Unsupported identifier type.", {
+				errcode: ErrorCode.Forbidden
+			});
+
+			if (typeof identifierRecord.user !== "string") throw new ErrorResponse("Missing user identifier.", {
+				errcode: ErrorCode.BadJson
+			});
+
+			return identifierRecord.user;
+		}
+
+		if (typeof body.user === "string") return body.user;
+
+		throw new ErrorResponse("Missing user identifier.", {
+			errcode: ErrorCode.BadJson
+		});
+	};
+
+	private static handleWhoAmI(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		const client = Client.require(request);
+
+		return Response.json({
+			user_id: client.userIdentifier,
+			device_id: client.deviceIdentifier,
+			is_guest: false
+		});
+	};
+
+	private static handleLogout(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		Client.revokeFromRequest(request);
+
+		return Response.json({});
+	};
+
+	private static handleLogoutAll(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		const client = Client.require(request);
+
+		Client.revokeAll(client.userIdentifier);
+
+		return Response.json({});
+	};
+
+	private static handleCapabilities(logger: Logger, server: Server): Response {
+		return Response.json({
+			capabilities: {
+				"m.room_versions": {
+					default: server.roomVersions.defaultVersion,
+					available: server.roomVersions.availableVersions
+				},
+				"m.change_password": {
+					enabled: true
+				},
+				"m.set_displayname": {
+					enabled: true
+				},
+				"m.set_avatar_url": {
+					enabled: true
+				},
+				"m.3pid_changes": {
+					enabled: false
+				}
+			}
+		});
+	};
+
+	private static handlePushRules(logger: Logger, server: Server): Response {
+		return Response.json({
+			global: {
+				content: [],
+				override: [],
+				room: [],
+				sender: [],
+				underride: []
+			}
+		});
+	};
+
+	private static async handleCreateFilter(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const content = await readJsonObject(request);
+
+		return Response.json({
+			filter_id: Filter.create(client.userIdentifier, content)
+		});
+	};
+
+	private static handleGetFilter(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const content = Filter.find(client.userIdentifier, parameters.filterIdentifier ?? "");
+
+		if (!content) throw new ErrorResponse("Filter not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Response.json(content);
+	};
+
+	private static async handleSync(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+		const url = new URL(request.url);
+		const sinceText = url.searchParams.get("since");
+
+		let since: number | undefined;
+
+		if (sinceText !== null) {
+			const parsedSince = Number(sinceText);
+
+			if (!Number.isSafeInteger(parsedSince) || parsedSince < 0) throw new ErrorResponse("Invalid since parameter.", {
+				errcode: ErrorCode.UnknownPosition
+			});
+
+			if (parsedSince > stream.current()) throw new ErrorResponse("Unknown sync position.", {
+				errcode: ErrorCode.UnknownPosition
+			});
+
+			since = parsedSince;
+		}
+
+		const timeoutText = url.searchParams.get("timeout");
+
+		let timeoutMilliseconds = 0;
+
+		if (timeoutText !== null) {
+			const parsedTimeout = Number(timeoutText);
+
+			if (Number.isFinite(parsedTimeout) && parsedTimeout > 0) timeoutMilliseconds = Math.min(Math.floor(parsedTimeout), configuration.sync.maximumTimeoutMilliseconds);
+		}
+
+		const fullState = url.searchParams.get("full_state") === "true";
+		const filter = Server.readSyncFilter(client, url.searchParams.get("filter"));
+
+		return Response.json(await server.synchronizer.synchronize({
+			userIdentifier: client.userIdentifier,
+			deviceIdentifier: client.deviceIdentifier,
+			since,
+			timeoutMilliseconds,
+			fullState,
+			filter
+		}));
+	};
+
+	private static readSyncFilter(client: Client, filterParameter: string | null): SyncFilterOptions {
+		const defaultFilter: SyncFilterOptions = {
+			timelineLimit: configuration.sync.defaultTimelineLimit,
+			containsUrl: false,
+			lazyLoadMembers: false,
+			includeLeave: false
+		};
+
+		if (filterParameter === null) return defaultFilter;
+
+		let filter: Record<string, unknown>;
+
+		if (filterParameter.startsWith("{")) {
+			let parsedFilter: unknown;
+
+			try {
+				parsedFilter = JSON.parse(filterParameter);
+			} catch (error) {
+				throw new ErrorResponse("The filter is not valid JSON.", {
+					errcode: ErrorCode.InvalidParameter,
+					cause: error
+				});
+			}
+
+			if (typeof parsedFilter !== "object" || parsedFilter === null || Array.isArray(parsedFilter)) throw new ErrorResponse("The filter must be a JSON object.", {
+				errcode: ErrorCode.InvalidParameter
+			});
+
+			filter = parsedFilter as Record<string, unknown>;
+		} else {
+			const storedFilter = Filter.find(client.userIdentifier, filterParameter);
+
+			if (!storedFilter) throw new ErrorResponse("Unknown filter.", {
+				errcode: ErrorCode.Unknown,
+				status: HTTPCode.BadRequest.Status
+			});
+
+			filter = storedFilter;
+		}
+
+		const room = Server.readOptionalObject(filter.room);
+		const timeline = Server.readOptionalObject(room?.timeline);
+		const state = Server.readOptionalObject(room?.state);
+		const timelineLimit = timeline?.limit === undefined
+			? configuration.sync.defaultTimelineLimit
+			: Server.readInteger(timeline.limit, "timeline limit", 1, configuration.sync.maximumTimelineLimit);
+
+		return {
+			timelineLimit,
+			timelineTypes: Server.readOptionalStringArray(timeline?.types),
+			timelineNotTypes: Server.readOptionalStringArray(timeline?.not_types),
+			containsUrl: timeline?.contains_url === true,
+			lazyLoadMembers: state?.lazy_load_members === true,
+			includeLeave: room?.include_leave === true
+		};
+	};
+
+	private static handleJoinedRooms(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		const client = Client.require(request);
+
+		return Response.json({
+			joined_rooms: server.synchronizer.getJoinedRoomIdentifiers(client.userIdentifier)
+		});
+	};
+
+	private static handleGetProfile(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const user = User.resolve(parameters.userIdentifier ?? "");
+
+		if (!user) throw new ErrorResponse("User not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Response.json(user.toProfile());
+	};
+
+	private static handleGetDisplayName(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const user = User.resolve(parameters.userIdentifier ?? "");
+
+		if (!user) throw new ErrorResponse("User not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Response.json(user.displayName === null ? {} : {
+			displayname: user.displayName
+		});
+	};
+
+	private static async handleSetDisplayName(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const body = await readJsonObject(request);
+
+		if (!("displayname" in body)) throw new ErrorResponse("Missing displayname.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		User.updateDisplayName(client.userIdentifier, User.validateDisplayName(body.displayname));
+
+		return Response.json({});
+	};
+
+	private static handleGetAvatarUrl(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const user = User.resolve(parameters.userIdentifier ?? "");
+
+		if (!user) throw new ErrorResponse("User not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Response.json(user.avatarUrl === null ? {} : {
+			avatar_url: user.avatarUrl
+		});
+	};
+
+	private static async handleSetAvatarUrl(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const body = await readJsonObject(request);
+
+		if (!("avatar_url" in body)) throw new ErrorResponse("Missing avatar_url.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		User.updateAvatarUrl(client.userIdentifier, User.validateAvatarUrl(body.avatar_url));
+
+		return Response.json({});
+	};
+
+	private static handleGetAccountData(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const content = AccountData.get(client.userIdentifier, parameters.type ?? "");
+
+		if (!content) throw new ErrorResponse("Account data not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Response.json(content);
+	};
+
+	private static async handleSetAccountData(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const type = parameters.type ?? "";
+
+		if (type === "") throw new ErrorResponse("Missing account data type.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		AccountData.set(client.userIdentifier, type, await readJsonObject(request));
+
+		return Response.json({});
+	};
+
+	private static handleGetDevices(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		const client = Client.require(request);
+
+		return Response.json({
+			devices: Device.list(client.userIdentifier).map((device) => device.toInformation())
+		});
+	};
+
+	private static handleGetDevice(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const device = Device.find(client.userIdentifier, parameters.deviceIdentifier ?? "");
+
+		if (!device) throw new ErrorResponse("Device not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Response.json(device.toInformation());
+	};
+
+	private static async handleUpdateDevice(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const deviceIdentifier = parameters.deviceIdentifier ?? "";
+
+		Device.require(client.userIdentifier, deviceIdentifier);
+
+		const body = await readJsonObject(request);
+
+		if (!("display_name" in body)) throw new ErrorResponse("Missing display_name.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		let displayName: string | null;
+
+		if (body.display_name === null) displayName = null;
+		else if (typeof body.display_name === "string") {
+			if (body.display_name.length > configuration.profile.maximumDisplayNameLength) throw new ErrorResponse("The display name is too long.", {
+				errcode: ErrorCode.InvalidParameter
+			});
+
+			displayName = body.display_name;
+		} else throw new ErrorResponse("The display name must be a string or null.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		Device.updateDisplayName(client.userIdentifier, deviceIdentifier, displayName);
+
+		Encryption.notifyDeviceListChange(client.userIdentifier);
+
+		return Response.json({});
+	};
+
+	private static handleDeleteDevice(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const deviceIdentifier = parameters.deviceIdentifier ?? "";
+
+		Device.require(client.userIdentifier, deviceIdentifier);
+
+		database.transaction(() => {
+			Client.revokeDevice(client.userIdentifier, deviceIdentifier);
+			Device.delete(client.userIdentifier, deviceIdentifier);
+		});
+
+		Encryption.notifyDeviceListChange(client.userIdentifier);
+
+		return Response.json({});
+	};
+
+	private static handleGetThirdPartyIdentifiers(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		return Response.json({
+			threepids: []
+		});
+	};
+
+	private static handleThirdPartyProtocols(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		return Response.json({});
+	};
+
+	private static handleTurnServer(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		return Response.json({});
+	};
+
+	private static async handleKeysUpload(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+		const body = await readJsonObject(request);
+
+		if (body.device_keys !== undefined) {
+			Encryption.uploadDeviceKeys(client.userIdentifier, client.deviceIdentifier, Encryption.requireObject(body.device_keys, "The device_keys field"));
+		}
+
+		if (body.one_time_keys !== undefined) {
+			Encryption.uploadOneTimeKeys(client.userIdentifier, client.deviceIdentifier, Encryption.requireObject(body.one_time_keys, "The one_time_keys field"));
+		}
+
+		return Response.json({
+			one_time_key_counts: Encryption.countOneTimeKeys(client.userIdentifier, client.deviceIdentifier)
+		});
+	};
+
+	private static async handleKeysQuery(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		Client.require(request);
+
+		const body = await readJsonObject(request);
+
+		return Response.json(Encryption.queryDeviceKeys(Encryption.requireObject(body.device_keys, "The device_keys field")));
+	};
+
+	private static async handleKeysClaim(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		Client.require(request);
+
+		const body = await readJsonObject(request);
+
+		return Response.json(Encryption.claimOneTimeKeys(Encryption.requireObject(body.one_time_keys, "The one_time_keys field")));
+	};
+
+	private static async handleSendToDevice(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const eventType = parameters.eventType ?? "";
+		const transactionIdentifier = Event.validateTransactionIdentifier(parameters.transactionIdentifier ?? "");
+
+		if (eventType === "") throw new ErrorResponse("Missing event type.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		const existing = Transaction.find(client.userIdentifier, client.deviceIdentifier, transactionIdentifier);
+
+		if (existing) return Response.json(existing.response === null ? {} : Server.readTransactionResponse(existing.response));
+
+		const body = await readJsonObject(request);
+
+		database.transaction(() => {
+			Encryption.queueToDevice(client.userIdentifier, eventType, Encryption.requireObject(body.messages, "The messages field"));
+			Transaction.save(client.userIdentifier, client.deviceIdentifier, transactionIdentifier, null, {});
+		});
+
+		return Response.json({});
+	};
+
+	private static async handleDeviceSigningUpload(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+
+		Encryption.storeCrossSigning(client.userIdentifier, await readJsonObject(request));
+
+		return Response.json({});
+	};
+
+	private static async handleSignaturesUpload(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+
+		Encryption.storeSignatures(client.userIdentifier, await readJsonObject(request));
+
+		return Response.json({});
+	};
+
+	private static handleGetRoomKeysVersion(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		const client = Client.require(request);
+		const url = new URL(request.url);
+		const version = url.searchParams.get("version") || undefined;
+
+		return Response.json(Encryption.readRoomKeyVersion(client.userIdentifier, version));
+	};
+
+	private static async handleCreateRoomKeysVersion(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+
+		return Response.json(Encryption.createRoomKeyVersion(client.userIdentifier, await readJsonObject(request)));
+	};
+
+	private static async handleUpdateRoomKeysVersion(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const version = parameters.version ?? "";
+
+		if (version === "") throw new ErrorResponse("Missing version.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		return Response.json(Encryption.updateRoomKeyVersion(client.userIdentifier, version, await readJsonObject(request)));
+	};
+
+	private static handleDeleteRoomKeysVersion(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const version = parameters.version ?? "";
+
+		if (version === "") throw new ErrorResponse("Missing version.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		return Response.json(Encryption.deleteRoomKeyVersion(client.userIdentifier, version));
+	};
+
+	private static handleGetRoomKeys(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const version = new URL(request.url).searchParams.get("version") || undefined;
+
+		return Response.json(Encryption.readRoomKeys(client.userIdentifier, {
+			version,
+			roomIdentifier: parameters.roomIdentifier,
+			sessionIdentifier: parameters.sessionIdentifier
+		}));
+	};
+
+	private static async handlePutRoomKeys(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const version = new URL(request.url).searchParams.get("version") || undefined;
+		const body = await readJsonObject(request);
+
+		return Response.json(Encryption.writeRoomKeys(client.userIdentifier, {
+			version,
+			roomIdentifier: parameters.roomIdentifier,
+			sessionIdentifier: parameters.sessionIdentifier
+		}, body));
+	};
+
+	private static handleDeleteRoomKeys(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const version = new URL(request.url).searchParams.get("version") || undefined;
+
+		return Response.json(Encryption.deleteRoomKeys(client.userIdentifier, {
+			version,
+			roomIdentifier: parameters.roomIdentifier,
+			sessionIdentifier: parameters.sessionIdentifier
+		}));
+	};
+
+	private static async handleMediaUpload(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+		const url = new URL(request.url);
+		const filename = Media.validateFilename(url.searchParams.get("filename"));
+		const declaredContentType = Media.validateDeclaredContentType(request.headers.get("content-type"));
+		const contentLength = request.headers.get("content-length");
+		const declaredLength = contentLength === null ? undefined : Number(contentLength);
+
+		const result = await Media.upload({
+			uploader: client.userIdentifier,
+			filename,
+			declaredContentType,
+			declaredLength: declaredLength !== undefined && Number.isSafeInteger(declaredLength) && declaredLength >= 0 ? declaredLength : undefined,
+			body: request.body
+		});
+
+		return Response.json({
+			content_uri: result.contentUri
+		});
+	};
+
+	private static handleMediaConfig(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		return Response.json({
+			"m.upload.size": configuration.media.maximumUploadBytes
+		});
+	};
+
+	private static async handleMediaDownload(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const media = Media.require(parameters.serverName ?? "", parameters.mediaIdentifier ?? "");
+
+		return Media.response(media);
+	};
+
+	private static async handleMediaThumbnail(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const media = Media.require(parameters.serverName ?? "", parameters.mediaIdentifier ?? "");
+		const url = new URL(request.url);
+		const width = Server.readIntegerQuery(url, "width", configuration.media.thumbnail.defaultWidth, 1, configuration.media.thumbnail.maximumWidth);
+		const height = Server.readIntegerQuery(url, "height", configuration.media.thumbnail.defaultHeight, 1, configuration.media.thumbnail.maximumHeight);
+		const method = url.searchParams.get("method") === "crop" ? "crop" : "scale";
+		const thumbnail = await Media.thumbnail(media, width, height, method);
+
+		if (!thumbnail) {
+			if (Media.isImage(media) && !Media.isEncrypted(media)) return Media.response(media);
+
+			throw new ErrorResponse("Thumbnail not found.", {
+				errcode: ErrorCode.NotFound
+			});
+		}
+
+		return Media.thumbnailResponse(thumbnail);
+	};
+
+	private static async handleMediaPreviewUrl(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const url = new URL(request.url);
+		const target = url.searchParams.get("url");
+
+		if (!target) throw new ErrorResponse("Missing preview URL.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		return Response.json(await Media.previewUrl(target, logger));
+	};
+
+	private static async handleCreateRoom(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+		const body = await readJsonObject(request);
+
+		if (body.room_version !== undefined && body.room_version !== configuration.room.defaultVersion) throw new ErrorResponse("Unsupported room version.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		const visibility = body.visibility === undefined
+			? "private"
+			: Server.readEnum(body.visibility, ["public", "private"], "visibility") as "public" | "private";
+
+		const preset = body.preset === undefined
+			? undefined
+			: Server.readEnum(body.preset, ["private_chat", "public_chat", "trusted_private_chat"], "preset") as "private_chat" | "public_chat" | "trusted_private_chat";
+
+		const aliasLocalpart = body.room_alias_name === undefined ? undefined : Room.validateAliasLocalpart(body.room_alias_name);
+		const name = body.name === undefined ? undefined : Room.validateName(body.name);
+		const topic = body.topic === undefined ? undefined : Room.validateTopic(body.topic);
+		const invite = Server.readStringArray(body.invite, "invite");
+		const initialState = Server.readInitialState(body.initial_state);
+		const creationContent = body.creation_content === undefined ? {} : Server.readObject(body.creation_content, "creation_content");
+		const powerLevelContentOverride = body.power_level_content_override === undefined ? undefined : Server.readObject(body.power_level_content_override, "power_level_content_override");
+
+		const room = Room.create({
+			creatorIdentifier: client.userIdentifier,
+			visibility,
+			preset,
+			aliasLocalpart,
+			name,
+			topic,
+			invite,
+			initialState,
+			creationContent,
+			powerLevelContentOverride,
+			isDirect: body.is_direct === true
+		});
+
+		return Response.json({
+			room_id: room.roomIdentifier
+		});
+	};
+
+	private static handleGetRoomAlias(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const alias = Room.validateAlias(parameters.roomAlias ?? "");
+		const room = Room.findByAlias(alias);
+
+		if (!room) throw new ErrorResponse("Room alias not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Response.json({
+			room_id: room.roomIdentifier,
+			servers: [configuration.server.name]
+		});
+	};
+
+	private static async handleSetRoomAlias(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const alias = Room.validateAlias(parameters.roomAlias ?? "");
+		const body = await readJsonObject(request);
+		const roomIdentifier = Server.readString(body.room_id, "room_id");
+		const room = Room.require(roomIdentifier);
+
+		Room.setAlias(alias, room, client.userIdentifier);
+
+		return Response.json({});
+	};
+
+	private static handleDeleteRoomAlias(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const alias = Room.validateAlias(parameters.roomAlias ?? "");
+		const room = Room.findByAlias(alias);
+
+		if (!room) throw new ErrorResponse("Room alias not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		Room.deleteAlias(alias, room, client.userIdentifier);
+
+		return Response.json({});
+	};
+
+	private static handlePublicRooms(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		const url = new URL(request.url);
+		const limit = Server.readIntegerQuery(url, "limit", configuration.directory.defaultLimit, 1, configuration.directory.maximumLimit);
+		const since = url.searchParams.get("since") ?? undefined;
+
+		return Response.json(Room.listPublic({
+			limit,
+			since
+		}));
+	};
+
+	private static handleHierarchy(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const url = new URL(request.url);
+		const limit = Server.readIntegerQuery(url, "limit", configuration.directory.defaultLimit, 1, configuration.directory.maximumLimit);
+		const maxDepth = Server.readIntegerQuery(url, "max_depth", 3, 0, 10);
+		const suggestedOnly = url.searchParams.get("suggested_only") === "true";
+		const from = url.searchParams.get("from");
+
+		let offset = 0;
+
+		if (from !== null) {
+			const parsed = Number(from);
+
+			if (!Number.isSafeInteger(parsed) || parsed < 0) throw new ErrorResponse("Invalid pagination token.", {
+				errcode: ErrorCode.InvalidParameter
+			});
+
+			offset = parsed;
+		}
+
+		return Response.json(Room.hierarchy({
+			roomIdentifier: room.roomIdentifier,
+			userIdentifier: client.userIdentifier,
+			limit,
+			maxDepth,
+			suggestedOnly,
+			offset
+		}));
+	};
+
+	private static handleGetRoomState(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const redactedEventIdentifiers = Event.listRedactedEventIdentifiers(room.roomIdentifier);
+
+		return Response.json(Event.currentState(room.roomIdentifier).map((event) => event.toClientEvent({
+			redactedEventIdentifiers
+		})));
+	};
+
+	private static handleGetRoomStateEvent(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const eventType = Event.validateEventType(parameters.eventType ?? "");
+		const stateKey = Event.validateStateKey(parameters.stateKey ?? "");
+		const event = Event.state(room.roomIdentifier).get(Event.stateIdentifier(eventType, stateKey));
+
+		if (!event) throw new ErrorResponse("State event not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		const redactedEventIdentifiers = Event.listRedactedEventIdentifiers(room.roomIdentifier);
+
+		return Response.json(event.toClientEvent({
+			redactedEventIdentifiers
+		}).content);
+	};
+
+	private static async handleSetRoomStateEvent(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const eventType = Event.validateEventType(parameters.eventType ?? "");
+		const stateKey = Event.validateStateKey(parameters.stateKey ?? "");
+
+		if (eventType === "m.room.create" || eventType === "m.room.member") throw new ErrorResponse("This state event must be sent through a dedicated endpoint.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		const content = await readJsonObject(request);
+
+		const event = await roomQueue.run(room.roomIdentifier, () => Event.create({
+			roomIdentifier: room.roomIdentifier,
+			sender: client.userIdentifier,
+			type: eventType,
+			stateKey,
+			content
+		}));
+
+		return Response.json({
+			event_id: event.eventIdentifier
+		});
+	};
+
+	private static handleGetRoomMembers(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const url = new URL(request.url);
+		const membership = url.searchParams.get("membership") ?? undefined;
+		const notMembership = url.searchParams.get("not_membership") ?? undefined;
+		const redactedEventIdentifiers = Event.listRedactedEventIdentifiers(room.roomIdentifier);
+
+		return Response.json({
+			chunk: Room.members(room.roomIdentifier, membership, notMembership).map((event) => event.toClientEvent({
+				redactedEventIdentifiers
+			}))
+		});
+	};
+
+	private static handleGetJoinedMembers(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		return Response.json({
+			joined: Room.joinedMembers(room.roomIdentifier)
+		});
+	};
+
+	private static async handleJoinRoomByIdentifier(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Room.resolve(parameters.roomIdentifierOrAlias ?? "");
+
+		if (!room) throw new ErrorResponse("Room not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		await roomQueue.run(room.roomIdentifier, () => Room.join(room, client.userIdentifier));
+
+		return Response.json({
+			room_id: room.roomIdentifier
+		});
+	};
+
+	private static async handleJoinRoom(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		await roomQueue.run(room.roomIdentifier, () => Room.join(room, client.userIdentifier));
+
+		return Response.json({
+			room_id: room.roomIdentifier
+		});
+	};
+
+	private static async handleLeaveRoom(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const body = await readJsonObject(request, true);
+		const reason = Event.validateReason(body.reason);
+
+		await roomQueue.run(room.roomIdentifier, () => Room.leave(room, client.userIdentifier, reason));
+
+		return Response.json({});
+	};
+
+	private static handleForgetRoom(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Room.forget(room, client.userIdentifier);
+
+		return Response.json({});
+	};
+
+	private static async handleInviteUser(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const body = await readJsonObject(request);
+		const userIdentifier = Server.readString(body.user_id, "user_id");
+		const reason = Event.validateReason(body.reason);
+
+		await roomQueue.run(room.roomIdentifier, () => Room.invite(room, client.userIdentifier, userIdentifier, reason, body.is_direct === true));
+
+		return Response.json({});
+	};
+
+	private static async handleKickUser(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const body = await readJsonObject(request);
+		const userIdentifier = Server.readString(body.user_id, "user_id");
+		const reason = Event.validateReason(body.reason);
+
+		await roomQueue.run(room.roomIdentifier, () => Room.kick(room, client.userIdentifier, userIdentifier, reason));
+
+		return Response.json({});
+	};
+
+	private static async handleBanUser(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const body = await readJsonObject(request);
+		const userIdentifier = Server.readString(body.user_id, "user_id");
+		const reason = Event.validateReason(body.reason);
+
+		await roomQueue.run(room.roomIdentifier, () => Room.ban(room, client.userIdentifier, userIdentifier, reason));
+
+		return Response.json({});
+	};
+
+	private static async handleUnbanUser(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const body = await readJsonObject(request);
+		const userIdentifier = Server.readString(body.user_id, "user_id");
+		const reason = Event.validateReason(body.reason);
+
+		await roomQueue.run(room.roomIdentifier, () => Room.unban(room, client.userIdentifier, userIdentifier, reason));
+
+		return Response.json({});
+	};
+
+	private static async handleSendEvent(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const eventType = Event.validateEventType(parameters.eventType ?? "");
+
+		if (Event.isStateEventType(eventType)) throw new ErrorResponse("State events must be sent through the state endpoint.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		const transactionIdentifier = Event.validateTransactionIdentifier(parameters.transactionIdentifier ?? "");
+		const content = await readJsonObject(request);
+
+		const result = await roomQueue.run(room.roomIdentifier, () => database.transaction(() => {
+			const existing = Transaction.find(client.userIdentifier, client.deviceIdentifier, transactionIdentifier);
+
+			if (existing) return {
+				response: existing.response,
+				eventIdentifier: existing.event_identifier
+			};
+
+			const event = Event.create({
+				roomIdentifier: room.roomIdentifier,
+				sender: client.userIdentifier,
+				type: eventType,
+				stateKey: null,
+				content
+			});
+
+			Transaction.save(client.userIdentifier, client.deviceIdentifier, transactionIdentifier, event.eventIdentifier, {
+				event_id: event.eventIdentifier
+			});
+
+			return {
+				response: null,
+				eventIdentifier: event.eventIdentifier
+			};
+		}));
+
+		if (result.response !== null) return Response.json(Server.readTransactionResponse(result.response));
+
+		return Response.json({
+			event_id: result.eventIdentifier
+		});
+	};
+
+	private static async handleRedactEvent(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const targetEventIdentifier = parameters.eventIdentifier ?? "";
+		const transactionIdentifier = Event.validateTransactionIdentifier(parameters.transactionIdentifier ?? "");
+		const body = await readJsonObject(request, true);
+		const reason = Event.validateReason(body.reason);
+		const content: Record<string, unknown> = {};
+
+		if (reason !== undefined) content.reason = reason;
+
+		const result = await roomQueue.run(room.roomIdentifier, () => database.transaction(() => {
+			const existing = Transaction.find(client.userIdentifier, client.deviceIdentifier, transactionIdentifier);
+
+			if (existing) return {
+				response: existing.response,
+				eventIdentifier: existing.event_identifier
+			};
+
+			const event = Event.create({
+				roomIdentifier: room.roomIdentifier,
+				sender: client.userIdentifier,
+				type: "m.room.redaction",
+				stateKey: null,
+				content,
+				redacts: targetEventIdentifier
+			});
+
+			Transaction.save(client.userIdentifier, client.deviceIdentifier, transactionIdentifier, event.eventIdentifier, {
+				event_id: event.eventIdentifier
+			});
+
+			return {
+				response: null,
+				eventIdentifier: event.eventIdentifier
+			};
+		}));
+
+		if (result.response !== null) return Response.json(Server.readTransactionResponse(result.response));
+
+		return Response.json({
+			event_id: result.eventIdentifier
+		});
+	};
+
+	private static handleMessages(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const url = new URL(request.url);
+		const direction = url.searchParams.get("dir") === "f" ? "f" : "b";
+		const from = Server.readOptionalInteger(url.searchParams.get("from"), "from");
+		const to = Server.readOptionalInteger(url.searchParams.get("to"), "to");
+		const limit = Server.readIntegerQuery(url, "limit", configuration.messages.defaultLimit, 1, configuration.messages.maximumLimit);
+		const filter = Server.readMessagesFilter(url.searchParams.get("filter"));
+
+		return Response.json(Event.messages(room.roomIdentifier, {
+			from,
+			to,
+			direction,
+			limit,
+			...filter
+		}));
+	};
+
+	private static handleContext(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const url = new URL(request.url);
+		const limit = Server.readIntegerQuery(url, "limit", configuration.messages.defaultLimit, 1, configuration.messages.maximumLimit);
+
+		return Response.json(Event.context(room.roomIdentifier, parameters.eventIdentifier ?? "", {
+			limit
+		}));
+	};
+
+	private static handleGetEvent(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const event = Event.require(room.roomIdentifier, parameters.eventIdentifier ?? "");
+		const redactedEventIdentifiers = Event.listRedactedEventIdentifiers(room.roomIdentifier);
+
+		return Response.json(event.toClientEvent({
+			includeRoomIdentifier: true,
+			redactedEventIdentifiers
+		}));
+	};
+
+	private static handleRelations(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const url = new URL(request.url);
+		const direction = url.searchParams.get("dir") === "f" ? "f" : "b";
+		const from = Server.readOptionalInteger(url.searchParams.get("from"), "from");
+		const to = Server.readOptionalInteger(url.searchParams.get("to"), "to");
+		const limit = Server.readIntegerQuery(url, "limit", configuration.messages.defaultLimit, 1, configuration.messages.maximumLimit);
+		const relationType = parameters.relationType ?? url.searchParams.get("rel_type") ?? undefined;
+		const eventType = parameters.eventType ?? url.searchParams.get("event_type") ?? undefined;
+
+		return Response.json(Event.relations(room.roomIdentifier, parameters.eventIdentifier ?? "", {
+			from,
+			to,
+			direction,
+			limit,
+			relationType,
+			eventType: eventType === undefined ? undefined : Event.validateEventType(eventType)
+		}));
+	};
+
+	private static async handleTyping(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const userIdentifier = parameters.userIdentifier ?? "";
+
+		if (userIdentifier !== client.userIdentifier) throw new ErrorResponse("A user can only set their own typing state.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		Server.requireJoinedRoom(client, room);
+
+		const body = await readJsonObject(request);
+
+		if (typeof body.typing !== "boolean") throw new ErrorResponse("The typing field must be a boolean.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		const timeoutMilliseconds = typeof body.timeout === "number" && Number.isFinite(body.timeout) ? Math.floor(body.timeout) : undefined;
+
+		typing.set(room.roomIdentifier, client.userIdentifier, body.typing, timeoutMilliseconds);
+
+		return Response.json({});
+	};
+
+	private static handleReceipt(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const receiptType = parameters.receiptType ?? "";
+
+		if (receiptType !== "m.read" && receiptType !== "m.read.private") throw new ErrorResponse("Unsupported receipt type.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		Receipt.set(room.roomIdentifier, client.userIdentifier, receiptType, parameters.eventIdentifier ?? "");
+
+		return Response.json({});
+	};
+
+	private static async handleReadMarkers(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const body = await readJsonObject(request);
+		const fullyRead = body["m.fully_read"];
+		const read = body["m.read"];
+		const privateRead = body["m.read.private"];
+
+		if (fullyRead !== undefined) {
+			const eventIdentifier = Server.readString(fullyRead, "m.fully_read");
+
+			Event.require(room.roomIdentifier, eventIdentifier);
+			RoomAccountData.set(client.userIdentifier, room.roomIdentifier, "m.fully_read", {
+				event_id: eventIdentifier
+			});
+		}
+
+		if (read !== undefined) Receipt.set(room.roomIdentifier, client.userIdentifier, "m.read", Server.readString(read, "m.read"));
+		if (privateRead !== undefined) Receipt.set(room.roomIdentifier, client.userIdentifier, "m.read.private", Server.readString(privateRead, "m.read.private"));
+
+		return Response.json({});
+	};
+
+	private static handleGetTags(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		return Response.json({
+			tags: Tag.list(client.userIdentifier, room.roomIdentifier)
+		});
+	};
+
+	private static async handleSetTag(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const tag = Tag.validate(parameters.tag ?? "");
+		const content = await readJsonObject(request, true);
+
+		Tag.set(client.userIdentifier, room.roomIdentifier, tag, content);
+
+		return Response.json({});
+	};
+
+	private static handleDeleteTag(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		Tag.delete(client.userIdentifier, room.roomIdentifier, Tag.validate(parameters.tag ?? ""));
+
+		return Response.json({});
+	};
+
+	private static handleGetRoomAccountData(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const content = RoomAccountData.get(client.userIdentifier, room.roomIdentifier, parameters.type ?? "");
+
+		if (!content) throw new ErrorResponse("Room account data not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Response.json(content);
+	};
+
+	private static async handleSetRoomAccountData(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const type = parameters.type ?? "";
+
+		if (type === "") throw new ErrorResponse("Missing room account data type.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		RoomAccountData.set(client.userIdentifier, room.roomIdentifier, type, await readJsonObject(request));
+
+		return Response.json({});
+	};
+
+	private static async handleUserDirectorySearch(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		Client.require(request);
+
+		const body = await readJsonObject(request);
+		const searchTerm = Server.readString(body.search_term, "search_term");
+		const limit = body.limit === undefined
+			? configuration.userDirectory.defaultLimit
+			: Server.readInteger(body.limit, "limit", 1, configuration.userDirectory.maximumLimit);
+
+		return Response.json({
+			results: User.search(searchTerm, limit),
+			limited: false
+		});
+	};
+
+	private static readRoom(parameters: RouteParameters): Room {
+		return Room.require(parameters.roomIdentifier ?? "");
+	};
+
+	private static requireJoinedRoom(client: Client, room: Room): void {
+		Room.requireMembership(room.roomIdentifier, client.userIdentifier, "join");
+	};
+
+	private static readString(value: unknown, name: string): string {
+		if (typeof value !== "string") throw new ErrorResponse(`The ${name} field must be a string.`, {
+			errcode: ErrorCode.BadJson
+		});
+
+		return value;
+	};
+
+	private static readObject(value: unknown, name: string): Record<string, unknown> {
+		if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ErrorResponse(`The ${name} field must be a JSON object.`, {
+			errcode: ErrorCode.BadJson
+		});
+
+		return value as Record<string, unknown>;
+	};
+
+	private static readOptionalObject(value: unknown): Record<string, unknown> | undefined {
+		if (value === undefined) return undefined;
+
+		return Server.readObject(value, "object");
+	};
+
+	private static readStringArray(value: unknown, name: string): string[] {
+		if (value === undefined) return [];
+
+		if (!Array.isArray(value)) throw new ErrorResponse(`The ${name} field must be an array.`, {
+			errcode: ErrorCode.BadJson
+		});
+
+		return value.map((item) => {
+			if (typeof item !== "string") throw new ErrorResponse(`The ${name} field must only contain strings.`, {
+				errcode: ErrorCode.BadJson
+			});
+
+			return item;
+		});
+	};
+
+	private static readOptionalStringArray(value: unknown): string[] | undefined {
+		if (value === undefined) return undefined;
+
+		if (!Array.isArray(value)) throw new ErrorResponse("The value must be an array.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		return value.map((item) => {
+			if (typeof item !== "string") throw new ErrorResponse("The value must only contain strings.", {
+				errcode: ErrorCode.BadJson
+			});
+
+			return item;
+		});
+	};
+
+	private static readEnum(value: unknown, allowedValues: readonly string[], name: string): string {
+		if (typeof value !== "string" || !allowedValues.includes(value)) throw new ErrorResponse(`Invalid ${name}.`, {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		return value;
+	};
+
+	private static readInteger(value: unknown, name: string, minimum: number, maximum: number): number {
+		if (typeof value !== "number" || !Number.isSafeInteger(value)) throw new ErrorResponse(`The ${name} field must be an integer.`, {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		return Math.min(Math.max(value, minimum), maximum);
+	};
+
+	private static readIntegerQuery(url: URL, name: string, defaultValue: number, minimum: number, maximum: number): number {
+		const value = url.searchParams.get(name);
+
+		if (value === null) return defaultValue;
+
+		const parsed = Number(value);
+
+		if (!Number.isSafeInteger(parsed)) throw new ErrorResponse(`The ${name} parameter must be an integer.`, {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		return Math.min(Math.max(parsed, minimum), maximum);
+	};
+
+	private static readOptionalInteger(value: string | null, name: string): number | undefined {
+		if (value === null) return undefined;
+
+		const parsed = Number(value);
+
+		if (!Number.isSafeInteger(parsed) || parsed < 0) throw new ErrorResponse(`Invalid ${name} token.`, {
+			errcode: ErrorCode.UnknownPosition
+		});
+
+		return parsed;
+	};
+
+	private static readInitialState(value: unknown): Array<{ type: string; stateKey: string; content: Record<string, unknown> }> {
+		if (value === undefined) return [];
+
+		if (!Array.isArray(value)) throw new ErrorResponse("The initial_state field must be an array.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		return value.map((item, index) => {
+			const record = Server.readObject(item, `initial_state[${index}]`);
+
+			return {
+				type: Event.validateEventType(record.type),
+				stateKey: record.state_key === undefined ? "" : Event.validateStateKey(record.state_key),
+				content: Server.readObject(record.content, `initial_state[${index}].content`)
+			};
+		});
+	};
+
+	private static readMessagesFilter(value: string | null): { types?: string[]; notTypes?: string[]; containsUrl?: boolean } {
+		if (value === null) return {};
+
+		let parsed: unknown;
+
+		try {
+			parsed = JSON.parse(value);
+		} catch (error) {
+			throw new ErrorResponse("The filter is not valid JSON.", {
+				errcode: ErrorCode.InvalidParameter,
+				cause: error
+			});
+		}
+
+		const record = Server.readObject(parsed, "filter");
+
+		return {
+			types: Server.readOptionalStringArray(record.types),
+			notTypes: Server.readOptionalStringArray(record.not_types),
+			containsUrl: typeof record.contains_url === "boolean" ? record.contains_url : undefined
+		};
+	};
+
+	private static readTransactionResponse(response: string): Record<string, unknown> {
+		return parseStoredJsonObject(response);
+	};
+
+	private static requireOwnUser(client: Client, userIdentifier: string): void {
+		const user = User.resolve(userIdentifier);
+
+		if (!user || user.userIdentifier !== client.userIdentifier) throw new ErrorResponse("Cannot access another user's data.", {
+			errcode: ErrorCode.Forbidden
+		});
 	};
 
 	private async handleRoute(logger: Logger, route: Route, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {

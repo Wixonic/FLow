@@ -1,5 +1,3 @@
-import type { ErrorResponseOptions } from "../homeserver/lib/route.ts";
-
 import { Freezer } from "./freezer.ts";
 
 export const HTTPCode = Freezer.deepFreeze({
@@ -31,6 +29,10 @@ export const HTTPCode = Freezer.deepFreeze({
 		Status: 405,
 		StatusText: "Method Not Allowed"
 	},
+	PayloadTooLarge: {
+		Status: 413,
+		StatusText: "Payload Too Large"
+	},
 	TooManyRequests: {
 		Status: 429,
 		StatusText: "Too Many Requests"
@@ -55,10 +57,26 @@ export const ErrorCode = Freezer.deepFreeze({
 	NotFound: "M_NOT_FOUND",
 	LimitExceeded: "M_LIMIT_EXCEEDED",
 	Unrecognized: "M_UNRECOGNIZED",
-	Unknown: "M_UNKNOWN"
+	Unknown: "M_UNKNOWN",
+	InvalidParameter: "M_INVALID_PARAM",
+	InvalidUsername: "M_INVALID_USERNAME",
+	UserInUse: "M_USER_IN_USE",
+	RoomInUse: "M_ROOM_IN_USE",
+	WeakPassword: "M_WEAK_PASSWORD",
+	TooLarge: "M_TOO_LARGE",
+	UnknownPosition: "M_UNKNOWN_POS"
 } as const);
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
+
+export interface ErrorResponseOptions {
+	errcode?: ErrorCode;
+	status?: number;
+	statusText?: string;
+	headers?: Headers | Record<string, string>;
+	cause?: unknown;
+	extra?: Record<string, unknown>;
+};
 
 export const ErrorDefault: Readonly<Record<ErrorCode, Readonly<ErrorResponseOptions>>> = Freezer.deepFreeze({
 	[ErrorCode.Forbidden]: {
@@ -92,6 +110,34 @@ export const ErrorDefault: Readonly<Record<ErrorCode, Readonly<ErrorResponseOpti
 	[ErrorCode.Unrecognized]: {
 		status: HTTPCode.NotFound.Status,
 		statusText: HTTPCode.NotFound.StatusText
+	},
+	[ErrorCode.InvalidParameter]: {
+		status: HTTPCode.BadRequest.Status,
+		statusText: HTTPCode.BadRequest.StatusText
+	},
+	[ErrorCode.InvalidUsername]: {
+		status: HTTPCode.BadRequest.Status,
+		statusText: HTTPCode.BadRequest.StatusText
+	},
+	[ErrorCode.UserInUse]: {
+		status: HTTPCode.BadRequest.Status,
+		statusText: HTTPCode.BadRequest.StatusText
+	},
+	[ErrorCode.RoomInUse]: {
+		status: HTTPCode.BadRequest.Status,
+		statusText: HTTPCode.BadRequest.StatusText
+	},
+	[ErrorCode.WeakPassword]: {
+		status: HTTPCode.BadRequest.Status,
+		statusText: HTTPCode.BadRequest.StatusText
+	},
+	[ErrorCode.TooLarge]: {
+		status: HTTPCode.PayloadTooLarge.Status,
+		statusText: HTTPCode.PayloadTooLarge.StatusText
+	},
+	[ErrorCode.UnknownPosition]: {
+		status: HTTPCode.BadRequest.Status,
+		statusText: HTTPCode.BadRequest.StatusText
 	},
 	[ErrorCode.Unknown]: {
 		status: HTTPCode.InternalServerError.Status,
