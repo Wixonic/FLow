@@ -4,7 +4,17 @@ export const configuration = Freezer.deepFreeze({
 	server: {
 		name: "flow.wixonic.fr",
 		versions: [
-			"v1.1"
+			"v1.1",
+			"v1.2",
+			"v1.3",
+			"v1.4",
+			"v1.5",
+			"v1.6",
+			"v1.7",
+			"v1.8",
+			"v1.9",
+			"v1.10",
+			"v1.11"
 		],
 		unstableFeatures: {}
 	},
@@ -12,6 +22,11 @@ export const configuration = Freezer.deepFreeze({
 	request: {
 		identifierPattern: Object.freeze(/^[A-Za-z0-9._-]{8,128}$/),
 		maximumBodyBytes: 2 ** 20 // 1 Mo
+	},
+
+	registration: {
+		enabled: true,
+		sessionLifetimeMilliseconds: 10 * 60_000
 	},
 
 	media: {

@@ -145,6 +145,10 @@ export class Client extends BaseComponent {
 		return AccessToken.deleteForUser(userIdentifier);
 	};
 
+	static revokeAllExceptDevice(userIdentifier: string, deviceIdentifier: string): number {
+		return AccessToken.deleteForUserExceptDevice(userIdentifier, deviceIdentifier);
+	};
+
 	static revokeDevice(userIdentifier: string, deviceIdentifier: string): number {
 		return AccessToken.deleteForDevice(userIdentifier, deviceIdentifier);
 	};

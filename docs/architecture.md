@@ -1,0 +1,155 @@
+# Architecture
+
+## Product scope
+
+FLow is four products sharing one domain and one identity:
+
+| Product | Purpose |
+|---|---|
+| **FLow Core** | Matrix homeserver. Talks the Matrix Client-Server API to clients. |
+| **FLow ID** | OpenID Connect identity provider. Discord, GitHub, and email sign-in. |
+| **FLow Web / FLow App** | The daily-driver client, first as a web app, then as a Tauri desktop shell. |
+| **FLow Bridge** | Discord mirror and account migration. |
+
+v1 goals:
+
+- Sign in with Discord, GitHub, or email — no Matrix password required.
+- A client usable every day: spaces, rooms, files, reactions, E2EE.
+- Mirror Discord channels into Matrix, preserving history and supporting migration.
+- A read-only anonymous mode plus a contact inbox.
+- Public presence, embeds, and shareable files.
+- Operable on one machine.
+
+## System diagram
+
+```text
+                        Internet
+                           |
+                    TLS (Server)
+                           |
+        +------------------+------------------+
+        |                                     |
+flow.wixonic.fr                     api.flow.wixonic.fr
+        |                                     |
+   website / client /                 FLow Core (/_matrix/*)
+   .well-known/matrix/client           FLow modules (/api/*)
+                                              |
+                                    SQLite + media on disk
+                                              ^
+                                              | internal HMAC API (planned)
+                                              |
+                                     FLow Bridge (Discord)
+                                              |
+                                    Discord Gateway / REST
+```
+
+### Request flow
+
+1. A client reads `https://flow.wixonic.fr/.well-known/matrix/client`.
+2. It discovers `https://api.flow.wixonic.fr`.
+3. `Server` routes the request to the FLow homeserver handler.
+4. The homeserver answers using SQLite and the media directory.
+5. The bridge, once implemented, writes to the homeserver through an internal API.
+
+## Components
+
+### FLow Core (`src/homeserver/`)
+
+The Matrix homeserver. It is mounted as a handler by the surrounding `Server` process; it does not open its own port in production.
+
+- Client-Server API only, no federation.
+- One module per domain: `client`, `user`, `device`, `room`, `event`, `synchronizer`, `media`, `encryption`, `receipt`, `tag`, `typing`.
+- `src/homeserver/components/server.ts` owns the route table.
+- `src/homeserver/lib/` contains storage, migrations, routing, rate limiting, UIA, and helpers.
+
+### FLow modules (`src/modules/`)
+
+Handlers mounted by `Server` next to the homeserver:
+
+- `homeserver.ts` — mounts the homeserver on `api.flow.wixonic.fr` (or `localhost:3073` in development).
+- `well-known.ts` — serves `/.well-known/matrix/client` on `flow.wixonic.fr` (or `localhost:3073` in development).
+
+`Server/src/modules` is a symlink chain that ends in `FLow/src/modules`, so adding a file here makes it load automatically.
+
+### FLow Web (`src/web/`)
+
+The client. Currently only a static landing page. The intended stack is vanilla TypeScript, `matrix-js-sdk`, `rust-crypto`, IndexedDB, and esbuild.
+
+### FLow App (`src/app/`)
+
+A Tauri v2 shell around the web client. Not started.
+
+### FLow ID
+
+An OIDC provider that links Discord, GitHub, and email identities to one Matrix account. Not started. It is a prerequisite for passwordless login and for account linking in the bridge.
+
+### FLow Bridge (`src/discord/`)
+
+Mirrors Discord channels into Matrix rooms and handles account migration. Not started. See [discord-bridge.md](discord-bridge.md).
+
+## Identity model
+
+| Kind | Password | Devices | Tokens | E2EE keys | Can log in |
+|---|---|---|---|---|---|
+| `human` | yes | yes | yes | yes | yes |
+| `ghost` | no | no | no | no | no |
+| `bot` | optional | yes | yes | optional | yes |
+
+Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are local virtual users: they cannot authenticate, register, or participate in encrypted rooms. Only the bridge may send events as a ghost.
+
+## Data and storage
+
+- **SQLite** (`node:sqlite`, WAL) for all metadata and events.
+- **Media on disk** under `storage/media/`.
+- **Migrations** are TypeScript modules under `src/homeserver/lib/migrations/`. They are forward-only and checksum-locked; an applied migration must never be edited.
+- **Timestamps** are Unix milliseconds.
+- **Stream ordering** is a single global counter used as the `/sync` cursor.
+
+## Locked decisions
+
+| ID | Decision | Rationale |
+|---|---|---|
+| AD-01 | Homeserver built from scratch in TypeScript | Rejects Synapse, Python, Docker; full control |
+| AD-02 | Node.js 26+ | Deno migration is complete |
+| AD-03 | No federation in v1 | Removes S2S, signatures, state resolution v2 |
+| AD-04 | Remote communities via multi-account in the client | Covers remote access without federation |
+| AD-05 | Server name `flow.wixonic.fr`, base URL `https://api.flow.wixonic.fr` | Stable public identity |
+| AD-06 | `Server` is the only TLS terminator and host router | No external proxy |
+| AD-07 | Linear writes per room (single extremity) | Removes the need for state resolution v2 |
+| AD-08 | Room version 10 only | One compatibility matrix |
+| AD-09 | SQLite WAL plus media on disk | Single node, no Postgres |
+| AD-10 | E2EE per room; server stays opaque | Compatible with server features outside encrypted rooms |
+| AD-11 | Anonymous mode is read-only plus a contact inbox | No unauthenticated Matrix writes |
+| AD-12 | Discord migration keeps the ghost, adds an auto-reply and a migrated profile | Matrix forbids changing event senders |
+| AD-13 | Self-bot in two tiers: simple OAuth / isolated advanced token | Explicit ToS risk and containment |
+| AD-14 | Server-side media compression and retention, local export | Disk constraints on the Mac mini |
+| AD-15 | Tauri v2 for desktop and mobile, web first | Maximum UI reuse |
+| AD-16 | `WixiBot` is absorbed, then removed | One maintained Discord bridge |
+| AD-17 | `.well-known/matrix/client` is served by a FLow module | Removes the Firebase dependency for discovery; if Firebase fronts `flow.wixonic.fr`, it must proxy this path or reproduce the file |
+
+## Technical constraints
+
+- No containers, no Python services.
+- One `Server` process, or two `launchd`-supervised Node processes.
+- TLS certificate covering `*.flow.wixonic.fr` (required for `api.flow.wixonic.fr`).
+- `flow.wixonic.fr` and `api.flow.wixonic.fr` resolve to the same machine, unless Firebase fronts the apex domain.
+- E2EE media is opaque: the server cannot compress or inspect it.
+
+## External prerequisites (not yet provisioned)
+
+- Discord application (client ID, secret, user-installable app).
+- GitHub OAuth application.
+- SMTP provider for email magic links.
+- DNS records for `flow.wixonic.fr` and `api.flow.wixonic.fr`.
+- Apple and Google developer accounts (mobile phase only).
+
+## Out of scope for v1
+
+- Matrix federation.
+- Native voice and video (Element Call link is acceptable).
+- Mobile apps (conditional phase).
+- Search inside encrypted rooms.
+- Mobile push notifications.
+- Full Discord account puppeting on mobile.
+- Multi-tenant or multiple Matrix domains.
+- High availability.

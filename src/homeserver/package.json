@@ -1,9 +1,9 @@
 {
-	"name": "flow-homeserver",
-	"displayName": "FLow Homeserver",
-	"description": "Custom Matrix Homeserver.",
+	"name": "flow-core",
+	"displayName": "FLow Core",
+	"description": "Custom Matrix Homeserver for FLow.",
 	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
-	"version": "0.0.0-1",
+	"version": "0.1.0",
 	"license": "Wixonic Non-Commercial License",
 	"repository": "github:Wixonic/FLow",
 	"type": "module",

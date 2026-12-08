@@ -6,12 +6,13 @@ import { configuration } from "../config.ts";
 import { BaseComponent } from "../lib/base.ts";
 import { database } from "../lib/database.ts";
 import { parseStoredJsonObject, readJsonObject } from "../lib/json.ts";
-import { getDummyPasswordHash, verifyPassword } from "../lib/password.ts";
+import { getDummyPasswordHash, hashPassword, verifyPassword } from "../lib/password.ts";
 import { RateLimiter } from "../lib/rate-limit.ts";
 import { HomeserverRequestAugmentation, type HomeserverRequest } from "../lib/request.ts";
 import { roomQueue } from "../lib/room-queue.ts";
 import { ErrorResponse, Route, RouteStatus, Router, type RouteParameters } from "../lib/route.ts";
 import { stream } from "../lib/stream.ts";
+import { Uia } from "../lib/uia.ts";
 
 import { AccountData } from "./account-data.ts";
 import { Client } from "./client.ts";
@@ -34,7 +35,12 @@ export class Server extends BaseComponent {
 		Route.get("/_matrix/client/versions", Server.handleVersions, false, false),
 		Route.get("/_matrix/client/v3/login", Server.handleLoginFlows, false, false),
 		Route.post("/_matrix/client/v3/login", Server.handleLogin, true, false),
+		Route.get("/_matrix/client/v3/register", Server.handleRegistrationFlows, true, false),
+		Route.get("/_matrix/client/v3/register/available", Server.handleUsernameAvailability, true, false),
+		Route.post("/_matrix/client/v3/register", Server.handleRegister, true, false),
 		Route.get("/_matrix/client/v3/account/whoami", Server.handleWhoAmI),
+		Route.post("/_matrix/client/v3/account/password", Server.handleChangePassword),
+		Route.post("/_matrix/client/v3/account/deactivate", Server.handleAccountDeactivation),
 		Route.post("/_matrix/client/v3/logout", Server.handleLogout),
 		Route.post("/_matrix/client/v3/logout/all", Server.handleLogoutAll),
 		Route.get("/_matrix/client/v3/capabilities", Server.handleCapabilities),
@@ -224,6 +230,29 @@ export class Server extends BaseComponent {
 			errcode: ErrorCode.Forbidden
 		});
 
+		return Server.createSessionResponse(user, body, logger);
+	};
+
+	private static createSessionResponse(user: User, body: Record<string, unknown>, logger: Logger): Response {
+		const { deviceIdentifier, deviceDisplayName } = Server.readDeviceOptions(body);
+
+		const credentials = Client.create({
+			userIdentifier: user.userIdentifier,
+			deviceIdentifier,
+			deviceDisplayName
+		}, logger);
+
+		return Response.json({
+			user_id: user.userIdentifier,
+			access_token: credentials.accessToken,
+			device_id: credentials.client.deviceIdentifier
+		});
+	};
+
+	private static readDeviceOptions(body: Record<string, unknown>): {
+		deviceIdentifier: string | undefined;
+		deviceDisplayName: string | null | undefined;
+	} {
 		let deviceIdentifier: string | undefined;
 
 		if (body.device_id !== undefined && body.device_id !== null) {
@@ -248,17 +277,10 @@ export class Server extends BaseComponent {
 			deviceDisplayName = body.initial_device_display_name;
 		}
 
-		const credentials = Client.create({
-			userIdentifier: user.userIdentifier,
+		return {
 			deviceIdentifier,
 			deviceDisplayName
-		}, logger);
-
-		return Response.json({
-			user_id: user.userIdentifier,
-			access_token: credentials.accessToken,
-			device_id: credentials.client.deviceIdentifier
-		});
+		};
 	};
 
 	private static readLoginIdentifier(body: Record<string, unknown>): string {
@@ -286,6 +308,145 @@ export class Server extends BaseComponent {
 
 		throw new ErrorResponse("Missing user identifier.", {
 			errcode: ErrorCode.BadJson
+		});
+	};
+
+	private static handleRegistrationFlows(): Response {
+		if (!configuration.registration.enabled) throw new ErrorResponse("Registration is disabled on this homeserver.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		return Response.json({
+			flows: [
+				{
+					stages: ["m.login.dummy"]
+				}
+			]
+		});
+	};
+
+	private static handleUsernameAvailability(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		if (!configuration.registration.enabled) throw new ErrorResponse("Registration is disabled on this homeserver.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		const localpart = User.validateLocalpart(new URL(request.url).searchParams.get("username") ?? undefined);
+
+		if (User.findByLocalpart(localpart)) throw new ErrorResponse("This username is already in use.", {
+			errcode: ErrorCode.UserInUse
+		});
+
+		return Response.json({
+			available: true
+		});
+	};
+
+	private static async handleRegister(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		if (!configuration.registration.enabled) throw new ErrorResponse("Registration is disabled on this homeserver.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		// Some clients probe account creation with an empty body to discover the
+		// UIA flows, so an empty body must not be treated as a malformed request.
+		const body = await readJsonObject(request, true);
+
+		// Used by clients to check whether a username can be registered without
+		// actually creating the account.
+		if (body.dry_run === true) {
+			const localpart = User.validateLocalpart(body.username);
+
+			if (User.findByLocalpart(localpart)) throw new ErrorResponse("This username is already in use.", {
+				errcode: ErrorCode.UserInUse
+			});
+
+			return Response.json({});
+		}
+
+		// Authentication is checked before the registration parameters: clients
+		// first need the 401 challenge to know which flow to complete.
+		Uia.authenticate(body, ["m.login.dummy"]);
+
+		const username = body.username;
+
+		if (typeof username !== "string") throw new ErrorResponse("Missing username.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		const localpart = User.validateLocalpart(username);
+
+		if (User.findByLocalpart(localpart)) throw new ErrorResponse("This username is already in use.", {
+			errcode: ErrorCode.UserInUse
+		});
+
+		const password = body.password;
+
+		if (typeof password !== "string") throw new ErrorResponse("Missing password.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		User.validatePassword(password);
+
+		const user = User.create({
+			localpart,
+			passwordHash: await hashPassword(password)
+		});
+
+		if (body.inhibit_login === true) return Response.json({
+			user_id: user.userIdentifier
+		});
+
+		return Server.createSessionResponse(user, body, logger);
+	};
+
+	private static async verifyAccountPassword(body: Record<string, unknown>, client: Client): Promise<void> {
+		const auth = Uia.authenticate(body, ["m.login.password"]);
+
+		const password = auth.password;
+
+		if (typeof password !== "string") throw new ErrorResponse("Missing password.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		const userIdentifier = Server.readLoginIdentifier(auth);
+		const user = User.resolve(userIdentifier);
+
+		if (!user || user.userIdentifier !== client.userIdentifier || user.isGhost || user.isDeactivated || user.passwordHash === null) {
+			await verifyPassword(password, await getDummyPasswordHash());
+
+			throw new ErrorResponse("Invalid password.", {
+				errcode: ErrorCode.Forbidden
+			});
+		}
+
+		if (!await verifyPassword(password, user.passwordHash)) throw new ErrorResponse("Invalid password.", {
+			errcode: ErrorCode.Forbidden
+		});
+	};
+
+	private static async handleChangePassword(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+		const body = await readJsonObject(request);
+		const newPassword = User.validatePassword(body.new_password);
+
+		await Server.verifyAccountPassword(body, client);
+
+		User.updatePassword(client.userIdentifier, await hashPassword(newPassword));
+		Client.revokeAllExceptDevice(client.userIdentifier, client.deviceIdentifier);
+
+		return Response.json({});
+	};
+
+	private static async handleAccountDeactivation(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+		const body = await readJsonObject(request, true);
+
+		await Server.verifyAccountPassword(body, client);
+
+		User.deactivate(client.userIdentifier);
+		Client.revokeAll(client.userIdentifier);
+
+		return Response.json({
+			id_server_unbind_result: "no-support"
 		});
 	};
 

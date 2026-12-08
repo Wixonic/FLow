@@ -1,6 +1,6 @@
 {
-	"name": "flow-discord-bridge",
-	"displayName": "FLow Discord Bridge",
+	"name": "flow-bridge",
+	"displayName": "FLow Bridge",
 	"description": "",
 	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
 	"version": "0.0.0-0",

@@ -64,4 +64,13 @@ export class AccessToken {
 
 		return Number(result.changes);
 	};
+
+	static deleteForUserExceptDevice(userIdentifier: string, deviceIdentifier: string): number {
+		const result = database.connection.prepare(`
+			DELETE FROM access_tokens
+			WHERE user_identifier = ? AND device_identifier != ?
+		`).run(userIdentifier, deviceIdentifier);
+
+		return Number(result.changes);
+	};
 };

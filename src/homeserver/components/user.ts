@@ -239,6 +239,31 @@ export class User extends BaseComponent {
 		});
 	};
 
+	static updatePassword(userIdentifier: string, passwordHash: string): void {
+		const result = database.connection.prepare("UPDATE users SET password_hash = ? WHERE user_identifier = ?").run(passwordHash, userIdentifier);
+
+		if (Number(result.changes) === 0) throw new ErrorResponse("User not found.", {
+			errcode: ErrorCode.NotFound
+		});
+	};
+
+	static deactivate(userIdentifier: string, deactivatedAt: number = Date.now()): void {
+		database.transaction(() => {
+			const result = database.connection.prepare(`
+				UPDATE users
+				SET deactivated_at = ?, password_hash = NULL, display_name = NULL, avatar_url = NULL
+				WHERE user_identifier = ?
+			`).run(deactivatedAt, userIdentifier);
+
+			if (Number(result.changes) === 0) throw new ErrorResponse("User not found.", {
+				errcode: ErrorCode.NotFound
+			});
+
+			// Devices are removed with their access tokens, E2EE credentials and pending to-device messages so a deactivated account cannot come back.
+			database.connection.prepare("DELETE FROM devices WHERE user_identifier = ?").run(userIdentifier);
+		});
+	};
+
 	static updateDisplayName(userIdentifier: string, displayName: string | null): void {
 		const result = database.connection.prepare("UPDATE users SET display_name = ? WHERE user_identifier = ?").run(displayName, userIdentifier);
 
