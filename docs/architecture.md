@@ -32,7 +32,7 @@ v1 goals:
 flow.wixonic.fr                     api.flow.wixonic.fr
         |                                     |
    website / client /                 FLow Core (/_matrix/*)
-   .well-known/matrix/client           FLow modules (/api/*)
+   .well-known/matrix/client           FLow modules (/_flow/*)
                                               |
                                     SQLite + media on disk
                                               ^
