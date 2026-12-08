@@ -167,12 +167,17 @@ export class Server extends BaseComponent {
 		const match = this.router.match(request.method, request.path);
 
 		switch (match.status) {
-			case RouteStatus.NotFound:
-				logger.warn(`No handler found for "${request.method} ${request.path}".`);
-				return new ErrorResponse(`No handler found for "${request.method} ${request.path}".`, {
-					errcode: ErrorCode.NotFound,
+			case RouteStatus.NotFound: {
+				const message = `No handler found for "${request.method} ${request.path}".`;
+
+				if (request.path.startsWith("/_synapse/")) logger.debug(message);
+				else logger.warn(message);
+
+				return new ErrorResponse(message, {
+					errcode: ErrorCode.Unrecognized,
 					status: HTTPCode.NotFound.Status
 				}).toResponse();
+			}
 
 			case RouteStatus.MethodNotAllowed:
 				logger.warn(`Method "${request.method}" not allowed for "${request.path}".`);
