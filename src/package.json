@@ -1,7 +1,7 @@
 {
 	"name": "flow",
 	"displayName": "FLow",
-	"description": "Matrix enhanced homeserver and client with extra features and an integrated Discord mirror and replacement.",
+	"description": "Matrix enhanced homeserver and client with extra features and an integrated Discord mirror.",
 	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
 	"license": "Wixonic Non-Commercial License",
 	"repository": "github:Wixonic/FLow",
