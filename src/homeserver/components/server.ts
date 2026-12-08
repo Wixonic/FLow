@@ -168,14 +168,14 @@ export class Server extends BaseComponent {
 
 		switch (match.status) {
 			case RouteStatus.NotFound:
-				logger.debug(`No handler found for "${request.method} ${request.path}".`);
+				logger.warn(`No handler found for "${request.method} ${request.path}".`);
 				return new ErrorResponse(`No handler found for "${request.method} ${request.path}".`, {
 					errcode: ErrorCode.NotFound,
 					status: HTTPCode.NotFound.Status
 				}).toResponse();
 
 			case RouteStatus.MethodNotAllowed:
-				logger.debug(`Method "${request.method}" not allowed for "${request.path}".`);
+				logger.warn(`Method "${request.method}" not allowed for "${request.path}".`);
 				return new ErrorResponse(`Method "${request.method}" not allowed for "${request.path}".`, {
 					errcode: ErrorCode.Unrecognized,
 					status: HTTPCode.MethodNotAllowed.Status
