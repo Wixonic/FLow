@@ -1,8 +1,10 @@
 import { Freezer } from "../shared/freezer.ts";
 
+const serverName = (process.env.FLOW_SERVER_NAME ?? "flow.wixonic.fr").trim().toLowerCase();
+
 export const configuration = Freezer.deepFreeze({
 	server: {
-		name: "flow.wixonic.fr",
+		name: serverName,
 		versions: [
 			"v1.1",
 			"v1.2",
@@ -125,7 +127,7 @@ export const configuration = Freezer.deepFreeze({
 	},
 
 	storage: {
-		directory: "storage",
+		directory: process.env.FLOW_STORAGE_DIRECTORY ?? "storage",
 		databaseFileName: "flow.sqlite"
 	},
 
@@ -155,6 +157,12 @@ export const configuration = Freezer.deepFreeze({
 		maximumTimeoutMilliseconds: 120_000
 	},
 
+	presence: {
+		enabled: true,
+		federate: true,
+		defaultTimeoutMilliseconds: 5 * 60_000
+	},
+
 	rateLimiting: {
 		enabled: true,
 		trustClientAddressHeader: true,
@@ -166,5 +174,35 @@ export const configuration = Freezer.deepFreeze({
 			capacity: 300,
 			windowMilliseconds: 60_000
 		}
+	},
+
+	federation: {
+		enabled: true,
+		// Keys are advertised for a week and refreshed in the background.
+		keyValidityMilliseconds: 7 * 24 * 60 * 60 * 1_000,
+		keyRefreshMilliseconds: 6 * 60 * 60 * 1_000,
+		requestTimeoutMilliseconds: 30_000,
+		mediaTimeoutMilliseconds: 5 * 60_000,
+		discoveryTimeoutMilliseconds: 5_000,
+		maximumTransactionEvents: 50,
+		maximumBackfillEvents: 100,
+		maximumMissingEvents: 50,
+		outboxIntervalMilliseconds: 1_000,
+		outboxMaximumAttempts: 20,
+		outboxMaximumBackoffMilliseconds: 5 * 60_000,
+		maximumPendingEventAttempts: 20,
+		backfillLimit: 50,
+		// Servers listed here are ignored in both directions. The room-level
+		// m.room.server_acl state event is enforced on top of this list.
+		blockedServers: [] as string[],
+		// Development hosts may be reached over plain HTTP. Everything else must
+		// use HTTPS, exactly like the specification requires.
+		insecureHosts: [
+			"localhost",
+			"127.0.0.1",
+			"::1"
+		] as string[],
+		// Default federation port when no .well-known file is served.
+		port: 8448
 	}
 } as const);

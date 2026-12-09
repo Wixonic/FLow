@@ -6,7 +6,7 @@ FLow is four products sharing one domain and one identity:
 
 | Product | Purpose |
 |---|---|
-| **FLow Core** | Matrix homeserver. Talks the Matrix Client-Server API to clients. |
+| **FLow Core** | Matrix homeserver. Speaks the Matrix Client-Server API to clients and a federation subset to other servers. |
 | **FLow ID** | OpenID Connect identity provider. Discord, GitHub, and email sign-in. |
 | **FLow Web / FLow App** | The daily-driver client, first as a web app, then as a Tauri desktop shell. |
 | **FLow Bridge** | Discord mirror and account migration. |
@@ -33,6 +33,7 @@ flow.wixonic.fr                     api.flow.wixonic.fr
         |                                     |
    website / client /                 FLow Core (/_matrix/*)
    .well-known/matrix/client           FLow modules (/_flow/*)
+   .well-known/matrix/server                  |
                                               |
                                     SQLite + media on disk
                                               ^
@@ -41,15 +42,22 @@ flow.wixonic.fr                     api.flow.wixonic.fr
                                      FLow Bridge (Discord)
                                               |
                                     Discord Gateway / REST
+
+                 Other Matrix homeservers
+                           |
+                  Server-Server API (subset)
+                           |
+                  FLow Core (/_matrix/federation/*)
 ```
 
-### Request flow
+## Request flow
 
 1. A client reads `https://flow.wixonic.fr/.well-known/matrix/client`.
 2. It discovers `https://api.flow.wixonic.fr`.
 3. `Server` routes the request to the FLow homeserver handler.
 4. The homeserver answers using SQLite and the media directory.
 5. The bridge, once implemented, writes to the homeserver through an internal API.
+6. Remote homeservers discover FLow through `/.well-known/matrix/server` or `api.flow.wixonic.fr:8448`, then use signed `/_matrix/federation/*` requests.
 
 ## Components
 
@@ -57,10 +65,10 @@ flow.wixonic.fr                     api.flow.wixonic.fr
 
 The Matrix homeserver. It is mounted as a handler by the surrounding `Server` process; it does not open its own port in production.
 
-- Client-Server API only, no federation.
-- One module per domain: `client`, `user`, `device`, `room`, `event`, `synchronizer`, `media`, `encryption`, `receipt`, `tag`, `typing`.
+- Client-Server API plus a Server-Server API subset (joins, invites, transactions, state reads, E2EE forwarding, media).
+- One module per domain: `client`, `user`, `device`, `room`, `event`, `synchronizer`, `media`, `encryption`, `receipt`, `tag`, `typing`, `presence`, `federation`.
 - `src/homeserver/components/server.ts` owns the route table.
-- `src/homeserver/lib/` contains storage, migrations, routing, rate limiting, UIA, and helpers.
+- `src/homeserver/lib/` contains storage, migrations, routing, rate limiting, UIA, request signing, federation transport, and helpers.
 
 ### FLow modules (`src/modules/`)
 
@@ -68,6 +76,7 @@ Handlers mounted by `Server` next to the homeserver:
 
 - `homeserver.ts` — mounts the homeserver on `api.flow.wixonic.fr` (or `localhost:3073` in development).
 - `well-known.ts` — serves `/.well-known/matrix/client` on `flow.wixonic.fr` (or `localhost:3073` in development).
+- `well-known-server.ts` — serves `/.well-known/matrix/server` so remote homeservers find the federation endpoint.
 
 `Server/src/modules` is a symlink chain that ends in `FLow/src/modules`, so adding a file here makes it load automatically.
 
@@ -94,6 +103,7 @@ Mirrors Discord channels into Matrix rooms and handles account migration. Not st
 | `human` | yes | yes | yes | yes | yes |
 | `ghost` | no | no | no | no | no |
 | `bot` | optional | yes | yes | optional | yes |
+| `remote` | no | no | no | remote only | no |
 
 Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are local virtual users: they cannot authenticate, register, or participate in encrypted rooms. Only the bridge may send events as a ghost.
 
@@ -104,6 +114,10 @@ Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are loc
 - **Migrations** are TypeScript modules under `src/homeserver/lib/migrations/`. They are forward-only and checksum-locked; an applied migration must never be edited.
 - **Timestamps** are Unix milliseconds.
 - **Stream ordering** is a single global counter used as the `/sync` cursor.
+- **Federation keys** are generated at first start and stored in `server_keys`; remote keys are cached in `remote_server_keys`.
+- **Federation outbox** (`federation_outbox`) makes event delivery durable across restarts, with retry backoff.
+- **Federation pending events** (`federation_pending_events`) holds PDUs whose ancestors are missing until they can be repaired.
+- **Remote E2EE keys** are cached in `e2ee_remote_device_keys`; presence lives in `presence`.
 
 ## Locked decisions
 
@@ -111,11 +125,11 @@ Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are loc
 |---|---|---|
 | AD-01 | Homeserver built from scratch in TypeScript | Rejects Synapse, Python, Docker; full control |
 | AD-02 | Node.js 26+ | Deno migration is complete |
-| AD-03 | No federation in v1 | Removes S2S, signatures, state resolution v2 |
-| AD-04 | Remote communities via multi-account in the client | Covers remote access without federation |
+| AD-03 | Federation is a deliberate subset | Joins (public, invited, restricted), invites, transactions, backfill, missing-event repair, E2EE forwarding, presence, media, and ACLs; no state resolution v2 |
+| AD-04 | Remote communities via federation and multi-account in the client | Federation covers direct joins; multi-account remains useful |
 | AD-05 | Server name `flow.wixonic.fr`, base URL `https://api.flow.wixonic.fr` | Stable public identity |
 | AD-06 | `Server` is the only TLS terminator and host router | No external proxy |
-| AD-07 | Linear writes per room (single extremity) | Removes the need for state resolution v2 |
+| AD-07 | Linear local writes per room (single extremity) | Local writes stay simple; federated state uses depth plus a tie-break |
 | AD-08 | Room version 10 only | One compatibility matrix |
 | AD-09 | SQLite WAL plus media on disk | Single node, no Postgres |
 | AD-10 | E2EE per room; server stays opaque | Compatible with server features outside encrypted rooms |
@@ -133,6 +147,7 @@ Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are loc
 - One `Server` process, or two `launchd`-supervised Node processes.
 - TLS certificate covering `*.flow.wixonic.fr` (required for `api.flow.wixonic.fr`).
 - `flow.wixonic.fr` and `api.flow.wixonic.fr` resolve to the same machine, unless Firebase fronts the apex domain.
+- Federation uses port `8448` by default, or the port advertised in `/.well-known/matrix/server`.
 - E2EE media is opaque: the server cannot compress or inspect it.
 
 ## External prerequisites (not yet provisioned)
@@ -145,8 +160,8 @@ Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are loc
 
 ## Out of scope for v1
 
-- Matrix federation.
-- Native voice and video (Element Call link is acceptable).
+- Full Matrix federation parity (state resolution v2, cross-server auth chain repair beyond the pending queue, knocking, remote room upgrades).
+- Native voice and video (an Element Call link is acceptable).
 - Mobile apps (conditional phase).
 - Search inside encrypted rooms.
 - Mobile push notifications.

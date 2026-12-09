@@ -4,10 +4,14 @@ import { migration0001 } from "./0001-initial.ts";
 import { migration0002 } from "./0002-rooms.ts";
 import { migration0003 } from "./0003-e2ee-room-key-backup.ts";
 import { migration0004 } from "./0004-forgotten-rooms.ts";
+import { migration0005 } from "./0005-federation.ts";
+import { migration0006 } from "./0006-federation-reliability.ts";
 
 export const migrations: readonly Migration[] = [
 	migration0001,
 	migration0002,
 	migration0003,
-	migration0004
+	migration0004,
+	migration0005,
+	migration0006
 ];

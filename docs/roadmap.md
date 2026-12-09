@@ -19,11 +19,11 @@ Status legend: **Done**, **Partial**, **Not started**, **Deferred**.
 | M5 | FLow Bridge | **Not started** | Design in [discord-bridge.md](discord-bridge.md) |
 | M6 | Anonymous mode | **Not started** | Read-only public access and inbox |
 | M7 | Media | **Partial** | Upload, thumbnails, EXIF, retention done; export, video/audio transcoding not |
-| M8 | Presence and embeds | **Not started** | Public API, SSE, embeds |
+| M8 | Presence and embeds | **Partial** | Local and federated presence in `/sync`; public API, SSE, and embeds remain |
 | M9 | v1 hardening | **Not started** | GDPR, runbook, load tests, security review |
 | M10 | Desktop (Tauri) | **Not started** | — |
 | M11 | Mobile | **Deferred** | Decision after a crypto spike |
-| M12 | Federation | **Deferred** | Out of scope for v1 |
+| M12 | Federation | **Partial** | Joins, invites, backfill, missing-event repair, E2EE forwarding, presence, media, ACLs; no state resolution v2 |
 
 ## Definition of done for the base
 
@@ -32,7 +32,7 @@ The base is finished when this checklist is true. Until then, adding bridge or a
 - [ ] A user can create an account and sign in through Element without errors.
 - [ ] Create a room, send text and files, react, reply, edit, redact, reconnect.
 - [ ] An encrypted DM works with device verification and key backup.
-- [ ] Two FLow accounts can talk to each other, and a second account can reach a remote homeserver (multi-account client).
+- [ ] Two FLow accounts can talk to each other, and a second account can reach a remote homeserver (federation or multi-account client).
 - [ ] A server restart loses no event and no token.
 - [ ] Desktop notifications work (local notifications from `/sync` are enough).
 - [ ] No administrative endpoint is publicly reachable.
@@ -67,8 +67,6 @@ Everything else is either optional or can land after the first exclusive feature
 5. Anonymous mode, presence/embeds, desktop shell.
 
 ## FLow-exclusive features
-
-Concise scope for the features that go beyond a standard Matrix homeserver. Each is detailed further only when it enters implementation.
 
 ### FLow ID (M3)
 
@@ -109,10 +107,11 @@ A Tauri v2 shell around the web client with Keychain token storage, native notif
 | P1 | `/rooms/{id}/summary` | Room tiles and member counts |
 | P1 | `/rooms/{id}/aliases` | Room settings |
 | P1 | `/delete_devices` with UIA | Bulk session cleanup in Element |
+| P1 | Federation state resolution | Correctness across forks |
 | P1 | Real TURN credentials in `/voip/turnServer` | 1:1 voice/video |
 | P2 | `POST /publicRooms` | Third-party directory filters |
 | P2 | Pushers (`/pushers`) and push gateway | Mobile notifications |
-| P2 | Presence in `/sync` | Online status (also an M8 feature) |
+| P2 | Presence public API and embeds | Rich presence outside `/sync` |
 | P2 | Room upgrade (`/upgrade`) | Room version migration |
 | P3 | Refresh tokens | Token rotation |
 | P3 | Third-party identifiers (`/account/3pid/*`) | Email/phone linking (FLow ID may replace this) |
@@ -122,14 +121,14 @@ A Tauri v2 shell around the web client with Keychain token storage, native notif
 | Decision | Options | Impact |
 |---|---|---|
 | E2EE vs Discord mirror | Unencrypted mirror rooms; encrypted non-mirrored rooms; client-side bot | Determines whether the bridge can read room content at all |
-| Remote access | Multi-account client (AD-04) vs federation | Federation is deferred; multi-account is required for matrix.org |
+| Remote access | Federation subset plus multi-account client | Federation covers direct joins; multi-account still helps with matrix.org accounts |
 | Voice/video | Legacy 1:1 VoIP only; Element Call + LiveKit later | Not required for v1 |
 | FLow ID provisioning | Deterministic localpart vs user-chosen | Affects migration and the bridge |
 | Client scope | Daily driver vs companion app | Affects how much Matrix parity is required |
 
 ## Not required before exclusive features
 
-- Federation.
+- Full federation parity (state resolution v2, knock-restricted joins).
 - Group calls, screen sharing, SFU.
 - Mobile apps and mobile push.
 - Threads write support (read first is enough).
@@ -142,9 +141,9 @@ A Tauri v2 shell around the web client with Keychain token storage, native notif
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Homeserver-from-scratch complexity | Critical | Linear writes, no federation, test against Element |
+| Homeserver-from-scratch complexity | Critical | Linear local writes, deliberate federation subset, test against Element |
 | Sync and pagination bugs | High | Integration tests, load tests, filters |
-| Missing federation | Medium | Multi-account support and clear communication |
+| Federation correctness | High | Signed events, key checks, two-server integration test, conservative join rules |
 | Discord ToS (self-bot) | High | Isolated mode, explicit consent, revocation |
 | E2EE vs compression | Medium | Client-side compression before encryption |
 | Data loss | Critical | Hourly SQLite backup, restore test |

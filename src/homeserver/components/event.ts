@@ -7,9 +7,15 @@ import { configuration } from "../config.ts";
 import { BaseComponent } from "../lib/base.ts";
 import { changeNotifier } from "../lib/change-notifier.ts";
 import { database } from "../lib/database.ts";
+import { FederationOutbox } from "../lib/federation-outbox.ts";
+import { Identifiers } from "../lib/identifiers.ts";
 import { parseStoredJsonObject } from "../lib/json.ts";
 import { ErrorResponse } from "../lib/route.ts";
+import { Signing } from "../lib/signing.ts";
+import { StateResolution } from "../lib/state-resolution.ts";
 import { stream } from "../lib/stream.ts";
+
+import { User } from "./user.ts";
 
 import type { RoomRow } from "./room.ts";
 
@@ -38,6 +44,16 @@ export interface EventCreateOptions {
 	stateKey?: string | null;
 	content: Record<string, unknown>;
 	redacts?: string | null;
+};
+
+export interface EventIngestOptions {
+	eventIdentifier?: string;
+	skipAuth?: boolean;
+	useAuthEvents?: boolean;
+	allowMissingRedactionTarget?: boolean;
+	relay?: boolean;
+	origin?: string;
+	streamOrdering?: number;
 };
 
 export interface EventClientOptions {
@@ -172,6 +188,8 @@ export class Event extends BaseComponent {
 	readonly streamOrdering: number;
 	readonly redacts: string | null;
 	readonly unsigned: Record<string, unknown>;
+	readonly hashes: Record<string, unknown>;
+	readonly signatures: Record<string, unknown>;
 
 	private constructor(row: EventRow) {
 		super();
@@ -189,6 +207,8 @@ export class Event extends BaseComponent {
 		this.streamOrdering = Number(row.stream_ordering);
 		this.redacts = row.redacts;
 		this.unsigned = row.unsigned === null ? {} : parseStoredJsonObject(row.unsigned);
+		this.hashes = row.hashes === null ? {} : parseStoredJsonObject(row.hashes);
+		this.signatures = row.signatures === null ? {} : parseStoredJsonObject(row.signatures);
 	};
 
 	static fromRow(row: EventRow): Event {
@@ -216,6 +236,17 @@ export class Event extends BaseComponent {
 		return event;
 	};
 
+	static findAny(eventIdentifier: string): Event | undefined {
+		const row = database.connection.prepare(`
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
+			FROM events
+			WHERE event_identifier = ?
+		`).get(eventIdentifier) as unknown as EventRow | undefined;
+
+		return row ? Event.fromRow(row) : undefined;
+	};
+
 	static getLatest(roomIdentifier: string): Event | undefined {
 		const row = database.connection.prepare(`
 			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
@@ -225,6 +256,43 @@ export class Event extends BaseComponent {
 			ORDER BY stream_ordering DESC
 			LIMIT 1
 		`).get(roomIdentifier) as unknown as EventRow | undefined;
+
+		return row ? Event.fromRow(row) : undefined;
+	};
+
+	static getOldest(roomIdentifier: string): Event | undefined {
+		const row = database.connection.prepare(`
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
+			FROM events
+			WHERE room_identifier = ?
+			ORDER BY stream_ordering ASC
+			LIMIT 1
+		`).get(roomIdentifier) as unknown as EventRow | undefined;
+
+		return row ? Event.fromRow(row) : undefined;
+	};
+
+	static hasEventBefore(roomIdentifier: string, streamOrdering: number): boolean {
+		const row = database.connection.prepare(`
+			SELECT 1 AS found
+			FROM events
+			WHERE room_identifier = ? AND stream_ordering < ?
+			LIMIT 1
+		`).get(roomIdentifier, streamOrdering) as unknown as { found: number } | undefined;
+
+		return row !== undefined;
+	};
+
+	static findAtOrBeforeStreamOrdering(roomIdentifier: string, streamOrdering: number): Event | undefined {
+		const row = database.connection.prepare(`
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
+			FROM events
+			WHERE room_identifier = ? AND stream_ordering <= ?
+			ORDER BY stream_ordering DESC
+			LIMIT 1
+		`).get(roomIdentifier, streamOrdering) as unknown as EventRow | undefined;
 
 		return row ? Event.fromRow(row) : undefined;
 	};
@@ -266,7 +334,7 @@ export class Event extends BaseComponent {
 
 	static create(options: EventCreateOptions): Event {
 		const room = database.connection.prepare(`
-			SELECT room_identifier, creator, room_version, created_at
+			SELECT room_identifier, creator, room_version, created_at, server_name
 			FROM rooms
 			WHERE room_identifier = ?
 		`).get(options.roomIdentifier) as unknown as RoomRow | undefined;
@@ -318,6 +386,7 @@ export class Event extends BaseComponent {
 			};
 
 			eventIdentifier = Event.referenceHash(event);
+			event.signatures = Signing.sign(event, configuration.server.name);
 		} catch (error) {
 			throw new ErrorResponse("The event content cannot be serialised as canonical JSON.", {
 				errcode: ErrorCode.BadJson,
@@ -350,7 +419,7 @@ export class Event extends BaseComponent {
 				options.redacts ?? null,
 				JSON.stringify(unsigned),
 				JSON.stringify(event.hashes),
-				JSON.stringify({})
+				JSON.stringify(event.signatures)
 			);
 
 			if (stateKey !== null) {
@@ -367,9 +436,209 @@ export class Event extends BaseComponent {
 			return nextStreamOrdering;
 		});
 
+		if (configuration.federation.enabled) FederationOutbox.enqueueForEvent({
+			roomIdentifier: options.roomIdentifier,
+			eventIdentifier,
+			type: options.type,
+			stateKey,
+			content: options.content
+		});
+
 		changeNotifier.notify();
 
 		return Event.require(options.roomIdentifier, eventIdentifier);
+	};
+
+	static ingest(raw: Record<string, unknown>, options: EventIngestOptions = {}): Event {
+		const type = Event.validateEventType(raw.type);
+
+		if (typeof raw.room_id !== "string") throw new ErrorResponse("The event has no room identifier.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		const roomIdentifier = raw.room_id;
+		const parsedRoom = Identifiers.parseRoomIdentifier(roomIdentifier);
+
+		if (!parsedRoom) throw new ErrorResponse("Invalid room identifier.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		if (typeof raw.sender !== "string") throw new ErrorResponse("The event has no sender.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		const sender = raw.sender;
+		const parsedSender = Identifiers.parseUserIdentifier(sender);
+
+		if (!parsedSender) throw new ErrorResponse("Invalid sender identifier.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		const content = Event.requireJsonObject(raw.content, "content");
+		const stateKey = raw.state_key === undefined ? null : Event.validateStateKey(raw.state_key);
+		const originServerTs = Event.requireSafeInteger(raw.origin_server_ts, "origin_server_ts");
+		const depth = Event.requireSafeInteger(raw.depth, "depth");
+		const prevEvents = Event.readEventIdentifiers(raw.prev_events, "prev_events");
+		const authEvents = Event.readEventIdentifiers(raw.auth_events, "auth_events");
+		const redacts = raw.redacts === undefined || raw.redacts === null ? null : Event.requireString(raw.redacts, "redacts");
+		const unsigned = Event.optionalJsonObject(raw.unsigned);
+		const hashes = Event.optionalJsonObject(raw.hashes);
+		const signatures = Event.optionalJsonObject(raw.signatures);
+		const computedIdentifier = Event.referenceHash(raw);
+		const eventIdentifier = options.eventIdentifier ?? computedIdentifier;
+
+		if (eventIdentifier !== computedIdentifier) throw new ErrorResponse("The event identifier does not match the event.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		const existing = Event.find(roomIdentifier, eventIdentifier);
+
+		if (existing) return existing;
+
+		if (Identifiers.isLocalServer(parsedSender.serverName)) {
+			if (!User.find(sender)) throw new ErrorResponse("The event sender does not exist.", {
+				errcode: ErrorCode.NotFound
+			});
+		} else User.ensureRemote(sender);
+
+		let roomRow = database.connection.prepare(`
+			SELECT room_identifier, creator, room_version, created_at, server_name
+			FROM rooms
+			WHERE room_identifier = ?
+		`).get(roomIdentifier) as unknown as RoomRow | undefined;
+
+		if (type === "m.room.create" && (stateKey !== "" || prevEvents.length > 0 || authEvents.length > 0)) throw new ErrorResponse("Invalid create event.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		const knownPreviousEvents = prevEvents
+			.map((identifier) => Event.find(roomIdentifier, identifier))
+			.filter((event): event is Event => event !== undefined);
+
+		for (const previousEvent of knownPreviousEvents) {
+			if (depth <= previousEvent.depth) throw new ErrorResponse("The event depth must be greater than its previous events.", {
+				errcode: ErrorCode.BadJson
+			});
+		}
+
+		if (prevEvents.length > 0 && knownPreviousEvents.length === prevEvents.length) {
+			const maximumPreviousDepth = Math.max(...knownPreviousEvents.map((event) => event.depth));
+
+			if (depth !== maximumPreviousDepth + 1) throw new ErrorResponse("The event depth does not match its previous events.", {
+				errcode: ErrorCode.BadJson
+			});
+		}
+
+		if (!roomRow) {
+			if (type !== "m.room.create") throw new ErrorResponse("The room does not exist.", {
+				errcode: ErrorCode.NotFound
+			});
+
+			const roomVersion = typeof content.room_version === "string" ? content.room_version : configuration.room.defaultVersion;
+
+			if (roomVersion !== configuration.room.defaultVersion) throw new ErrorResponse("Unsupported room version.", {
+				errcode: ErrorCode.Forbidden
+			});
+
+			if (content.creator !== undefined && content.creator !== sender) throw new ErrorResponse("The create event creator must match the sender.", {
+				errcode: ErrorCode.Forbidden
+			});
+
+			database.connection.prepare(`
+				INSERT INTO rooms (room_identifier, creator, room_version, created_at, server_name)
+				VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT (room_identifier) DO NOTHING
+			`).run(roomIdentifier, sender, roomVersion, originServerTs, parsedRoom.serverName);
+
+			roomRow = database.connection.prepare(`
+				SELECT room_identifier, creator, room_version, created_at, server_name
+				FROM rooms
+				WHERE room_identifier = ?
+			`).get(roomIdentifier) as unknown as RoomRow;
+		}
+
+		const room = roomRow;
+
+		if (!options.skipAuth) {
+			const authState = options.useAuthEvents && type !== "m.room.create"
+				? Event.buildAuthStateFromIdentifiers(roomIdentifier, authEvents)
+				: Event.state(roomIdentifier);
+
+			Event.checkAuth({
+				room,
+				sender,
+				type,
+				stateKey,
+				content,
+				redacts,
+				prevEvents
+			}, authState, {
+				allowMissingRedactionTarget: options.allowMissingRedactionTarget
+			});
+		}
+
+		database.transaction(() => {
+			const streamOrdering = options.streamOrdering ?? stream.next();
+
+			database.connection.prepare(`
+				INSERT INTO events (
+					event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+					prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
+				)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`).run(
+				eventIdentifier,
+				roomIdentifier,
+				sender,
+				type,
+				stateKey,
+				originServerTs,
+				JSON.stringify(content),
+				JSON.stringify(prevEvents),
+				JSON.stringify(authEvents),
+				depth,
+				streamOrdering,
+				redacts,
+				JSON.stringify(unsigned),
+				JSON.stringify(hashes),
+				JSON.stringify(signatures)
+			);
+
+			if (type === "m.room.create") database.connection.prepare(`
+				UPDATE rooms SET creator = ?, room_version = ?, server_name = ? WHERE room_identifier = ?
+			`).run(sender, typeof content.room_version === "string" ? content.room_version : configuration.room.defaultVersion, parsedRoom.serverName, roomIdentifier);
+
+			if (stateKey !== null) Event.applyStateEvent(room, Event.require(roomIdentifier, eventIdentifier));
+		});
+
+		if (options.relay && configuration.federation.enabled) FederationOutbox.enqueueRelay({
+			roomIdentifier,
+			eventIdentifier
+		}, [
+			options.origin ?? parsedSender.serverName,
+			parsedSender.serverName
+		]);
+
+		changeNotifier.notify();
+
+		return Event.require(roomIdentifier, eventIdentifier);
+	};
+
+	static computeReferenceHash(event: Record<string, unknown>): string {
+		return Event.referenceHash(event);
+	};
+
+	static computeContentHash(event: Record<string, unknown>): string {
+		return Event.contentHash(event);
+	};
+
+	static verifyContentHash(event: Record<string, unknown>): boolean {
+		const hashes = Event.optionalJsonObject(event.hashes);
+		const expected = hashes.sha256;
+
+		if (typeof expected !== "string") return false;
+
+		return Event.contentHash(event) === expected;
 	};
 
 	static listRedactedEventIdentifiers(roomIdentifier: string): Set<string> {
@@ -649,6 +918,41 @@ export class Event extends BaseComponent {
 		return event;
 	};
 
+	toFederationEvent(options: { includeEventIdentifier?: boolean } = {}): Record<string, unknown> {
+		const event: Record<string, unknown> = {
+			type: this.type,
+			room_id: this.roomIdentifier,
+			sender: this.sender,
+			content: this.content,
+			origin_server_ts: this.originServerTs,
+			depth: this.depth,
+			prev_events: this.prevEvents,
+			auth_events: this.authEvents,
+			hashes: this.hashes,
+			signatures: this.signatures,
+			unsigned: this.unsigned
+		};
+
+		if (options.includeEventIdentifier) event.event_id = this.eventIdentifier;
+		if (this.stateKey !== null) event.state_key = this.stateKey;
+		if (this.redacts !== null) event.redacts = this.redacts;
+
+		return event;
+	};
+
+	toStrippedState(): Record<string, unknown> {
+		const event: Record<string, unknown> = {
+			type: this.type,
+			content: this.content,
+			sender: this.sender,
+			origin_server_ts: this.originServerTs
+		};
+
+		if (this.stateKey !== null) event.state_key = this.stateKey;
+
+		return event;
+	};
+
 	private static updateMembership(roomIdentifier: string, userIdentifier: string, content: Record<string, unknown>, eventIdentifier: string): void {
 		const membership = typeof content.membership === "string" ? content.membership : "leave";
 		const displayName = typeof content.displayname === "string" ? content.displayname : null;
@@ -717,6 +1021,7 @@ export class Event extends BaseComponent {
 		delete hashable.unsigned;
 		delete hashable.signatures;
 		delete hashable.hashes;
+		delete hashable.event_id;
 
 		return createHash("sha256").update(canonicalJson(hashable), "utf8").digest("base64").replace(/=+$/, "");
 	};
@@ -727,6 +1032,7 @@ export class Event extends BaseComponent {
 		delete redacted.signatures;
 		delete redacted.unsigned;
 		delete redacted.age_ts;
+		delete redacted.event_id;
 
 		return `$${createHash("sha256").update(canonicalJson(redacted), "utf8").digest("base64url")}`;
 	};
@@ -760,7 +1066,177 @@ export class Event extends BaseComponent {
 		return redacted;
 	};
 
-	private static checkAuth(input: EventAuthInput, state: Map<string, Event>): void {
+	private static buildAuthStateFromIdentifiers(roomIdentifier: string, authEventIdentifiers: readonly string[]): Map<string, Event> {
+		const state = new Map<string, Event>();
+
+		for (const identifier of authEventIdentifiers) {
+			const event = Event.find(roomIdentifier, identifier);
+
+			if (!event) throw new ErrorResponse("The event references missing auth events.", {
+				errcode: ErrorCode.NotFound
+			});
+
+			if (event.stateKey === null) throw new ErrorResponse("The event references a non-state auth event.", {
+				errcode: ErrorCode.Forbidden
+			});
+
+			const key = Event.stateIdentifier(event.type, event.stateKey);
+
+			if (state.has(key)) throw new ErrorResponse("The event references duplicate auth event types.", {
+				errcode: ErrorCode.Forbidden
+			});
+
+			state.set(key, event);
+		}
+
+		if (!state.has(Event.stateIdentifier("m.room.create", ""))) throw new ErrorResponse("The event does not reference the room create event.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		return state;
+	};
+
+	private static applyStateEvent(room: RoomRow, incoming: Event): void {
+		if (incoming.stateKey === null) return;
+
+		const currentState = Event.state(room.room_identifier);
+		const stateKey = Event.stateIdentifier(incoming.type, incoming.stateKey);
+		const current = currentState.get(stateKey);
+
+		if (!current) {
+			Event.setStateEntry(room.room_identifier, incoming);
+			return;
+		}
+
+		if (current.eventIdentifier === incoming.eventIdentifier) return;
+
+		if (Event.isAncestor(room.room_identifier, current.eventIdentifier, incoming.eventIdentifier)) {
+			Event.setStateEntry(room.room_identifier, incoming);
+			return;
+		}
+
+		if (Event.isAncestor(room.room_identifier, incoming.eventIdentifier, current.eventIdentifier)) return;
+
+		const incomingState = Event.buildBranchState(room.room_identifier, currentState, incoming);
+		const resolved = StateResolution.resolve([currentState, incomingState], {
+			creator: room.creator,
+			stateKey: (type, key) => Event.stateIdentifier(type, key),
+			findEvent: (identifier) => Event.find(room.room_identifier, identifier),
+			powerLevelOf: (powerLevelsEvent, creator, userIdentifier) => {
+				const state = new Map<string, Event>();
+
+				if (powerLevelsEvent) state.set(Event.stateIdentifier("m.room.power_levels", ""), powerLevelsEvent);
+
+				return Event.powerLevelOf(Event.getPowerLevels(state, creator), userIdentifier);
+			},
+			isAuthorized: (event, state) => {
+				try {
+					Event.checkAuth({
+						room,
+						sender: event.sender,
+						type: event.type,
+						stateKey: event.stateKey,
+						content: event.content,
+						redacts: event.redacts,
+						prevEvents: event.prevEvents
+					}, state, {
+						allowMissingRedactionTarget: true
+					});
+
+					return true;
+				} catch {
+					return false;
+				}
+			}
+		});
+
+		for (const [key, previous] of currentState) {
+			if (!resolved.has(key) && previous.stateKey !== null) {
+				database.connection.prepare(`
+					DELETE FROM room_state
+					WHERE room_identifier = ? AND type = ? AND state_key = ?
+				`).run(room.room_identifier, previous.type, previous.stateKey);
+
+				if (previous.type === "m.room.member") database.connection.prepare(`
+					DELETE FROM room_members
+					WHERE room_identifier = ? AND user_identifier = ?
+				`).run(room.room_identifier, previous.stateKey);
+			}
+		}
+
+		for (const [key, event] of resolved) {
+			if (currentState.get(key)?.eventIdentifier === event.eventIdentifier) continue;
+
+			Event.setStateEntry(room.room_identifier, event);
+		}
+	};
+
+	private static setStateEntry(roomIdentifier: string, event: Event): void {
+		if (event.stateKey === null) return;
+
+		database.connection.prepare(`
+			INSERT INTO room_state (room_identifier, type, state_key, event_identifier)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT (room_identifier, type, state_key) DO UPDATE SET
+				event_identifier = excluded.event_identifier
+		`).run(roomIdentifier, event.type, event.stateKey, event.eventIdentifier);
+
+		if (event.type === "m.room.member") Event.updateMembership(roomIdentifier, event.stateKey, event.content, event.eventIdentifier);
+	};
+
+	private static isAncestor(roomIdentifier: string, ancestorIdentifier: string, descendantIdentifier: string): boolean {
+		if (ancestorIdentifier === descendantIdentifier) return true;
+
+		const ancestor = Event.find(roomIdentifier, ancestorIdentifier);
+		const descendant = Event.find(roomIdentifier, descendantIdentifier);
+
+		if (!ancestor || !descendant || descendant.depth <= ancestor.depth) return false;
+
+		const visited = new Set<string>([descendantIdentifier]);
+		const queue = [...descendant.prevEvents];
+		const maximumSteps = 2_000;
+		let steps = 0;
+
+		while (queue.length > 0 && steps < maximumSteps) {
+			const identifier = queue.shift();
+
+			if (identifier === undefined || visited.has(identifier)) continue;
+
+			if (identifier === ancestorIdentifier) return true;
+
+			visited.add(identifier);
+			steps++;
+
+			const candidate = Event.find(roomIdentifier, identifier);
+
+			if (!candidate || candidate.depth <= ancestor.depth) continue;
+
+			queue.push(...candidate.prevEvents);
+		}
+
+		return false;
+	};
+
+	private static buildBranchState(roomIdentifier: string, baseState: Map<string, Event>, incoming: Event): Map<string, Event> {
+		const branchState = new Map<string, Event>(baseState);
+
+		for (const authIdentifier of incoming.authEvents) {
+			const authEvent = Event.find(roomIdentifier, authIdentifier);
+
+			if (!authEvent || authEvent.stateKey === null) continue;
+
+			const key = Event.stateIdentifier(authEvent.type, authEvent.stateKey);
+			const existing = branchState.get(key);
+
+			if (!existing || !Event.isAncestor(roomIdentifier, authEvent.eventIdentifier, existing.eventIdentifier)) branchState.set(key, authEvent);
+		}
+
+		if (incoming.stateKey !== null) branchState.set(Event.stateIdentifier(incoming.type, incoming.stateKey), incoming);
+
+		return branchState;
+	};
+
+	private static checkAuth(input: EventAuthInput, state: Map<string, Event>, options: { allowMissingRedactionTarget?: boolean } = {}): void {
 		const createEvent = state.get(Event.stateIdentifier("m.room.create", ""));
 
 		if (input.type === "m.room.create") {
@@ -776,7 +1252,7 @@ export class Event extends BaseComponent {
 				errcode: ErrorCode.Forbidden
 			});
 
-			if (input.content.creator !== input.sender) throw new ErrorResponse("The create event creator must match the sender.", {
+			if (input.content.creator !== undefined && input.content.creator !== input.sender) throw new ErrorResponse("The create event creator must match the sender.", {
 				errcode: ErrorCode.Forbidden
 			});
 
@@ -821,7 +1297,7 @@ export class Event extends BaseComponent {
 		}
 
 		if (input.type === "m.room.redaction") {
-			Event.checkRedactionAuth(input, state, senderMembership, senderPowerLevel, powerLevels);
+			Event.checkRedactionAuth(input, state, senderMembership, senderPowerLevel, powerLevels, options.allowMissingRedactionTarget);
 			return;
 		}
 
@@ -979,7 +1455,8 @@ export class Event extends BaseComponent {
 		state: Map<string, Event>,
 		senderMembership: string | undefined,
 		senderPowerLevel: number,
-		powerLevels: PowerLevels
+		powerLevels: PowerLevels,
+		allowMissingTarget: boolean = false
 	): void {
 		if (senderMembership !== "join") throw new ErrorResponse("The sender is not joined to the room.", {
 			errcode: ErrorCode.Forbidden
@@ -991,9 +1468,19 @@ export class Event extends BaseComponent {
 
 		const targetEvent = Event.find(input.room.room_identifier, input.redacts);
 
-		if (!targetEvent) throw new ErrorResponse("The redacted event was not found.", {
-			errcode: ErrorCode.NotFound
-		});
+		if (!targetEvent) {
+			if (!allowMissingTarget) throw new ErrorResponse("The redacted event was not found.", {
+				errcode: ErrorCode.NotFound
+			});
+
+			const requiredPowerLevel = powerLevels.events["m.room.redaction"] ?? powerLevels.redact;
+
+			if (senderPowerLevel < requiredPowerLevel) throw new ErrorResponse("The sender lacks the power level required to redact this event.", {
+				errcode: ErrorCode.Forbidden
+			});
+
+			return;
+		}
 
 		if (targetEvent.sender === input.sender) return;
 
@@ -1158,6 +1645,48 @@ export class Event extends BaseComponent {
 		}
 
 		return map;
+	};
+
+	private static readEventIdentifiers(value: unknown, name: string): string[] {
+		if (!Array.isArray(value)) throw new ErrorResponse(`The ${name} field must be an array.`, {
+			errcode: ErrorCode.BadJson
+		});
+
+		return value.map((item) => {
+			if (typeof item !== "string" || item.length === 0) throw new ErrorResponse(`The ${name} field must only contain identifiers.`, {
+				errcode: ErrorCode.BadJson
+			});
+
+			return item;
+		});
+	};
+
+	private static requireJsonObject(value: unknown, name: string): Record<string, unknown> {
+		if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ErrorResponse(`The ${name} field must be a JSON object.`, {
+			errcode: ErrorCode.BadJson
+		});
+
+		return value as Record<string, unknown>;
+	};
+
+	private static optionalJsonObject(value: unknown): Record<string, unknown> {
+		return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
+	};
+
+	private static requireSafeInteger(value: unknown, name: string): number {
+		if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new ErrorResponse(`The ${name} field must be a non-negative integer.`, {
+			errcode: ErrorCode.BadJson
+		});
+
+		return value;
+	};
+
+	private static requireString(value: unknown, name: string): string {
+		if (typeof value !== "string") throw new ErrorResponse(`The ${name} field must be a string.`, {
+			errcode: ErrorCode.BadJson
+		});
+
+		return value;
 	};
 
 	private static parseStringArray(value: string): string[] {

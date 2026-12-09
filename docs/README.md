@@ -1,57 +1,48 @@
 # FLow Documentation
 
-FLow is a self-hosted Matrix ecosystem: a TypeScript homeserver, an identity provider, a web/desktop client, and a Discord bridge.
+FLow is a self-hosted Matrix ecosystem: a homeserver written from scratch in TypeScript, plus (eventually) a web/desktop client, an OpenID Connect identity provider, and a Discord bridge.
 
-> These documents describe **the repository as it exists today**. When a document and the code disagree, the code wins.
+> These documents describe the repository as it exists today. When a document and the code disagree, the code wins.
 
-## Status at a glance
+## Components
 
 | Component | Path | State |
 |---|---|---|
-| **FLow Core** (Matrix homeserver) | `src/homeserver/` | Working prototype. Element can register, log in, sync, send messages, upload media, and use E2EE. No federation. |
-| **FLow Web** (client) | `src/web/` | Not started. The current files are a static landing page. |
-| **FLow App** (Tauri desktop) | `src/app/` | Not started. |
-| **FLow ID** (OIDC identity) | — | Not started. |
+| **FLow Core** (homeserver) | `src/homeserver/` | Working prototype. Element can register, log in, sync, send messages, upload media, and use E2EE. |
+| **FLow Web** (client) | `src/web/` | Not started. Only a static landing page exists. |
+| **FLow App** (Tauri) | `src/app/` | Not started. |
+| **FLow ID** (OIDC) | — | Not started. |
 | **FLow Bridge** (Discord) | `src/discord/` | Not started. Design only. |
-| **Internal API** (provisioning, ghost impersonation) | — | Not started. |
-| **Tests** | `src/` | Typecheck passes; integration checks are ad hoc. No committed test suite yet. |
+| **Internal API** (bridge provisioning) | — | Not started. |
+| **Tests** | `src/` | Typecheck passes. No committed integration suite yet. |
 
 ## What works today
 
-- Account creation from Element (`/register` with `m.login.dummy`).
-- Password login, password change, account deactivation.
-- Client discovery through `/.well-known/matrix/client`.
-- Rooms, state, invites, join/leave/kick/ban.
+- Registration from Element (`m.login.dummy`), password login, password change, deactivation.
+- Discovery through `/.well-known/matrix/client` and `/.well-known/matrix/server`.
+- Rooms, state, invites, join/leave/kick/ban, aliases, spaces (read side).
 - Messages, edits, reactions, threads through relations, replies, redactions.
-- Typing, receipts, read markers, room tags, account data.
+- Typing, receipts, read markers, room tags, account data, user directory search.
 - Media upload/download, thumbnails, EXIF stripping, retention.
-- Server-side E2EE support: device keys, one-time keys, to-device messages, cross-signing, key backup.
-- Space hierarchy (read side).
+- E2EE plumbing: device keys, one-time keys, to-device messages, cross-signing, key backup.
+- Federation subset: signing keys, remote joins (public, invited, restricted), invites, transactions, state/backfill reads, missing-event repair, E2EE key forwarding, to-device messages, receipts, typing, presence, remote media, server ACLs.
+- Presence (local and federated) in `/sync`, and remote history backfill.
 
-## What does not work
+## What is not implemented
 
-- **Federation.** `@user:flow.wixonic.fr` is not reachable from the public Matrix network.
-- **Remote users and media.** Any server name other than `flow.wixonic.fr` is rejected.
-- **Native voice/video.** `/voip/turnServer` returns an empty object.
-- **Server-side search, thread list, room summary, room aliases listing, bulk device deletion.**
-- **Push notifications.** No pusher endpoints.
-- **Presence.** `/sync` always returns an empty `presence.events` array.
-- **The FLow client, FLow ID, and the Discord bridge.**
+- **Full federation**: state resolution v2, knocking, remote room upgrades, richer cross-server device-list gossip.
+- **Voice/video**: `/voip/turnServer` returns `{}`.
+- **Secondary endpoints**: server-side search, thread list, room summary, room aliases listing, bulk device deletion.
+- **Push notifications**: no pusher endpoints.
+- **FLow Web, FLow App, FLow ID, FLow Bridge.**
+- **Automated test suite**: integration checks are currently ad hoc.
 
-## Read next
-
-1. [Architecture](architecture.md) — components, data flow, locked decisions.
-2. [Roadmap](roadmap.md) — what is done, what blocks the FLow-exclusive features, and in what order to build.
-3. [Homeserver](homeserver.md) — the actual Matrix Client-Server API behaviour.
-4. [Operations](operations.md) — running, configuration, storage, backups, troubleshooting.
-5. [Discord bridge](discord-bridge.md) — design only, not implemented.
-
-## Quick start (development)
+## Quick start
 
 Requirements:
 
 - Node.js **26.13.1 or newer**.
-- ImageMagick 7 (`magick`) for thumbnails and EXIF stripping. Media still works without it, but thumbnails are skipped.
+- ImageMagick 7 (`magick`) for thumbnails and EXIF stripping. Without it, uploads still work but thumbnails and re-encoding are skipped.
 
 ```sh
 cd src
@@ -61,32 +52,33 @@ npm run dev:homeserver
 
 The development server listens on:
 
-- `http://localhost:3073` — Matrix homeserver (also serves `/.well-known/matrix/client`).
-- `http://localhost:1200` — the surrounding `Server` process.
+- `http://localhost:3073` — Matrix homeserver, `/.well-known/matrix/client`, `/.well-known/matrix/server`.
+- `http://localhost:1200` — the surrounding `Server` host router.
 
-Connect Element:
+To connect Element:
 
-1. Open Element → **Edit homeserver**.
+1. Open **Edit homeserver**.
 2. Use `http://localhost:3073`.
 3. Create an account.
 
-Registration is enabled in `src/homeserver/config.ts`:
+Registration is enabled by default in `src/homeserver/config.ts`. Set `registration.enabled` to `false` to close sign-ups, then create users with `src/homeserver/scripts/create-user.ts` (see [Operations](operations.md#creating-a-user-without-registration)).
 
-```ts
-registration: {
-  enabled: true,
-  sessionLifetimeMilliseconds: 10 * 60_000
-}
-```
+## Documentation map
 
-Set `enabled: false` to close registrations and create users with `src/homeserver/scripts/create-user.ts`.
+| Document | What it covers |
+|---|---|
+| [Architecture](architecture.md) | Products, system diagram, components, identity model, storage, locked decisions, constraints. |
+| [Homeserver](homeserver.md) | How FLow Core behaves: accounts, sessions, rooms, events, sync, media, E2EE, federation, limits. |
+| [API reference](api.md) | Every implemented endpoint, grouped by domain. |
+| [Operations](operations.md) | Running, configuration, user creation, storage, backups, migrations, troubleshooting, security. |
+| [Discord bridge](discord-bridge.md) | Design for the Discord mirror. Not implemented. |
+| [Roadmap](roadmap.md) | Milestones, definition of done, blockers, backlog, open decisions, risks. |
 
 ## Project constraints
 
-- No containers, no Python services.
-- One TLS terminator (`Server`), no Caddy or external proxy.
-- SQLite in WAL mode, plus media on disk.
+- No containers, no Python services. One machine, one TLS terminator (`Server`).
+- SQLite in WAL mode, media blobs on disk.
 - Room version 10 only.
-- Linear writes per room (single extremity).
-- No federation in v1.
+- Local writes are linear per room (single extremity). Federated rooms accept remote PDUs with their own depth and a stable tie-break instead of state resolution v2.
+- Federation is a deliberate subset, not full spec parity.
 - Media and E2EE are opaque to the server.

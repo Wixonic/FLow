@@ -1,8 +1,11 @@
 import { ErrorCode } from "../../shared/error.ts";
+import { logger } from "../../shared/logger.ts";
 
 import { BaseComponent } from "../lib/base.ts";
 import { changeNotifier } from "../lib/change-notifier.ts";
 import { database } from "../lib/database.ts";
+import { Federation } from "../lib/federation.ts";
+import { Identifiers } from "../lib/identifiers.ts";
 import { parseStoredJsonObject } from "../lib/json.ts";
 import { ErrorResponse } from "../lib/route.ts";
 import { stream } from "../lib/stream.ts";
@@ -89,8 +92,10 @@ export class Encryption extends BaseComponent {
 
 		if (deviceKeys.signatures !== undefined) Encryption.requireObject(deviceKeys.signatures, "The signatures field");
 
+		let streamOrdering = 0;
+
 		database.transaction(() => {
-			const streamOrdering = stream.next();
+			streamOrdering = stream.next();
 
 			database.connection.prepare(`
 				INSERT INTO e2ee_device_keys (user_identifier, device_identifier, content, stream_ordering)
@@ -102,6 +107,8 @@ export class Encryption extends BaseComponent {
 
 			database.connection.prepare("INSERT INTO device_list_changes (user_identifier, stream_ordering) VALUES (?, ?)").run(userIdentifier, streamOrdering);
 		});
+
+		void Federation.broadcastDeviceListUpdate(userIdentifier, deviceIdentifier, streamOrdering, deviceKeys).catch((error) => logger.clone("[Federation]").debug(`Could not broadcast device keys for "${userIdentifier}":`, error));
 
 		changeNotifier.notify();
 	};
@@ -368,6 +375,8 @@ export class Encryption extends BaseComponent {
 	};
 
 	static queueToDevice(sender: string, eventType: string, messages: Record<string, unknown>): void {
+		const remoteMessages = new Map<string, Record<string, unknown>>();
+
 		database.transaction(() => {
 			const insert = database.connection.prepare(`
 				INSERT INTO to_device (stream_ordering, user_identifier, device_identifier, type, sender, content)
@@ -378,6 +387,20 @@ export class Encryption extends BaseComponent {
 
 			for (const [userIdentifier, targetDevices] of Object.entries(messages)) {
 				const deviceMap = Encryption.requireObject(targetDevices, "The target device map");
+				const parsed = Identifiers.parseUserIdentifier(userIdentifier);
+
+				if (!parsed) throw new ErrorResponse("Invalid target user identifier.", {
+					errcode: ErrorCode.InvalidParameter
+				});
+
+				if (!Identifiers.isLocalServer(parsed.serverName)) {
+					const serverMessages = remoteMessages.get(parsed.serverName) ?? {};
+
+					serverMessages[userIdentifier] = deviceMap;
+					remoteMessages.set(parsed.serverName, serverMessages);
+
+					continue;
+				}
 
 				for (const [deviceIdentifier, content] of Object.entries(deviceMap)) {
 					const payload = Encryption.requireObject(content, "The to-device content");
@@ -389,6 +412,47 @@ export class Encryption extends BaseComponent {
 
 						continue;
 					}
+
+					insert.run(stream.next(), userIdentifier, deviceIdentifier, eventType, sender, JSON.stringify(payload));
+				}
+			}
+		});
+
+		for (const [destination, serverMessages] of remoteMessages) void Federation.sendToDevice(destination, eventType, serverMessages).catch((error) => {
+			logger.clone("[Federation]").debug(`Could not deliver to-device messages to "${destination}":`, error);
+		});
+
+		changeNotifier.notify();
+	};
+
+	static queueToDeviceFromRemote(sender: string, eventType: string, messages: Record<string, unknown>): void {
+		database.transaction(() => {
+			const insert = database.connection.prepare(`
+				INSERT INTO to_device (stream_ordering, user_identifier, device_identifier, type, sender, content)
+				VALUES (?, ?, ?, ?, ?, ?)
+			`);
+
+			const devices = database.connection.prepare("SELECT device_identifier FROM devices WHERE user_identifier = ?");
+
+			for (const [userIdentifier, targetDevices] of Object.entries(messages)) {
+				const deviceMap = Encryption.requireObject(targetDevices, "The target device map");
+				const parsed = Identifiers.parseUserIdentifier(userIdentifier);
+
+				if (!parsed || !Identifiers.isLocalServer(parsed.serverName)) continue;
+
+				const rows = devices.all(userIdentifier) as unknown as Array<{ device_identifier: string }>;
+				const knownDevices = new Set(rows.map((row) => row.device_identifier));
+
+				for (const [deviceIdentifier, content] of Object.entries(deviceMap)) {
+					const payload = Encryption.requireObject(content, "The to-device content");
+
+					if (deviceIdentifier === "*") {
+						for (const row of rows) insert.run(stream.next(), userIdentifier, row.device_identifier, eventType, sender, JSON.stringify(payload));
+
+						continue;
+					}
+
+					if (!knownDevices.has(deviceIdentifier)) continue;
 
 					insert.run(stream.next(), userIdentifier, deviceIdentifier, eventType, sender, JSON.stringify(payload));
 				}
@@ -647,10 +711,44 @@ export class Encryption extends BaseComponent {
 		};
 	};
 
-	static notifyDeviceListChange(userIdentifier: string): void {
+	static storeRemoteDeviceKeys(userIdentifier: string, deviceIdentifier: string, content: Record<string, unknown>): void {
 		database.transaction(() => {
+			const streamOrdering = stream.next();
+
+			database.connection.prepare(`
+				INSERT INTO e2ee_remote_device_keys (user_identifier, device_identifier, content, stream_ordering, updated_at)
+				VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT (user_identifier, device_identifier) DO UPDATE SET
+					content = excluded.content,
+					stream_ordering = excluded.stream_ordering,
+					updated_at = excluded.updated_at
+			`).run(userIdentifier, deviceIdentifier, JSON.stringify(content), streamOrdering, Date.now());
+
+			database.connection.prepare("INSERT INTO device_list_changes (user_identifier, stream_ordering) VALUES (?, ?)").run(userIdentifier, streamOrdering);
+		});
+
+		changeNotifier.notify();
+	};
+
+	static deleteRemoteDeviceKeys(userIdentifier: string, deviceIdentifier: string): void {
+		database.transaction(() => {
+			database.connection.prepare("DELETE FROM e2ee_remote_device_keys WHERE user_identifier = ? AND device_identifier = ?").run(userIdentifier, deviceIdentifier);
 			database.connection.prepare("INSERT INTO device_list_changes (user_identifier, stream_ordering) VALUES (?, ?)").run(userIdentifier, stream.next());
 		});
+
+		changeNotifier.notify();
+	};
+
+	static notifyDeviceListChange(userIdentifier: string, deviceIdentifier?: string, deleted: boolean = false): void {
+		let streamOrdering = 0;
+
+		database.transaction(() => {
+			streamOrdering = stream.next();
+
+			database.connection.prepare("INSERT INTO device_list_changes (user_identifier, stream_ordering) VALUES (?, ?)").run(userIdentifier, streamOrdering);
+		});
+
+		if (deviceIdentifier !== undefined) void Federation.broadcastDeviceListUpdate(userIdentifier, deviceIdentifier, streamOrdering, undefined, deleted).catch((error) => logger.clone("[Federation]").debug(`Could not broadcast a device list update for "${userIdentifier}":`, error));
 
 		changeNotifier.notify();
 	};

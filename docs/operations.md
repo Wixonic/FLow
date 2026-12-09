@@ -21,11 +21,11 @@ npm install
 npm run dev:homeserver
 ```
 
-This starts the surrounding `Server` process in development mode. It listens on:
+This starts the surrounding `Server` process in development mode:
 
 | Port | Purpose |
 |---|---|
-| `3073` | Matrix homeserver and `/.well-known/matrix/client` (`http://localhost:3073`) |
+| `3073` | Matrix homeserver, `/.well-known/matrix/client`, and `/.well-known/matrix/server` (`http://localhost:3073`) |
 | `1200` | `Server` host router |
 
 In production the same process listens on `443` with the wildcard certificate and routes by `Host` header:
@@ -33,7 +33,7 @@ In production the same process listens on `443` with the wildcard certificate an
 - `api.flow.wixonic.fr` → homeserver (`/_matrix/*`)
 - `flow.wixonic.fr` → website, client, and `.well-known`
 
-Connect a client:
+To connect a client:
 
 1. In Element, open **Edit homeserver**.
 2. Set `http://localhost:3073` (development) or `https://api.flow.wixonic.fr` (production).
@@ -46,10 +46,7 @@ All homeserver settings live in `src/homeserver/config.ts` as a frozen TypeScrip
 Settings you are likely to change:
 
 ```ts
-server: {
-  name: "flow.wixonic.fr",
-  versions: ["v1.1", /* … */ "v1.11"]
-},
+server: { name: "flow.wixonic.fr" },
 
 registration: {
   enabled: true,
@@ -61,11 +58,32 @@ storage: {
   databaseFileName: "flow.sqlite"
 },
 
+federation: {
+  enabled: true,
+  port: 8448,
+  insecureHosts: ["localhost", "127.0.0.1", "::1"],
+  blockedServers: []
+},
+
+presence: {
+  enabled: true,
+  federate: true
+},
+
 rateLimiting: {
   enabled: true,
   trustClientAddressHeader: true
 }
 ```
+
+Two environment variables override the frozen config without editing the file:
+
+| Variable | Effect |
+|---|---|
+| `FLOW_SERVER_NAME` | Server name in identifiers and signatures. Defaults to `flow.wixonic.fr` |
+| `FLOW_STORAGE_DIRECTORY` | Storage directory, relative to the repository root. Defaults to `storage` |
+
+What the main settings do:
 
 | Setting | Effect |
 |---|---|
@@ -74,10 +92,16 @@ rateLimiting: {
 | `registration.enabled` | `false` closes `POST /register`. Create users with the script below |
 | `registration.sessionLifetimeMilliseconds` | How long a UIA session stays valid |
 | `storage.directory` | Resolved relative to the repository root, not the current directory |
+| `federation.enabled` | Turns the Server-Server API, outbox worker, and remote media proxy on or off |
+| `federation.port` | Fallback federation port when no `/.well-known/matrix/server` is available |
+| `federation.insecureHosts` | Hosts allowed to use plain HTTP. Keep this to loopback hosts |
+| `federation.blockedServers` | Servers ignored in both directions. `*` blocks all remote servers |
+| `presence.enabled` | Enables local presence storage and `/sync` events |
+| `presence.federate` | Sends presence to servers sharing a room |
 | `media.*` | Upload size, image limits, ImageMagick policy, retention interval |
 | `rateLimiting.trustClientAddressHeader` | Trust `x-client-ip`. Disable it if `Server` does not sanitise the header |
 
-There are deliberately no secrets in the homeserver config. Matrix events are unsigned, tokens are hashed, and the server holds no Discord credentials yet.
+The homeserver holds one secret: the Ed25519 federation signing key generated at first start and stored in `server_keys`. It is covered by the SQLite backup. There are no Discord credentials yet.
 
 ## Creating a user without registration
 
@@ -89,6 +113,7 @@ node scripts/create-user.ts alice --password 'a long password' --display-name 'A
 - `--kind` is `human` (default) or `bot`.
 - Ghosts (`@_discord_*`) are created only by the bridge, never by this script.
 - The script validates the localpart and password with the same rules as the HTTP API.
+- `--password` is required.
 
 ## Storage layout
 
@@ -119,7 +144,7 @@ That produces a consistent snapshot without stopping the server. Then copy `stor
 
 Schedule an hourly backup, keep at least 24 hourly and 7 daily copies, and **test a restore every month**. A backup that has never been restored is a guess.
 
-Restore:
+To restore:
 
 1. Stop the server.
 2. Replace `storage/flow.sqlite` with the backup.
@@ -157,7 +182,7 @@ Fix, in order of preference:
 2. **If the file change is cosmetic** and you are certain the resulting schema is identical, update the stored checksum to the current file hash. Back up the database first.
 3. **Never** delete a migration or the `schema_migrations` table on a database with real users.
 
-The checksum is the SHA-256 of the migration module file. To inspect the stored value:
+The checksum is the SHA-256 of the migration module file. To inspect the stored values:
 
 ```sh
 sqlite3 storage/flow.sqlite "SELECT version, name, checksum FROM schema_migrations ORDER BY version;"
@@ -166,20 +191,22 @@ sqlite3 storage/flow.sqlite "SELECT version, name, checksum FROM schema_migratio
 ## Logs and health
 
 - Logs go to stdout/stderr, written by `src/shared/logger.ts`.
-- Errors include the Matrix error code and a human message.
-- A supervisord/`launchd` job should restart the process on exit and keep one instance only.
+- Errors include the Matrix error code and a human-readable message.
+- A supervisord/`launchd` job should restart the process on exit and keep exactly one instance running.
 
 Quick health checks:
 
 ```sh
 curl -s http://localhost:3073/_matrix/client/versions
 curl -s http://localhost:3073/.well-known/matrix/client
+curl -s http://localhost:3073/.well-known/matrix/server
+curl -s http://localhost:3073/_matrix/key/v2/server
 curl -s http://localhost:3073/_matrix/client/v3/login
 ```
 
-Expected: valid JSON, HTTP 200, `m.homeserver.base_url` pointing at the right origin.
+Expected: valid JSON, HTTP 200, `m.homeserver.base_url` pointing at the right origin, and a signed key response whose `server_name` matches the configured server name.
 
-## Common problems
+## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
@@ -187,22 +214,25 @@ Expected: valid JSON, HTTP 200, `m.homeserver.base_url` pointing at the right or
 | Element says `M_BAD_JSON` on registration | Old server build that validated fields before UIA | Update; the flow-discovery POST must return `401` with `flows` |
 | Login works, sync never returns | Process blocked, WAL lock, or a long transaction | Check logs, ensure one writer, restart |
 | Media previews missing | ImageMagick not installed or policy rejected the file | Install `magick`, check its logs |
-| `404` on remote media or profiles | Expected without federation | Only `flow.wixonic.fr` is served |
+| `404` on remote media or profiles | The remote server is unreachable, the room has no remote member, or federation is disabled | Check `federation.enabled`, the remote `/.well-known/matrix/server`, and the logs |
+| Remote join fails with `M_FORBIDDEN` | The room is invite-only, restricted, or the remote server rejected the signature | Invite the user first; check server clocks and key responses |
 | Random `M_LIMIT_EXCEEDED` | Rate limiting | Tune `rateLimiting.*` or disable `trustClientAddressHeader` |
-| Startup refuses with a migration checksum error | An applied migration changed | See above |
+| Startup refuses with a migration checksum error | An applied migration changed | See [Migration checksum mismatch](#migration-checksum-mismatch) |
 
 ## Security checklist
 
 - [ ] TLS certificate covers `api.flow.wixonic.fr`.
 - [ ] `flow.wixonic.fr` and `api.flow.wixonic.fr` resolve to the same machine, or the apex proxies both.
 - [ ] No administrative endpoint is publicly reachable. There are none today; keep it that way, or bind the future internal API to `127.0.0.1`.
-- [ ] Backups are encrypted at rest and tested.
+- [ ] Backups are encrypted at rest and tested. They include `server_keys`, so a restored server keeps its federation identity.
+- [ ] Federation is either enabled deliberately with a valid certificate, or disabled.
 - [ ] Rate limiting is on and the client IP header is trustworthy.
 - [ ] Logs never contain access tokens or passwords.
 - [ ] Disk usage is monitored (media growth, WAL size).
 
 ## Not covered yet
 
+- Full federation parity (state resolution v2, knock-restricted joins, richer cross-server device-list gossip).
 - Internal API for the bridge (HMAC, `127.0.0.1` binding).
 - TURN server.
 - Push gateway.

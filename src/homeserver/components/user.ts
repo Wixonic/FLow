@@ -3,12 +3,14 @@ import { ErrorCode } from "../../shared/error.ts";
 import { configuration } from "../config.ts";
 import { BaseComponent } from "../lib/base.ts";
 import { database } from "../lib/database.ts";
+import { Identifiers } from "../lib/identifiers.ts";
 import { ErrorResponse } from "../lib/route.ts";
 
-export type UserKind = "human" | "ghost" | "bot";
+export type UserKind = "human" | "ghost" | "bot" | "remote";
 
 export interface UserRow {
 	user_identifier: string;
+	server_name: string;
 	localpart: string;
 	kind: UserKind;
 	password_hash: string | null;
@@ -25,8 +27,11 @@ export interface UserCreateOptions {
 	displayName?: string | null;
 };
 
+const userIdentifierPattern = /^@[^:\s]{1,255}:[^\s]{1,255}$/;
+
 export class User extends BaseComponent {
 	readonly userIdentifier: string;
+	readonly serverName: string;
 	readonly localpart: string;
 	readonly kind: UserKind;
 	readonly passwordHash: string | null;
@@ -39,12 +44,13 @@ export class User extends BaseComponent {
 		super();
 
 		this.userIdentifier = row.user_identifier;
+		this.serverName = row.server_name;
 		this.localpart = row.localpart;
 		this.kind = row.kind;
 		this.passwordHash = row.password_hash;
 		this.displayName = row.display_name;
 		this.avatarUrl = row.avatar_url;
-		this.createdAt = row.created_at;
+		this.createdAt = Number(row.created_at);
 		this.deactivatedAt = row.deactivated_at;
 	};
 
@@ -54,7 +60,7 @@ export class User extends BaseComponent {
 
 	static find(userIdentifier: string): User | undefined {
 		const row = database.connection.prepare(`
-			SELECT user_identifier, localpart, kind, password_hash, display_name, avatar_url, created_at, deactivated_at
+			SELECT user_identifier, server_name, localpart, kind, password_hash, display_name, avatar_url, created_at, deactivated_at
 			FROM users
 			WHERE user_identifier = ?
 		`).get(userIdentifier) as unknown as UserRow | undefined;
@@ -64,10 +70,10 @@ export class User extends BaseComponent {
 
 	static findByLocalpart(localpart: string): User | undefined {
 		const row = database.connection.prepare(`
-			SELECT user_identifier, localpart, kind, password_hash, display_name, avatar_url, created_at, deactivated_at
+			SELECT user_identifier, server_name, localpart, kind, password_hash, display_name, avatar_url, created_at, deactivated_at
 			FROM users
-			WHERE localpart = ?
-		`).get(localpart.toLowerCase()) as unknown as UserRow | undefined;
+			WHERE server_name = ? AND localpart = ?
+		`).get(configuration.server.name, localpart.toLowerCase()) as unknown as UserRow | undefined;
 
 		return row ? User.fromRow(row) : undefined;
 	};
@@ -76,21 +82,72 @@ export class User extends BaseComponent {
 		const trimmed = identifier.trim();
 
 		if (trimmed.startsWith("@")) {
-			const separator = trimmed.indexOf(":");
-			if (separator === -1) return undefined;
+			const parsed = Identifiers.parseUserIdentifier(trimmed);
 
-			const localpart = trimmed.slice(1, separator);
-			const serverName = trimmed.slice(separator + 1);
+			if (!parsed) return undefined;
 
-			if (serverName.toLowerCase() !== configuration.server.name) return undefined;
+			if (Identifiers.isLocalServer(parsed.serverName)) return User.findByLocalpart(parsed.localpart);
 
-			return User.findByLocalpart(localpart);
+			return User.find(Identifiers.buildUserIdentifier(parsed.localpart, parsed.serverName));
 		}
 
 		return User.findByLocalpart(trimmed);
 	};
 
 	static require(userIdentifier: string): User {
+		const user = User.find(userIdentifier);
+
+		if (!user) throw new ErrorResponse("User not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return user;
+	};
+
+	static ensure(userIdentifier: string): User {
+		const user = User.resolve(userIdentifier);
+
+		if (user) return user;
+
+		return User.ensureRemote(userIdentifier);
+	};
+
+	static ensureRemote(userIdentifier: string): User {
+		const existing = User.find(userIdentifier);
+
+		if (existing) return existing;
+
+		const trimmed = userIdentifier.trim();
+
+		if (!userIdentifierPattern.test(trimmed)) throw new ErrorResponse("Invalid user identifier.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		const parsed = Identifiers.parseUserIdentifier(trimmed);
+
+		if (!parsed) throw new ErrorResponse("Invalid user identifier.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		try {
+			Identifiers.validateServerName(parsed.serverName);
+		} catch (error) {
+			throw new ErrorResponse("Invalid user identifier.", {
+				errcode: ErrorCode.InvalidParameter,
+				cause: error
+			});
+		}
+
+		if (Identifiers.isLocalServer(parsed.serverName)) throw new ErrorResponse("Local users must be created explicitly.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		database.connection.prepare(`
+			INSERT INTO users (user_identifier, server_name, localpart, kind, password_hash, display_name, avatar_url, created_at, deactivated_at)
+			VALUES (?, ?, ?, 'remote', NULL, NULL, NULL, ?, NULL)
+			ON CONFLICT (user_identifier) DO NOTHING
+		`).run(Identifiers.buildUserIdentifier(parsed.localpart, parsed.serverName), parsed.serverName, parsed.localpart, Date.now());
+
 		const user = User.find(userIdentifier);
 
 		if (!user) throw new ErrorResponse("User not found.", {
@@ -111,10 +168,11 @@ export class User extends BaseComponent {
 
 		try {
 			database.connection.prepare(`
-				INSERT INTO users (user_identifier, localpart, kind, password_hash, display_name, avatar_url, created_at, deactivated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+				INSERT INTO users (user_identifier, server_name, localpart, kind, password_hash, display_name, avatar_url, created_at, deactivated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 			`).run(
 				userIdentifier,
+				configuration.server.name,
 				localpart,
 				kind,
 				options.passwordHash ?? null,
@@ -124,7 +182,7 @@ export class User extends BaseComponent {
 				null
 			);
 		} catch (error) {
-			if (error instanceof Error && error.message.includes("UNIQUE constraint failed: users.localpart")) throw new ErrorResponse("This username is already in use.", {
+			if (error instanceof Error && error.message.includes("UNIQUE constraint failed")) throw new ErrorResponse("This username is already in use.", {
 				errcode: ErrorCode.UserInUse,
 				cause: error
 			});
@@ -136,7 +194,7 @@ export class User extends BaseComponent {
 	};
 
 	static buildIdentifier(localpart: string): string {
-		return `@${localpart}:${configuration.server.name}`;
+		return Identifiers.buildUserIdentifier(localpart, configuration.server.name);
 	};
 
 	static normalizeLocalpart(value: string): string {
@@ -217,11 +275,11 @@ export class User extends BaseComponent {
 		const rows = database.connection.prepare(`
 			SELECT user_identifier, display_name, avatar_url
 			FROM users
-			WHERE kind != 'ghost' AND deactivated_at IS NULL
+			WHERE server_name = ? AND kind != 'ghost' AND deactivated_at IS NULL
 				AND (localpart LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\')
 			ORDER BY localpart
 			LIMIT ?
-		`).all(pattern, pattern, limit) as unknown as Array<{
+		`).all(configuration.server.name, pattern, pattern, limit) as unknown as Array<{
 			user_identifier: string;
 			display_name: string | null;
 			avatar_url: string | null;
@@ -241,6 +299,18 @@ export class User extends BaseComponent {
 
 	static updatePassword(userIdentifier: string, passwordHash: string): void {
 		const result = database.connection.prepare("UPDATE users SET password_hash = ? WHERE user_identifier = ?").run(passwordHash, userIdentifier);
+
+		if (Number(result.changes) === 0) throw new ErrorResponse("User not found.", {
+			errcode: ErrorCode.NotFound
+		});
+	};
+
+	static updateProfile(userIdentifier: string, displayName: string | null, avatarUrl: string | null): void {
+		const result = database.connection.prepare(`
+			UPDATE users
+			SET display_name = ?, avatar_url = ?
+			WHERE user_identifier = ?
+		`).run(displayName, avatarUrl, userIdentifier);
 
 		if (Number(result.changes) === 0) throw new ErrorResponse("User not found.", {
 			errcode: ErrorCode.NotFound
@@ -282,6 +352,14 @@ export class User extends BaseComponent {
 
 	get isGhost(): boolean {
 		return this.kind === "ghost";
+	};
+
+	get isRemote(): boolean {
+		return this.kind === "remote";
+	};
+
+	get isLocal(): boolean {
+		return this.serverName === configuration.server.name;
 	};
 
 	get isDeactivated(): boolean {

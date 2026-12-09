@@ -1,10 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import type { LookupAddress } from "node:dns";
-import { lookup } from "node:dns/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { link, mkdir, open, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { BlockList, isIP } from "node:net";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -16,6 +13,7 @@ import { logger, type Logger } from "../../shared/logger.ts";
 import { configuration } from "../config.ts";
 import { database } from "../lib/database.ts";
 import { parseStoredJsonObject } from "../lib/json.ts";
+import { Network } from "../lib/network.ts";
 import { ErrorResponse } from "../lib/route.ts";
 
 export interface MediaRow {
@@ -136,40 +134,6 @@ const thumbnailContentTypeByExtension: Readonly<Record<string, string>> = Object
 });
 
 const mediaLogger = logger.clone("[Media]");
-
-const blockedIpv4 = new BlockList();
-blockedIpv4.addSubnet("0.0.0.0", 8);
-blockedIpv4.addSubnet("10.0.0.0", 8);
-blockedIpv4.addSubnet("100.64.0.0", 10);
-blockedIpv4.addSubnet("127.0.0.0", 8);
-blockedIpv4.addSubnet("169.254.0.0", 16);
-blockedIpv4.addSubnet("172.16.0.0", 12);
-blockedIpv4.addSubnet("192.0.0.0", 24);
-blockedIpv4.addSubnet("192.0.2.0", 24);
-blockedIpv4.addSubnet("192.88.99.0", 24);
-blockedIpv4.addSubnet("192.168.0.0", 16);
-blockedIpv4.addSubnet("198.18.0.0", 15);
-blockedIpv4.addSubnet("198.51.100.0", 24);
-blockedIpv4.addSubnet("203.0.113.0", 24);
-blockedIpv4.addSubnet("224.0.0.0", 4);
-blockedIpv4.addSubnet("240.0.0.0", 4);
-
-const blockedIpv6 = new BlockList();
-blockedIpv6.addSubnet("::", 96, "ipv6");
-blockedIpv6.addSubnet("::ffff:0:0", 96, "ipv6");
-blockedIpv6.addSubnet("64:ff9b::", 96, "ipv6");
-blockedIpv6.addSubnet("64:ff9b:1::", 48, "ipv6");
-blockedIpv6.addSubnet("100::", 64, "ipv6");
-blockedIpv6.addSubnet("2001:2::", 48, "ipv6");
-blockedIpv6.addSubnet("2001:10::", 28, "ipv6");
-blockedIpv6.addSubnet("2001:20::", 28, "ipv6");
-blockedIpv6.addSubnet("2001:db8::", 32, "ipv6");
-blockedIpv6.addSubnet("2001:0::", 32, "ipv6");
-blockedIpv6.addSubnet("2002::", 16, "ipv6");
-blockedIpv6.addSubnet("fc00::", 7, "ipv6");
-blockedIpv6.addSubnet("fe80::", 10, "ipv6");
-blockedIpv6.addSubnet("fec0::", 10, "ipv6");
-blockedIpv6.addSubnet("ff00::", 8, "ipv6");
 
 export class Media {
 	private static readonly storageDirectory = path.resolve(
@@ -1031,68 +995,14 @@ export class Media {
 			errcode: ErrorCode.Forbidden
 		});
 
-		const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-
-		if (hostname === "localhost" || hostname.endsWith(".localhost")) throw new ErrorResponse("Local preview URLs are not allowed.", {
-			errcode: ErrorCode.Forbidden
-		});
-
+		const hostname = Network.normalizeHostname(url.hostname);
 		const allowedHosts = configuration.media.previewUrl.allowedHosts;
 
 		if (allowedHosts.length > 0 && !allowedHosts.some((allowed) => hostname === allowed.toLowerCase() || hostname.endsWith(`.${allowed.toLowerCase()}`))) throw new ErrorResponse("This preview host is not allowed.", {
 			errcode: ErrorCode.Forbidden
 		});
 
-		let addresses: LookupAddress[];
-
-		try {
-			addresses = await lookup(hostname, {
-				all: true,
-				verbatim: true
-			});
-		} catch (error) {
-			throw new ErrorResponse("Could not resolve the preview host.", {
-				errcode: ErrorCode.NotFound,
-				cause: error
-			});
-		}
-
-		if (addresses.length === 0) throw new ErrorResponse("Could not resolve the preview host.", {
-			errcode: ErrorCode.NotFound
-		});
-
-		for (const address of addresses) {
-			if (Media.isPrivateAddress(address.address)) throw new ErrorResponse("Private preview URLs are not allowed.", {
-				errcode: ErrorCode.Forbidden
-			});
-		}
-	};
-
-	private static isPrivateAddress(address: string): boolean {
-		const version = isIP(address);
-
-		if (version === 4) return blockedIpv4.check(address, "ipv4");
-
-		if (version === 6) {
-			const normalized = address.toLowerCase();
-
-			const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
-
-			if (mappedDotted?.[1]) return Media.isPrivateAddress(mappedDotted[1]);
-
-			const mappedHexadecimal = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(normalized);
-
-			if (mappedHexadecimal?.[1] && mappedHexadecimal[2]) {
-				const high = parseInt(mappedHexadecimal[1], 16);
-				const low = parseInt(mappedHexadecimal[2], 16);
-
-				return Media.isPrivateAddress(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
-			}
-
-			return blockedIpv6.check(normalized, "ipv6");
-		}
-
-		return true;
+		await Network.assertPublicHost(hostname, "preview");
 	};
 
 	private static async readLimitedBody(response: Response, maximumBytes: number): Promise<string> {

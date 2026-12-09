@@ -1,33 +1,36 @@
 # FLow Homeserver
 
-Status: **working prototype**, Element-compatible for the core Client-Server API.
+Status: **working prototype**. FLow Core targets the Matrix Client-Server API and implements a deliberate subset of the Server-Server API.
 
-This document describes what the homeserver actually does. It does not describe the full Matrix specification; it documents FLow's subset, its deviations, and its limits.
+This document describes what the homeserver actually does: its behaviour, its deviations from the Matrix specification, and its limits. It does not try to reproduce the specification. For the endpoint list, see [API reference](api.md).
 
-- Route table: `src/homeserver/components/server.ts`
-- Configuration: `src/homeserver/config.ts`
-- Storage: `src/homeserver/lib/`
-- Migrations: `src/homeserver/lib/migrations/`
+Code map:
+
+| Concern | Location |
+|---|---|
+| Route table | `src/homeserver/components/server.ts` |
+| Configuration | `src/homeserver/config.ts` |
+| Storage and helpers | `src/homeserver/lib/` |
+| Migrations | `src/homeserver/lib/migrations/` |
+| Discovery modules | `src/modules/` |
 
 ## Compatibility target
 
 | Item | Value |
 |---|---|
 | Clients | Element Web and Element Desktop |
-| API | Matrix Client-Server API, advertised range `v1.1` → `v1.11` |
+| API | Matrix Client-Server API, advertised `v1.1` → `v1.11` |
 | Room version | `10` only |
-| Federation | Disabled |
+| Federation | Partial: joins, invites, transactions, state reads, E2EE forwarding, media |
 | Server name | `flow.wixonic.fr` |
 | Base URL | `https://api.flow.wixonic.fr` |
 | Development | `http://localhost:3073` |
-| Events | Not signed; `signatures` is `{}` |
-| Media | Standard Matrix media API |
+| Signed events | Server Ed25519 key |
+| Media | Standard Matrix media API, local and remote |
 
-`GET /_matrix/client/versions` returns the full `v1.1` → `v1.11` list. Clients use this to enable features; only endpoints listed in this document are implemented.
+`GET /_matrix/client/versions` advertises the full `v1.1` → `v1.11` range so clients enable the right features. Only the endpoints in [API reference](api.md) exist.
 
-## Naming and discovery
-
-### Identifiers
+## Identifiers
 
 | Type | Format | Example |
 |---|---|---|
@@ -41,16 +44,16 @@ Room and media identifiers are opaque random values. Clients must not parse them
 
 ### Localparts
 
-- Lowercase, normalised with `toLowerCase()`.
-- Allowed: `a-z`, `0-9`, `.`, `_`, `-`.
+- Lowercase only, normalised with `toLowerCase()`.
+- Allowed characters: `a-z`, `0-9`, `.`, `_`, `-`.
 - Length 1 to 64.
 - No leading or trailing `.`, `_`, or `-`.
-- Reserved: `admin`, `system`, `_discord_*`, `_flow_*`.
+- Reserved: `admin`, `system`, and the prefixes `_discord_*`, `_flow_*`.
 - Display name and avatar are stored separately and keep their case.
 
-`Wix` and `wix` resolve to the same account; the account is stored as `wix`.
+`Wix` and `wix` resolve to the same account, stored as `wix`.
 
-### Discovery
+## Discovery
 
 `GET /.well-known/matrix/client` is served by `src/modules/well-known.ts`:
 
@@ -62,14 +65,20 @@ Room and media identifiers are opaque random values. Clients must not parse them
 }
 ```
 
-- Production domain: `flow.wixonic.fr`.
-- Development domain: `localhost:3073`, returning `http://localhost:3073`.
-- CORS is enabled.
-- `/.well-known/matrix/server` is intentionally absent until federation exists.
+`GET /.well-known/matrix/server` is served by `src/modules/well-known-server.ts`:
 
-If Firebase fronts `flow.wixonic.fr`, it must proxy this path to `Server` or reproduce the file.
+```json
+{
+  "m.server": "api.flow.wixonic.fr:443"
+}
+```
 
-## Authentication and sessions
+- Development returns `http://localhost:3073` and advertises `localhost:3073`.
+- Both responses enable CORS and are cached for one hour.
+- Remote servers fall back to `https://<server_name>:8448` when the server file is absent.
+- If Firebase fronts `flow.wixonic.fr`, it must proxy both well-known paths to `Server` or reproduce the files.
+
+## Accounts and sessions
 
 ### User kinds
 
@@ -78,8 +87,9 @@ If Firebase fronts `flow.wixonic.fr`, it must proxy this path to `Server` or rep
 | `human` | yes | yes | yes | yes | yes |
 | `ghost` | no | no | no | no | no |
 | `bot` | optional | yes | yes | optional | yes |
+| `remote` | no | no | no | remote only | no |
 
-Ghosts are virtual Discord users. They cannot authenticate, register, or join encrypted rooms.
+Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are local virtual users: they cannot authenticate, register, or join encrypted rooms. Only the bridge may send events as a ghost.
 
 ### Passwords
 
@@ -98,20 +108,17 @@ Parameters are stored with the hash, so they can be raised later without invalid
 
 ### Devices and access tokens
 
-- `device_id` may be supplied by the client; it is validated with `^[A-Za-z0-9._-]{1,64}$`.
+- `device_id` may be supplied by the client; it must match `^[A-Za-z0-9._-]{1,64}$`.
 - If absent, the server generates an 8-byte hex identifier.
 - One active access token per device. A new login on the same device revokes the previous token.
-- Token format: `flow_` + 32 random bytes, base64url.
+- Token format: `flow_` followed by 32 random bytes, base64url.
 - Only the SHA-256 hex digest is stored.
 - Transport: `Authorization: Bearer <token>`, with `?access_token=` as fallback.
-- Tokens do not expire in this implementation.
-- Refresh tokens are not implemented.
+- Tokens do not expire. Refresh tokens are not implemented.
 
 ### Login
 
-```http
-GET /_matrix/client/v3/login
-```
+`GET /_matrix/client/v3/login` currently advertises only `m.login.password`:
 
 ```json
 {
@@ -121,9 +128,7 @@ GET /_matrix/client/v3/login
 }
 ```
 
-```http
-POST /_matrix/client/v3/login
-```
+A login request looks like:
 
 ```json
 {
@@ -137,11 +142,11 @@ POST /_matrix/client/v3/login
 
 The response contains `user_id`, `access_token`, and `device_id`. Unknown users are checked against a dummy hash to keep timing constant.
 
-`m.login.sso` and `m.login.token` are deferred until FLow ID.
+`m.login.sso` and `m.login.token` are deferred until FLow ID exists.
 
 ### Registration
 
-Registration is controlled by:
+Registration is controlled by `src/homeserver/config.ts`:
 
 ```ts
 registration: {
@@ -149,8 +154,6 @@ registration: {
   sessionLifetimeMilliseconds: 10 * 60_000
 }
 ```
-
-Endpoints:
 
 | Method | Path | Authentication |
 |---|---|---|
@@ -161,21 +164,17 @@ Endpoints:
 Behaviour:
 
 - `GET /register` returns `{ "flows": [{ "stages": ["m.login.dummy"] }] }`, or `403 M_FORBIDDEN` when registration is disabled. This is a Synapse extension used by `matrix-js-sdk`.
-- `POST /register` with an empty body or `{}` returns `401` with `flows`, `session`, `params`, and `completed`. This is what Element uses to discover the flow.
+- `POST /register` with an empty body or `{}` returns `401` with `flows`, `session`, `params`, and `completed`. Element uses this to discover the flow.
 - `POST /register` with `auth: { "type": "m.login.dummy" }` creates the account. `m.login.dummy` is accepted without a session, so one-shot registration works.
 - `dry_run: true` validates the username and returns `{}` without creating the account.
 - `inhibit_login: true` returns `{ "user_id": … }` without an access token.
-- `username` is required. The Matrix specification allows the server to generate one; FLow does not. A missing username returns `M_BAD_JSON`.
+- `username` is required. FLow never generates one; a missing username returns `M_BAD_JSON`.
 
-UIA sessions live in memory for 10 minutes and are deleted after successful use. Credentials are always re-checked; a session cannot be replayed.
+UIA sessions live in memory for 10 minutes and are deleted after successful use. Credentials are always re-checked, so a session cannot be replayed.
 
 ### Password change
 
-```http
-POST /_matrix/client/v3/account/password
-```
-
-Requires User-Interactive Authentication with `m.login.password`:
+`POST /_matrix/client/v3/account/password` requires User-Interactive Authentication with `m.login.password`:
 
 ```json
 {
@@ -190,23 +189,19 @@ Requires User-Interactive Authentication with `m.login.password`:
 }
 ```
 
-- The server currently **always revokes the other devices**; `logout_devices` is accepted but ignored (behaviour is as if it were `true`).
+- The server always revokes other devices. `logout_devices` is accepted but ignored (behaviour is as if it were `true`).
 - The current device stays signed in.
 
 ### Deactivation
 
-```http
-POST /_matrix/client/v3/account/deactivate
-```
-
-Requires `m.login.password` UIA. The server:
+`POST /_matrix/client/v3/account/deactivate` requires `m.login.password` UIA. The server:
 
 - marks `deactivated_at`;
 - clears `password_hash`, `display_name`, and `avatar_url`;
 - deletes all devices, which cascades to access tokens, E2EE keys, one-time keys, and to-device messages;
 - revokes all tokens.
 
-The default `id_server_unbind_result` is `"no-support"`.
+`id_server_unbind_result` defaults to `"no-support"`.
 
 ## Storage
 
@@ -220,13 +215,13 @@ The default `id_server_unbind_result` is `"no-support"`.
 | Foreign keys | enabled |
 | Busy timeout | 5000 ms |
 | Synchronous | `NORMAL` |
-| Writer | single process |
+| Writers | single process |
 
 Long polling, media processing, and network calls are asynchronous and never run inside a database transaction.
 
 ### Migrations
 
-Migrations are TypeScript modules in `src/homeserver/lib/migrations/`. The runner:
+Migrations are TypeScript modules in `src/homeserver/lib/migrations/`. At startup the runner:
 
 1. creates `schema_migrations` if missing;
 2. applies pending migrations in version order, each in a transaction;
@@ -236,15 +231,15 @@ Migrations are TypeScript modules in `src/homeserver/lib/migrations/`. The runne
 Rules:
 
 - Never edit an applied migration; add a new version.
-- Forward-only; no down migrations.
+- Forward-only: there are no down migrations.
 - Complex SQLite changes rebuild the table.
 - Back up before a data-rewriting migration.
 
-If a migration file was reformatted after being applied, the server will refuse to start. See [operations.md](operations.md#migration-checksum-mismatch).
+If a migration file was reformatted after being applied, the server refuses to start. See [Operations](operations.md#migration-checksum-mismatch).
 
 ### Tables
 
-The migrations are the authoritative schema. Tables are grouped as follows:
+The migrations are the authoritative schema.
 
 | Domain | Tables |
 |---|---|
@@ -252,11 +247,13 @@ The migrations are the authoritative schema. Tables are grouped as follows:
 | Rooms | `rooms`, `events`, `room_state`, `room_members`, `room_aliases`, `room_account_data`, `room_tags`, `receipts`, `forgotten_rooms` |
 | Streams | `stream` (single global counter) |
 | Media | `media`, `media_thumbnails` |
-| E2EE | `e2ee_device_keys`, `e2ee_one_time_keys`, `e2ee_cross_signing`, `e2ee_room_key_versions`, `e2ee_room_keys`, `to_device`, `device_list_changes` |
+| Federation | `server_keys`, `remote_server_keys`, `federation_transactions`, `federation_outbox`, `federation_invite_state`, `federation_pending_events`, `federation_backfill` |
+| Presence | `presence` |
+| E2EE | `e2ee_device_keys`, `e2ee_remote_device_keys`, `e2ee_one_time_keys`, `e2ee_cross_signing`, `e2ee_room_key_versions`, `e2ee_room_keys`, `to_device`, `device_list_changes` |
 
 All identifiers are `TEXT`. All timestamps are Unix milliseconds. Media blobs live on disk, never in SQLite.
 
-## Events and rooms
+## Rooms and events
 
 ### Room version
 
@@ -287,7 +284,11 @@ Room version `10` only. `/capabilities` reports:
   "prev_events": [],
   "room_id": "!room:flow.wixonic.fr",
   "sender": "@alice:flow.wixonic.fr",
-  "signatures": {},
+  "signatures": {
+    "flow.wixonic.fr": {
+      "ed25519:…": "…"
+    }
+  },
   "type": "m.room.message",
   "unsigned": {}
 }
@@ -306,7 +307,7 @@ Event IDs use the room version 10 reference hash:
 5. unpadded base64url;
 6. prefix with `$`.
 
-Events are not signed. Adding signatures later does not change event IDs, because signatures are excluded from the reference hash.
+Events are signed with the server's Ed25519 key, published at `/_matrix/key/v2/server`. Signatures are excluded from the reference hash, so signing does not change event IDs.
 
 ### Writes
 
@@ -318,7 +319,7 @@ Events are not signed. Adding signatures later does not change event IDs, becaus
 
 ### Auth rules
 
-The server implements room version 10 auth rules for:
+Room version 10 auth rules are implemented for:
 
 - `m.room.create`
 - `m.room.member` (`join`, `invite`, `leave`, `ban`, `kick`)
@@ -333,7 +334,7 @@ Restricted joins are allowed when the user is a member of a room listed in `m.ro
 
 ### Redaction
 
-Room version 10 redaction. The original event is kept; a redaction event is stored and clients receive the redacted view.
+Room version 10 redaction. The original event is kept; the redaction event is stored and clients receive the redacted view.
 
 ## Sync
 
@@ -354,7 +355,7 @@ Initial sync returns:
 - joined rooms with state, timeline, ephemeral events, account data, and unread counters;
 - invited and left rooms;
 - global account data;
-- presence (always empty today);
+- presence (local and federated);
 - to-device events;
 - device list changes.
 
@@ -371,18 +372,18 @@ Long polling:
 - the listener is registered before the database read;
 - timers and listeners are removed when the request ends.
 
-Limits:
+Limits and features:
 
 - initial timeline: 20 events per room by default, 100 maximum;
 - incremental timeline: all new events, capped by the filter;
-- `lazy_load_members` supported;
-- `unread_notifications` and `summary` computed from receipts and membership.
+- `lazy_load_members` is supported;
+- `unread_notifications` and `summary` are computed from receipts and membership.
 
 Ephemeral events:
 
 - typing (in memory, 30 s expiry);
 - receipts;
-- presence (always empty today).
+- presence (local and federated, from the `presence` table).
 
 ## Media
 
@@ -427,9 +428,9 @@ Retention uses `m.room.retention`:
 
 ### Remote media
 
-Media downloads and thumbnails accept a `serverName` path segment, but any value other than `flow.wixonic.fr` is rejected. This is a direct consequence of having no federation.
+Media downloads and thumbnails accept a `serverName` path segment. Local media is served from disk. Remote media is fetched through the signed federation media endpoint and streamed to the client without being cached.
 
-### Preview URLs
+### URL previews
 
 `GET /preview_url` fetches Open Graph metadata:
 
@@ -460,174 +461,51 @@ Delivery semantics:
 
 Ghosts never receive keys. Encrypted rooms cannot be mirrored by the bridge.
 
-## Implemented API
+## Federation
 
-The source of truth is the route table in `src/homeserver/components/server.ts`. Current surface:
+Federation is a deliberate subset of the Matrix Server-Server API. It is enabled by default and can be turned off with `federation.enabled = false` in `src/homeserver/config.ts`. The inbound endpoint list is in [API reference](api.md#federation-inbound).
 
-### Client and account
+### Identity and trust
 
-```text
-GET    /_matrix/client/versions
-GET    /_matrix/client/v3/login
-POST   /_matrix/client/v3/login
-GET    /_matrix/client/v3/register
-GET    /_matrix/client/v3/register/available
-POST   /_matrix/client/v3/register
-GET    /_matrix/client/v3/account/whoami
-POST   /_matrix/client/v3/account/password
-POST   /_matrix/client/v3/account/deactivate
-POST   /_matrix/client/v3/logout
-POST   /_matrix/client/v3/logout/all
-GET    /_matrix/client/v3/capabilities
-GET    /_matrix/client/v3/pushrules
-POST   /_matrix/client/v3/user/{userId}/filter
-GET    /_matrix/client/v3/user/{userId}/filter/{filterId}
-GET    /_matrix/client/v3/devices
-GET    /_matrix/client/v3/devices/{deviceId}
-PUT    /_matrix/client/v3/devices/{deviceId}
-DELETE /_matrix/client/v3/devices/{deviceId}
-GET    /_matrix/client/v3/account/3pid
-GET    /_matrix/client/v3/thirdparty/protocols
-GET    /_matrix/client/v3/voip/turnServer
-```
+- Each server has an Ed25519 signing key generated at first start and stored in `server_keys`.
+- `GET /_matrix/key/v2/server` publishes `verify_keys`, `old_verify_keys`, `valid_until_ts`, and a self-signature.
+- Remote keys are fetched on demand and cached in `remote_server_keys`; an expired or unknown key triggers one refresh.
+- Inbound requests must carry an `X-Matrix` `Authorization` header. The signature covers the method, URI, origin, destination, and the JSON body.
+- Local events are signed with the server key. Inbound events must have a valid content hash and a signature from the sender's server.
 
-`/pushrules` returns a well-formed empty rule set. `/account/3pid` returns an empty list. `/thirdparty/protocols` returns `{}`. `/voip/turnServer` returns `{}` until TURN is configured.
+### Discovery
 
-### Profiles and account data
+1. If the server name contains an explicit port, `https://<server_name>` is used directly.
+2. Otherwise `https://<server_name>/.well-known/matrix/server` is fetched and `m.server` is used.
+3. If no well-known file exists, `https://<server_name>:8448` is used.
+4. `localhost`, `127.0.0.1`, and `::1` may use plain HTTP for local testing only (`federation.insecureHosts`).
 
-```text
-GET /_matrix/client/v3/profile/{userId}
-GET /_matrix/client/v3/profile/{userId}/displayname
-PUT /_matrix/client/v3/profile/{userId}/displayname
-GET /_matrix/client/v3/profile/{userId}/avatar_url
-PUT /_matrix/client/v3/profile/{userId}/avatar_url
-GET /_matrix/client/v3/user/{userId}/account_data/{type}
-PUT /_matrix/client/v3/user/{userId}/account_data/{type}
-```
+### Outbound behaviour
 
-### Sync
+- Joining a remote room or alias performs `make_join`, signs the returned template, calls `send_join`, and ingests the returned state and auth chain.
+- Restricted rooms are authorised by a local user who is joined to an allowed room and has invite power; the template carries `join_authorised_via_users_server`.
+- Inviting a remote user sends the invite through `/v2/invite` with the current stripped room state.
+- Every local event in a room with remote members is written to `federation_outbox` and delivered in transactions by a background worker, with exponential backoff and restart durability.
+- Paginating past the local timeline of a remote room calls `/backfill` and ingests the returned history with negative local stream ordering, so it appears before the known timeline and does not wake `/sync`.
+- Missing ancestors are fetched with `/get_missing_events`; unresolved PDUs wait in `federation_pending_events` and are retried by the worker.
+- E2EE key queries and claims are split by server and forwarded; remote device keys are cached, and to-device messages are delivered to remote servers.
+- Typing, read receipts, presence, and device-list updates are forwarded as ephemeral EDUs. Private read receipts stay local.
+- Remote profiles and aliases are resolved through the federation query endpoints.
+- Remote media is proxied through the signed federation media endpoints.
+- `federation.blockedServers` and `m.room.server_acl` are enforced on inbound requests and outbound delivery.
 
-```text
-GET /_matrix/client/v3/sync
-GET /_matrix/client/v3/joined_rooms
-```
+### Limits
 
-### Rooms
+- There is no state resolution v2. Newer `depth` wins, with a lexicographic event-ID tie-break.
+- Inbound events are auth-checked against the current state. Missing ancestors are fetched with `get_missing_events`; if they are still unavailable the PDU is queued in `federation_pending_events` and retried.
+- Remote room history is backfilled on demand when paginating past the locally known timeline.
+- Restricted joins are supported when a local user with invite power is present in one of the allowed rooms. Knock-restricted joins are not supported.
+- Remote device-list updates are stored in `e2ee_remote_device_keys` and served as a fallback when the remote server is unavailable. Cross-signing keys are still fetched on demand.
+- Presence is federated as `m.presence` EDUs to servers sharing a room.
+- Room upgrades, knocking, and cross-server moderation tools are not federated.
+- Remote users are stored as kind `remote`; they cannot log in, receive local devices, or hold local E2EE keys.
 
-```text
-POST   /_matrix/client/v3/createRoom
-GET    /_matrix/client/v3/directory/room/{alias}
-PUT    /_matrix/client/v3/directory/room/{alias}
-DELETE /_matrix/client/v3/directory/room/{alias}
-GET    /_matrix/client/v3/publicRooms
-GET    /_matrix/client/v1/rooms/{roomId}/hierarchy
-GET    /_matrix/client/v3/rooms/{roomId}/state
-GET    /_matrix/client/v3/rooms/{roomId}/state/{type}
-GET    /_matrix/client/v3/rooms/{roomId}/state/{type}/{stateKey}
-PUT    /_matrix/client/v3/rooms/{roomId}/state/{type}
-PUT    /_matrix/client/v3/rooms/{roomId}/state/{type}/{stateKey}
-GET    /_matrix/client/v3/rooms/{roomId}/members
-GET    /_matrix/client/v3/rooms/{roomId}/joined_members
-POST   /_matrix/client/v3/join/{roomIdOrAlias}
-POST   /_matrix/client/v3/rooms/{roomId}/join
-POST   /_matrix/client/v3/rooms/{roomId}/leave
-POST   /_matrix/client/v3/rooms/{roomId}/forget
-POST   /_matrix/client/v3/rooms/{roomId}/invite
-POST   /_matrix/client/v3/rooms/{roomId}/kick
-POST   /_matrix/client/v3/rooms/{roomId}/ban
-POST   /_matrix/client/v3/rooms/{roomId}/unban
-```
-
-### Messages, relations, and ephemeral events
-
-```text
-PUT  /_matrix/client/v3/rooms/{roomId}/send/{type}/{txnId}
-PUT  /_matrix/client/v3/rooms/{roomId}/redact/{eventId}/{txnId}
-GET  /_matrix/client/v3/rooms/{roomId}/messages
-GET  /_matrix/client/v3/rooms/{roomId}/context/{eventId}
-GET  /_matrix/client/v3/rooms/{roomId}/event/{eventId}
-GET  /_matrix/client/v3/rooms/{roomId}/relations/{eventId}
-GET  /_matrix/client/v3/rooms/{roomId}/relations/{eventId}/{relationType}
-GET  /_matrix/client/v3/rooms/{roomId}/relations/{eventId}/{relationType}/{eventType}
-PUT  /_matrix/client/v3/rooms/{roomId}/typing/{userId}
-POST /_matrix/client/v3/rooms/{roomId}/receipt/{receiptType}/{eventId}
-POST /_matrix/client/v3/rooms/{roomId}/read_markers
-```
-
-Transactions are idempotent per user and device: repeating a transaction returns the original event ID.
-
-### Tags, room account data, user directory
-
-```text
-GET    /_matrix/client/v3/user/{userId}/rooms/{roomId}/tags
-PUT    /_matrix/client/v3/user/{userId}/rooms/{roomId}/tags/{tag}
-DELETE /_matrix/client/v3/user/{userId}/rooms/{roomId}/tags/{tag}
-GET    /_matrix/client/v3/user/{userId}/rooms/{roomId}/account_data/{type}
-PUT    /_matrix/client/v3/user/{userId}/rooms/{roomId}/account_data/{type}
-POST   /_matrix/client/v3/user_directory/search
-```
-
-### Media
-
-```text
-POST /_matrix/media/v3/upload
-GET  /_matrix/media/v3/config
-GET  /_matrix/media/v3/download/{serverName}/{mediaId}
-GET  /_matrix/media/v3/download/{serverName}/{mediaId}/{fileName}
-GET  /_matrix/media/v3/thumbnail/{serverName}/{mediaId}
-GET  /_matrix/media/v3/preview_url
-GET  /_matrix/client/v1/media/config
-GET  /_matrix/client/v1/media/download/{serverName}/{mediaId}
-GET  /_matrix/client/v1/media/download/{serverName}/{mediaId}/{fileName}
-GET  /_matrix/client/v1/media/thumbnail/{serverName}/{mediaId}
-GET  /_matrix/client/v1/media/preview_url
-```
-
-### E2EE
-
-```text
-POST /_matrix/client/v3/keys/upload
-POST /_matrix/client/v3/keys/query
-POST /_matrix/client/v3/keys/claim
-PUT  /_matrix/client/v3/sendToDevice/{type}/{txnId}
-POST /_matrix/client/v3/keys/device_signing/upload
-POST /_matrix/client/v3/keys/signatures/upload
-GET  /_matrix/client/v3/room_keys/version
-POST /_matrix/client/v3/room_keys/version
-PUT  /_matrix/client/v3/room_keys/version/{version}
-DEL  /_matrix/client/v3/room_keys/version/{version}
-GET  /_matrix/client/v3/room_keys/keys
-PUT  /_matrix/client/v3/room_keys/keys
-DEL  /_matrix/client/v3/room_keys/keys
-GET  /_matrix/client/v3/room_keys/keys/{roomId}
-PUT  /_matrix/client/v3/room_keys/keys/{roomId}
-DEL  /_matrix/client/v3/room_keys/keys/{roomId}
-GET  /_matrix/client/v3/room_keys/keys/{roomId}/{sessionId}
-PUT  /_matrix/client/v3/room_keys/keys/{roomId}/{sessionId}
-DEL  /_matrix/client/v3/room_keys/keys/{roomId}/{sessionId}
-```
-
-## Known limitations
-
-| Area | Limitation |
-|---|---|
-| Federation | None. Remote users, profiles, keys, and media are not resolved. |
-| Remote media | Any `serverName` other than `flow.wixonic.fr` returns not found. |
-| Voice/video | Signaling events are stored, but `/voip/turnServer` is empty. |
-| Presence | `/sync` always returns `presence.events: []`. |
-| Search | `/search` is not implemented. |
-| Threads | `/rooms/{id}/threads` is not implemented; relations work. |
-| Room settings | `/rooms/{id}/summary` and `/rooms/{id}/aliases` are missing. |
-| Device management | `/delete_devices` is missing; delete devices one by one. |
-| Push | No pusher endpoints, so mobile push is impossible. |
-| Refresh tokens | Not implemented; access tokens are long-lived. |
-| SSO | Not implemented until FLow ID. |
-| Registration | Username is required; the server never generates one. |
-| Internal API | Not implemented; the bridge cannot create ghosts or provision accounts yet. |
-| Signatures | Events are unsigned. Fine without federation. |
-| State resolution | Not implemented; relies on a single extremity per room. |
-
-## Errors, rate limits, and request limits
+## Errors, rate limits, and request sizes
 
 Errors use the Matrix shape:
 
@@ -657,10 +535,29 @@ Request limits:
 - JSON body: 1 MiB.
 - Media upload: 256 MiB.
 - Image: 100 000 000 pixels, 4096 px per dimension.
-- Event type / state key / transaction ID: 255 bytes.
+- Event type, state key, transaction ID: 255 bytes.
 - Redaction reason: 1024 bytes.
 - Display name: 256 characters.
 - Room name: 256 characters; topic: 1024 characters; alias: 255 characters.
+
+## Known gaps
+
+| Area | Gap |
+|---|---|
+| Federation | Subset only: no state resolution v2, no knock-restricted joins, no federated room upgrades. |
+| Remote media | Proxied live; no local cache. |
+| Voice/video | Signaling events are stored, but `/voip/turnServer` is empty. |
+| Presence | Basic local and federated presence; no rich activities or embeds. |
+| Search | `/search` is not implemented. |
+| Threads | `/rooms/{id}/threads` is not implemented; relations work. |
+| Room settings | `/rooms/{id}/summary` and `/rooms/{id}/aliases` are missing. |
+| Device management | `/delete_devices` is missing; delete devices one by one. |
+| Push | No pusher endpoints, so mobile push is impossible. |
+| Refresh tokens | Not implemented; access tokens are long-lived. |
+| SSO | Not implemented until FLow ID. |
+| Registration | Username is required; the server never generates one. |
+| Internal API | Not implemented; the bridge cannot create ghosts or provision accounts yet. |
+| State resolution | Not implemented; local writes are linear, federated state uses depth plus a tie-break. |
 
 ## Verification status
 
@@ -671,6 +568,7 @@ Verified manually or with a throwaway database:
 - Password change, including `logout_devices`.
 - Deactivation, including token revocation and login refusal.
 - Element account creation against `http://localhost:3073`.
+- Two FLow instances on one machine: remote join, public and private rooms, bidirectional messages, remote invites, alias resolution, E2EE key query/claim, remote media, receipts, and typing.
 
 Not yet verified:
 
@@ -679,18 +577,3 @@ Not yet verified:
 - 100 concurrent `/sync` connections.
 - Cross-client E2EE verification.
 - Backup and restore drill.
-
-## Deferred
-
-- Federation.
-- Event signatures.
-- Refresh tokens.
-- FLow ID, OIDC, `m.login.sso`, `m.login.token`.
-- Password reset.
-- Third-party identifiers.
-- Push notifications.
-- Voice and video.
-- Search inside encrypted rooms.
-- Server-side processing of encrypted media.
-- Internal API for the bridge.
-- Mobile applications.

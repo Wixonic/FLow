@@ -5,6 +5,8 @@ import { logger, type Logger } from "../../shared/logger.ts";
 import { configuration } from "../config.ts";
 import { BaseComponent } from "../lib/base.ts";
 import { database } from "../lib/database.ts";
+import { Federation } from "../lib/federation.ts";
+import { Identifiers } from "../lib/identifiers.ts";
 import { parseStoredJsonObject, readJsonObject } from "../lib/json.ts";
 import { getDummyPasswordHash, hashPassword, verifyPassword } from "../lib/password.ts";
 import { RateLimiter } from "../lib/rate-limit.ts";
@@ -19,8 +21,10 @@ import { Client } from "./client.ts";
 import { Device } from "./device.ts";
 import { Encryption } from "./encryption.ts";
 import { Event } from "./event.ts";
+import { FederationHandlers } from "./federation.ts";
 import { Filter } from "./filter.ts";
 import { Media } from "./media.ts";
+import { Presence } from "./presence.ts";
 import { Receipt } from "./receipt.ts";
 import { Room } from "./room.ts";
 import { RoomAccountData } from "./room-account-data.ts";
@@ -39,6 +43,8 @@ export class Server extends BaseComponent {
 		Route.get("/_matrix/client/v3/register/available", Server.handleUsernameAvailability, true, false),
 		Route.post("/_matrix/client/v3/register", Server.handleRegister, true, false),
 		Route.get("/_matrix/client/v3/account/whoami", Server.handleWhoAmI),
+		Route.get("/_matrix/client/v3/presence/:userIdentifier/status", Server.handleGetPresence),
+		Route.put("/_matrix/client/v3/presence/:userIdentifier/status", Server.handleSetPresence),
 		Route.post("/_matrix/client/v3/account/password", Server.handleChangePassword),
 		Route.post("/_matrix/client/v3/account/deactivate", Server.handleAccountDeactivation),
 		Route.post("/_matrix/client/v3/logout", Server.handleLogout),
@@ -82,6 +88,28 @@ export class Server extends BaseComponent {
 		Route.put("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handlePutRoomKeys),
 		Route.get("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handleGetRoomKeys),
 		Route.delete("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handleDeleteRoomKeys),
+
+		Route.get("/_matrix/federation/v1/version", FederationHandlers.handleVersion, false, false),
+		Route.get("/_matrix/key/v2/server", FederationHandlers.handleServerKeys, false, false),
+		Route.get("/_matrix/key/v2/server/:keyIdentifier", FederationHandlers.handleServerKeys, false, false),
+		Route.post("/_matrix/key/v2/query", FederationHandlers.handleKeyQuery, false, false),
+		Route.get("/_matrix/federation/v1/query/directory", FederationHandlers.handleDirectoryQuery, true, false),
+		Route.get("/_matrix/federation/v1/query/profile", FederationHandlers.handleProfileQuery, true, false),
+		Route.put("/_matrix/federation/v1/send/:transactionIdentifier", FederationHandlers.handleTransaction, true, false),
+		Route.get("/_matrix/federation/v1/state/:roomIdentifier", FederationHandlers.handleState, true, false),
+		Route.get("/_matrix/federation/v1/state_ids/:roomIdentifier", FederationHandlers.handleStateIds, true, false),
+		Route.get("/_matrix/federation/v1/event/:eventIdentifier", FederationHandlers.handleEvent, true, false),
+		Route.get("/_matrix/federation/v1/backfill/:roomIdentifier", FederationHandlers.handleBackfill, true, false),
+		Route.post("/_matrix/federation/v1/get_missing_events/:roomIdentifier", FederationHandlers.handleGetMissingEvents, true, false),
+		Route.get("/_matrix/federation/v1/make_join/:roomIdentifier/:userIdentifier", FederationHandlers.handleMakeJoin, true, false),
+		Route.put("/_matrix/federation/v2/send_join/:roomIdentifier/:eventIdentifier", FederationHandlers.handleSendJoin, true, false),
+		Route.put("/_matrix/federation/v2/invite/:roomIdentifier/:eventIdentifier", FederationHandlers.handleInvite, true, false),
+		Route.post("/_matrix/federation/v1/user/keys/query", FederationHandlers.handleKeysQuery, true, false),
+		Route.post("/_matrix/federation/v1/user/keys/claim", FederationHandlers.handleKeysClaim, true, false),
+		Route.put("/_matrix/federation/v1/sendToDevice/:eventType/:transactionIdentifier", FederationHandlers.handleSendToDevice, true, false),
+		Route.get("/_matrix/federation/v1/media/download/:mediaIdentifier", FederationHandlers.handleMediaDownload, true, false),
+		Route.get("/_matrix/federation/v1/media/download/:mediaIdentifier/:fileName", FederationHandlers.handleMediaDownload, true, false),
+		Route.get("/_matrix/federation/v1/media/thumbnail/:mediaIdentifier", FederationHandlers.handleMediaThumbnail, true, false),
 
 		Route.post("/_matrix/media/v3/upload", Server.handleMediaUpload),
 		Route.get("/_matrix/media/v3/config", Server.handleMediaConfig, true, false),
@@ -246,6 +274,8 @@ export class Server extends BaseComponent {
 			deviceIdentifier,
 			deviceDisplayName
 		}, logger);
+
+		Presence.set(user.userIdentifier, "online", Presence.get(user.userIdentifier)?.status_msg ?? null, true);
 
 		return Response.json({
 			user_id: user.userIdentifier,
@@ -447,6 +477,7 @@ export class Server extends BaseComponent {
 
 		await Server.verifyAccountPassword(body, client);
 
+		Presence.set(client.userIdentifier, "offline", null, false);
 		User.deactivate(client.userIdentifier);
 		Client.revokeAll(client.userIdentifier);
 
@@ -465,8 +496,46 @@ export class Server extends BaseComponent {
 		});
 	};
 
+	private static handleGetPresence(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		Client.require(request);
+
+		const user = User.resolve(parameters.userIdentifier ?? "");
+
+		if (!user) throw new ErrorResponse("User not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Response.json(Presence.status(user.userIdentifier));
+	};
+
+	private static async handleSetPresence(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+
+		const body = await readJsonObject(request);
+		const presence = Presence.validateState(body.presence);
+		const statusMessage = body.status_msg === undefined || body.status_msg === null
+			? null
+			: typeof body.status_msg === "string"
+				? body.status_msg.slice(0, 255)
+				: undefined;
+
+		if (statusMessage === undefined) throw new ErrorResponse("The status_msg field must be a string or null.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		Presence.set(client.userIdentifier, presence, statusMessage, presence === "online");
+
+		return Response.json({});
+	};
+
 	private static handleLogout(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		const userIdentifier = request.client?.userIdentifier;
+
 		Client.revokeFromRequest(request);
+
+		if (userIdentifier !== undefined && !Server.hasActiveSessions(userIdentifier)) Presence.set(userIdentifier, "offline", Presence.get(userIdentifier)?.status_msg ?? null, false);
 
 		return Response.json({});
 	};
@@ -474,6 +543,7 @@ export class Server extends BaseComponent {
 	private static handleLogoutAll(logger: Logger, server: Server, request: HomeserverRequest): Response {
 		const client = Client.require(request);
 
+		Presence.set(client.userIdentifier, "offline", Presence.get(client.userIdentifier)?.status_msg ?? null, false);
 		Client.revokeAll(client.userIdentifier);
 
 		return Response.json({});
@@ -573,6 +643,9 @@ export class Server extends BaseComponent {
 
 		const fullState = url.searchParams.get("full_state") === "true";
 		const filter = Server.readSyncFilter(client, url.searchParams.get("filter"));
+		const setPresence = url.searchParams.get("set_presence");
+
+		if (setPresence !== null) Presence.setFromSync(client.userIdentifier, setPresence);
 
 		return Response.json(await server.synchronizer.synchronize({
 			userIdentifier: client.userIdentifier,
@@ -649,22 +722,14 @@ export class Server extends BaseComponent {
 		});
 	};
 
-	private static handleGetProfile(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
-		const user = User.resolve(parameters.userIdentifier ?? "");
-
-		if (!user) throw new ErrorResponse("User not found.", {
-			errcode: ErrorCode.NotFound
-		});
+	private static async handleGetProfile(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const user = await Server.resolveProfileUser(parameters.userIdentifier ?? "");
 
 		return Response.json(user.toProfile());
 	};
 
-	private static handleGetDisplayName(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
-		const user = User.resolve(parameters.userIdentifier ?? "");
-
-		if (!user) throw new ErrorResponse("User not found.", {
-			errcode: ErrorCode.NotFound
-		});
+	private static async handleGetDisplayName(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const user = await Server.resolveProfileUser(parameters.userIdentifier ?? "");
 
 		return Response.json(user.displayName === null ? {} : {
 			displayname: user.displayName
@@ -687,12 +752,8 @@ export class Server extends BaseComponent {
 		return Response.json({});
 	};
 
-	private static handleGetAvatarUrl(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
-		const user = User.resolve(parameters.userIdentifier ?? "");
-
-		if (!user) throw new ErrorResponse("User not found.", {
-			errcode: ErrorCode.NotFound
-		});
+	private static async handleGetAvatarUrl(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const user = await Server.resolveProfileUser(parameters.userIdentifier ?? "");
 
 		return Response.json(user.avatarUrl === null ? {} : {
 			avatar_url: user.avatarUrl
@@ -807,7 +868,7 @@ export class Server extends BaseComponent {
 			Device.delete(client.userIdentifier, deviceIdentifier);
 		});
 
-		Encryption.notifyDeviceListChange(client.userIdentifier);
+		Encryption.notifyDeviceListChange(client.userIdentifier, deviceIdentifier, true);
 
 		return Response.json({});
 	};
@@ -847,16 +908,24 @@ export class Server extends BaseComponent {
 		Client.require(request);
 
 		const body = await readJsonObject(request);
+		const requested = Encryption.requireObject(body.device_keys, "The device_keys field");
+		const { local, remote } = Server.splitUsersByServer(requested);
+		const localResponse = Encryption.queryDeviceKeys(local);
+		const remoteResponse = Object.keys(remote).length === 0 ? {} : await Federation.queryKeys(remote);
 
-		return Response.json(Encryption.queryDeviceKeys(Encryption.requireObject(body.device_keys, "The device_keys field")));
+		return Response.json(Server.mergeKeyResponses(localResponse, remoteResponse));
 	};
 
 	private static async handleKeysClaim(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
 		Client.require(request);
 
 		const body = await readJsonObject(request);
+		const requested = Encryption.requireObject(body.one_time_keys, "The one_time_keys field");
+		const { local, remote } = Server.splitUsersByServer(requested);
+		const localResponse = Encryption.claimOneTimeKeys(local);
+		const remoteResponse = Object.keys(remote).length === 0 ? {} : await Federation.claimKeys(remote);
 
-		return Response.json(Encryption.claimOneTimeKeys(Encryption.requireObject(body.one_time_keys, "The one_time_keys field")));
+		return Response.json(Server.mergeKeyResponses(localResponse, remoteResponse));
 	};
 
 	private static async handleSendToDevice(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
@@ -996,17 +1065,31 @@ export class Server extends BaseComponent {
 	};
 
 	private static async handleMediaDownload(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
-		const media = Media.require(parameters.serverName ?? "", parameters.mediaIdentifier ?? "");
+		const serverName = parameters.serverName ?? "";
+		const mediaIdentifier = parameters.mediaIdentifier ?? "";
+
+		if (!Identifiers.isLocalServer(serverName)) return Federation.fetchMedia(serverName, mediaIdentifier, parameters.fileName, undefined);
+
+		const media = Media.require(serverName, mediaIdentifier);
 
 		return Media.response(media);
 	};
 
 	private static async handleMediaThumbnail(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
-		const media = Media.require(parameters.serverName ?? "", parameters.mediaIdentifier ?? "");
+		const serverName = parameters.serverName ?? "";
+		const mediaIdentifier = parameters.mediaIdentifier ?? "";
 		const url = new URL(request.url);
 		const width = Server.readIntegerQuery(url, "width", configuration.media.thumbnail.defaultWidth, 1, configuration.media.thumbnail.maximumWidth);
 		const height = Server.readIntegerQuery(url, "height", configuration.media.thumbnail.defaultHeight, 1, configuration.media.thumbnail.maximumHeight);
 		const method = url.searchParams.get("method") === "crop" ? "crop" : "scale";
+
+		if (!Identifiers.isLocalServer(serverName)) return Federation.fetchMedia(serverName, mediaIdentifier, undefined, {
+			width,
+			height,
+			method
+		});
+
+		const media = Media.require(serverName, mediaIdentifier);
 		const thumbnail = await Media.thumbnail(media, width, height, method);
 
 		if (!thumbnail) {
@@ -1051,6 +1134,17 @@ export class Server extends BaseComponent {
 		const name = body.name === undefined ? undefined : Room.validateName(body.name);
 		const topic = body.topic === undefined ? undefined : Room.validateTopic(body.topic);
 		const invite = Server.readStringArray(body.invite, "invite");
+
+		if (!configuration.federation.enabled) {
+			for (const userIdentifier of invite) {
+				const parsed = Identifiers.parseUserIdentifier(userIdentifier);
+
+				if (parsed && !Identifiers.isLocalServer(parsed.serverName)) throw new ErrorResponse("Federation is disabled on this homeserver.", {
+					errcode: ErrorCode.Forbidden
+				});
+			}
+		}
+
 		const initialState = Server.readInitialState(body.initial_state);
 		const creationContent = body.creation_content === undefined ? {} : Server.readObject(body.creation_content, "creation_content");
 		const powerLevelContentOverride = body.power_level_content_override === undefined ? undefined : Server.readObject(body.power_level_content_override, "power_level_content_override");
@@ -1074,9 +1168,19 @@ export class Server extends BaseComponent {
 		});
 	};
 
-	private static handleGetRoomAlias(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
-		const alias = Room.validateAlias(parameters.roomAlias ?? "");
-		const room = Room.findByAlias(alias);
+	private static async handleGetRoomAlias(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const alias = Room.parseAlias(parameters.roomAlias ?? "");
+
+		if (!Identifiers.isLocalServer(alias.serverName)) {
+			const directory = await Federation.queryDirectory(alias.alias);
+
+			return Response.json({
+				room_id: directory.roomIdentifier,
+				servers: directory.servers
+			});
+		}
+
+		const room = Room.findByAlias(alias.alias);
 
 		if (!room) throw new ErrorResponse("Room alias not found.", {
 			errcode: ErrorCode.NotFound
@@ -1249,7 +1353,20 @@ export class Server extends BaseComponent {
 
 	private static async handleJoinRoomByIdentifier(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
 		const client = Client.require(request);
-		const room = Room.resolve(parameters.roomIdentifierOrAlias ?? "");
+		const identifier = parameters.roomIdentifierOrAlias ?? "";
+		const alias = identifier.startsWith("#") ? Identifiers.parseAlias(identifier) : undefined;
+		const roomIdentifier = identifier.startsWith("!") ? Identifiers.parseRoomIdentifier(identifier) : undefined;
+		const remoteServer = alias?.serverName ?? roomIdentifier?.serverName;
+
+		if (remoteServer !== undefined && !Identifiers.isLocalServer(remoteServer)) {
+			const result = await Federation.joinRemoteRoom(identifier, client.userIdentifier);
+
+			return Response.json({
+				room_id: result.roomIdentifier
+			});
+		}
+
+		const room = Room.resolve(identifier);
 
 		if (!room) throw new ErrorResponse("Room not found.", {
 			errcode: ErrorCode.NotFound
@@ -1265,6 +1382,14 @@ export class Server extends BaseComponent {
 	private static async handleJoinRoom(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
 		const client = Client.require(request);
 		const room = Server.readRoom(parameters);
+
+		if (room.isRemote) {
+			const result = await Federation.joinRemoteRoom(room.roomIdentifier, client.userIdentifier);
+
+			return Response.json({
+				room_id: result.roomIdentifier
+			});
+		}
 
 		await roomQueue.run(room.roomIdentifier, () => Room.join(room, client.userIdentifier));
 
@@ -1299,6 +1424,11 @@ export class Server extends BaseComponent {
 		const body = await readJsonObject(request);
 		const userIdentifier = Server.readString(body.user_id, "user_id");
 		const reason = Event.validateReason(body.reason);
+		const parsedTarget = Identifiers.parseUserIdentifier(userIdentifier);
+
+		if (parsedTarget && !Identifiers.isLocalServer(parsedTarget.serverName) && !configuration.federation.enabled) throw new ErrorResponse("Federation is disabled on this homeserver.", {
+			errcode: ErrorCode.Forbidden
+		});
 
 		await roomQueue.run(room.roomIdentifier, () => Room.invite(room, client.userIdentifier, userIdentifier, reason, body.is_direct === true));
 
@@ -1437,7 +1567,7 @@ export class Server extends BaseComponent {
 		});
 	};
 
-	private static handleMessages(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+	private static async handleMessages(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
 		const client = Client.require(request);
 		const room = Server.readRoom(parameters);
 
@@ -1449,6 +1579,16 @@ export class Server extends BaseComponent {
 		const to = Server.readOptionalInteger(url.searchParams.get("to"), "to");
 		const limit = Server.readIntegerQuery(url, "limit", configuration.messages.defaultLimit, 1, configuration.messages.maximumLimit);
 		const filter = Server.readMessagesFilter(url.searchParams.get("filter"));
+
+		if (room.isRemote && direction === "b" && from !== undefined && !Event.hasEventBefore(room.roomIdentifier, from)) {
+			const boundary = Event.findAtOrBeforeStreamOrdering(room.roomIdentifier, from) ?? Event.getOldest(room.roomIdentifier);
+
+			if (boundary !== undefined) try {
+				await Federation.backfill(room.roomIdentifier, boundary.eventIdentifier, limit);
+			} catch (error) {
+				logger.debug(`Could not backfill "${room.roomIdentifier}":`, error);
+			}
+		}
 
 		return Response.json(Event.messages(room.roomIdentifier, {
 			from,
@@ -1532,6 +1672,13 @@ export class Server extends BaseComponent {
 		const timeoutMilliseconds = typeof body.timeout === "number" && Number.isFinite(body.timeout) ? Math.floor(body.timeout) : undefined;
 
 		typing.set(room.roomIdentifier, client.userIdentifier, body.typing, timeoutMilliseconds);
+		Presence.markActive(client.userIdentifier);
+
+		if (configuration.federation.enabled) void Federation.broadcastEdu(room.roomIdentifier, "m.typing", {
+			room_id: room.roomIdentifier,
+			user_id: client.userIdentifier,
+			typing: body.typing
+		}).catch((error) => logger.debug("Could not broadcast typing state:", error));
 
 		return Response.json({});
 	};
@@ -1549,6 +1696,9 @@ export class Server extends BaseComponent {
 		});
 
 		Receipt.set(room.roomIdentifier, client.userIdentifier, receiptType, parameters.eventIdentifier ?? "");
+		Presence.markActive(client.userIdentifier);
+
+		if (receiptType === "m.read" && configuration.federation.enabled) Server.broadcastReceipt(logger, room.roomIdentifier, client.userIdentifier, receiptType, parameters.eventIdentifier ?? "");
 
 		return Response.json({});
 	};
@@ -1573,7 +1723,14 @@ export class Server extends BaseComponent {
 			});
 		}
 
-		if (read !== undefined) Receipt.set(room.roomIdentifier, client.userIdentifier, "m.read", Server.readString(read, "m.read"));
+		if (read !== undefined) {
+			const eventIdentifier = Server.readString(read, "m.read");
+
+			Receipt.set(room.roomIdentifier, client.userIdentifier, "m.read", eventIdentifier);
+
+			if (configuration.federation.enabled) Server.broadcastReceipt(logger, room.roomIdentifier, client.userIdentifier, "m.read", eventIdentifier);
+		}
+
 		if (privateRead !== undefined) Receipt.set(room.roomIdentifier, client.userIdentifier, "m.read.private", Server.readString(privateRead, "m.read.private"));
 
 		return Response.json({});
@@ -1677,6 +1834,57 @@ export class Server extends BaseComponent {
 		});
 	};
 
+	private static splitUsersByServer(requested: Record<string, unknown>): { local: Record<string, unknown>; remote: Record<string, unknown> } {
+		const local: Record<string, unknown> = {};
+		const remote: Record<string, unknown> = {};
+
+		for (const [userIdentifier, value] of Object.entries(requested)) {
+			const parsed = Identifiers.parseUserIdentifier(userIdentifier);
+
+			if (parsed && !Identifiers.isLocalServer(parsed.serverName)) remote[userIdentifier] = value;
+			else local[userIdentifier] = value;
+		}
+
+		return {
+			local,
+			remote
+		};
+	};
+
+	private static mergeKeyResponses(local: Record<string, unknown>, remote: Record<string, unknown>): Record<string, unknown> {
+		const merged: Record<string, unknown> = {
+			...local
+		};
+
+		for (const field of ["device_keys", "master_keys", "self_signing_keys", "user_signing_keys", "one_time_keys"]) {
+			const localValue = typeof local[field] === "object" && local[field] !== null && !Array.isArray(local[field]) ? local[field] as Record<string, unknown> : {};
+			const remoteValue = typeof remote[field] === "object" && remote[field] !== null && !Array.isArray(remote[field]) ? remote[field] as Record<string, unknown> : {};
+
+			merged[field] = {
+				...localValue,
+				...remoteValue
+			};
+		}
+
+		merged.failures = {};
+
+		return merged;
+	};
+
+	private static broadcastReceipt(logger: Logger, roomIdentifier: string, userIdentifier: string, receiptType: string, eventIdentifier: string): void {
+		void Federation.broadcastEdu(roomIdentifier, "m.receipt", {
+			[roomIdentifier]: {
+				[eventIdentifier]: {
+					[receiptType]: {
+						[userIdentifier]: {
+							ts: Date.now()
+						}
+					}
+				}
+			}
+		}).catch((error) => logger.debug("Could not broadcast receipt:", error));
+	};
+
 	private static readRoom(parameters: RouteParameters): Room {
 		return Room.require(parameters.roomIdentifier ?? "");
 	};
@@ -1774,7 +1982,7 @@ export class Server extends BaseComponent {
 
 		const parsed = Number(value);
 
-		if (!Number.isSafeInteger(parsed) || parsed < 0) throw new ErrorResponse(`Invalid ${name} token.`, {
+		if (!Number.isSafeInteger(parsed)) throw new ErrorResponse(`Invalid ${name} token.`, {
 			errcode: ErrorCode.UnknownPosition
 		});
 
@@ -1826,6 +2034,43 @@ export class Server extends BaseComponent {
 		return parseStoredJsonObject(response);
 	};
 
+	private static hasActiveSessions(userIdentifier: string): boolean {
+		const row = database.connection.prepare(`
+			SELECT 1 AS found
+			FROM access_tokens
+			WHERE user_identifier = ?
+			LIMIT 1
+		`).get(userIdentifier) as unknown as { found: number } | undefined;
+
+		return row !== undefined;
+	};
+
+	private static async resolveProfileUser(userIdentifier: string): Promise<User> {
+		const parsed = Identifiers.parseUserIdentifier(userIdentifier);
+
+		if (!parsed) throw new ErrorResponse("User not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		const normalized = Identifiers.buildUserIdentifier(parsed.localpart, parsed.serverName);
+
+		if (Identifiers.isLocalServer(parsed.serverName)) {
+			const user = User.resolve(normalized);
+
+			if (!user || user.isDeactivated) throw new ErrorResponse("User not found.", {
+				errcode: ErrorCode.NotFound
+			});
+
+			return user;
+		}
+
+		if (!configuration.federation.enabled) throw new ErrorResponse("User not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Federation.fetchProfile(normalized);
+	};
+
 	private static requireOwnUser(client: Client, userIdentifier: string): void {
 		const user = User.resolve(userIdentifier);
 
@@ -1840,7 +2085,9 @@ export class Server extends BaseComponent {
 
 			if (rateLimited) this.enforceRateLimit(this.sourceAddressRateLimiter, `sourceAddress:${HomeserverRequestAugmentation.getClientAddress(request)}`);
 
-			await Client.authenticate(request);
+			const federationRequest = request.path.startsWith("/_matrix/federation/") || request.path.startsWith("/_matrix/key/");
+
+			if (!federationRequest) await Client.authenticate(request);
 
 			if (rateLimited && request.client) this.enforceRateLimit(this.accountRateLimiter, `account:${request.client.userIdentifier}`);
 

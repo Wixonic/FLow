@@ -4,13 +4,21 @@ Status: **not implemented. Design only.** No code lives in `src/discord/` yet.
 
 The bridge mirrors Discord channels into Matrix rooms, represents Discord users as local ghosts, and supports migrating a Discord identity to a FLow account.
 
-## What it is not
+## Scope
 
-- It is not a Discord client replacement. Discord stays the source of truth for its own channels.
-- It does not work inside encrypted Matrix rooms. See [the E2EE conflict](#the-e2ee-conflict).
-- It does not require federation. Every ghost and every room is local to `flow.wixonic.fr`.
+What it is:
 
-## Identity model
+- A Discord gateway/REST consumer that keeps Matrix mirror rooms in sync.
+- A ghost-user provisioner, so Discord messages appear with their original authors.
+- An account migration tool from Discord identities to FLow accounts.
+
+What it is not:
+
+- A Discord client replacement. Discord stays the source of truth for its own channels.
+- A bridge for encrypted Matrix rooms. See [E2EE constraint](#e2ee-constraint).
+- A federated service. Every ghost and every room is local to `flow.wixonic.fr`.
+
+## Identity mapping
 
 | Discord | Matrix |
 |---|---|
@@ -22,7 +30,7 @@ The bridge mirrors Discord channels into Matrix rooms, represents Discord users 
 
 Ghosts are `kind: "ghost"` users: no password, no devices, no tokens, no E2EE keys, cannot log in, cannot register, cannot join encrypted rooms. **Only the bridge may send events as a ghost**, enforced by the internal API.
 
-## The E2EE conflict
+## E2EE constraint
 
 A Matrix room is either readable by the server or not.
 
@@ -80,7 +88,9 @@ Rules:
 - Every call is logged with the actor, target, and outcome.
 - A global kill switch stops all ghost writes immediately.
 
-## Discord to Matrix
+## Discord → Matrix
+
+Conversions:
 
 - [ ] Text and Markdown → `m.room.message` with `format: org.matrix.custom.html`.
 - [ ] Attachments: download, re-upload to Matrix media, rewrite the URL. Discord CDN URLs expire, so never store them long-term.
@@ -94,7 +104,7 @@ Rules:
 - [ ] Idempotency by Discord message ID; a retry never duplicates a Matrix event.
 - [ ] Outbox table with exponential backoff and a dead-letter queue.
 
-## Matrix to Discord
+## Matrix → Discord
 
 - [ ] One Discord webhook per channel, name and avatar taken from the Matrix sender.
 - [ ] Attachments re-uploaded to Discord (size limits apply).
@@ -131,7 +141,7 @@ Advanced mode requirements:
 - Kill switch.
 - **Never** shipped in a mobile build.
 
-## Data model (planned)
+## Planned data model
 
 | Table | Purpose |
 |---|---|

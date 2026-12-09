@@ -1,11 +1,13 @@
 import { BaseComponent } from "../lib/base.ts";
 import { changeNotifier } from "../lib/change-notifier.ts";
 import { database } from "../lib/database.ts";
+import { FederationOutbox } from "../lib/federation-outbox.ts";
 import { stream } from "../lib/stream.ts";
 
 import { AccountData } from "./account-data.ts";
 import { Encryption } from "./encryption.ts";
 import { Event, type EventRow } from "./event.ts";
+import { Presence } from "./presence.ts";
 import { Receipt } from "./receipt.ts";
 import { Room } from "./room.ts";
 import { RoomAccountData } from "./room-account-data.ts";
@@ -90,12 +92,13 @@ export class Synchronizer extends BaseComponent {
 		const accountDataEvents = AccountData.list(options.userIdentifier, options.since, nextBatch);
 		const toDeviceEvents = Encryption.takeToDevice(options.userIdentifier, options.deviceIdentifier, options.since);
 		const deviceLists = Encryption.listDeviceListChanges(options.userIdentifier, options.since);
+		const presenceEvents = Presence.eventsFor(options.userIdentifier, options.since);
 
 		const join: Record<string, unknown> = {};
 		const invite: Record<string, unknown> = {};
 		const leave: Record<string, unknown> = {};
 
-		let hasChanges = accountDataEvents.length > 0 || toDeviceEvents.length > 0 || deviceLists.changed.length > 0 || deviceLists.left.length > 0;
+		let hasChanges = accountDataEvents.length > 0 || toDeviceEvents.length > 0 || deviceLists.changed.length > 0 || deviceLists.left.length > 0 || presenceEvents.length > 0;
 
 		for (const roomIdentifier of Room.joinedRoomIdentifiers(options.userIdentifier)) {
 			const result = this.buildJoinedRoom(roomIdentifier, options, nextBatch);
@@ -129,7 +132,7 @@ export class Synchronizer extends BaseComponent {
 					events: accountDataEvents
 				},
 				presence: {
-					events: []
+					events: presenceEvents
 				},
 				to_device: {
 					events: toDeviceEvents
@@ -366,11 +369,26 @@ export class Synchronizer extends BaseComponent {
 		if (options.since !== undefined && inviteEvent && inviteEvent.streamOrdering <= options.since) return undefined;
 
 		const redactedEventIdentifiers = Event.listRedactedEventIdentifiers(roomIdentifier);
-		const stateEvents = Event.currentState(roomIdentifier)
-			.filter((event) => this.isInviteStateEvent(event, options.userIdentifier, inviteEvent?.sender))
-			.map((event) => event.toClientEvent({
+		const stateEvents: Array<Record<string, unknown>> = [];
+		const seenState = new Set<string>();
+
+		for (const event of Event.currentState(roomIdentifier).filter((item) => this.isInviteStateEvent(item, options.userIdentifier, inviteEvent?.sender))) {
+			stateEvents.push(event.toClientEvent({
 				redactedEventIdentifiers
 			}));
+
+			seenState.add(`${event.type}\u0000${event.stateKey ?? ""}`);
+		}
+
+		// Invites received over federation carry a stripped state snapshot that is not part of the room's event graph until the user actually joins.
+		for (const event of FederationOutbox.readInviteState(roomIdentifier, options.userIdentifier)) {
+			const type = event.type;
+			const stateKey = typeof event.state_key === "string" ? event.state_key : "";
+
+			if (typeof type !== "string" || seenState.has(`${type}\u0000${stateKey}`)) continue;
+
+			stateEvents.push(event);
+		}
 
 		return {
 			body: {

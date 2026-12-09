@@ -46,6 +46,10 @@ export class MigrationRunner {
 			return;
 		}
 
+		const disableForeignKeys = migration.foreignKeys === "off";
+
+		if (disableForeignKeys) database.exec("PRAGMA foreign_keys = OFF");
+
 		database.exec("BEGIN IMMEDIATE");
 
 		try {
@@ -62,6 +66,14 @@ export class MigrationRunner {
 		} catch (error) {
 			database.exec("ROLLBACK");
 			throw error;
+		} finally {
+			if (disableForeignKeys) {
+				database.exec("PRAGMA foreign_keys = ON");
+
+				const violations = database.prepare("PRAGMA foreign_key_check").all();
+
+				if (violations.length > 0) throw new Error(`Migration ${migration.version} (${migration.name}) left ${violations.length} foreign key violation(s).`);
+			}
 		}
 	};
 

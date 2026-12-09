@@ -6,6 +6,7 @@ import { configuration } from "../config.ts";
 import { BaseComponent } from "../lib/base.ts";
 import { changeNotifier } from "../lib/change-notifier.ts";
 import { database } from "../lib/database.ts";
+import { Identifiers } from "../lib/identifiers.ts";
 import { ErrorResponse } from "../lib/route.ts";
 
 import { Event, type EventRow } from "./event.ts";
@@ -16,6 +17,7 @@ export interface RoomRow {
 	creator: string;
 	room_version: string;
 	created_at: number;
+	server_name: string;
 };
 
 export interface RoomMemberRow {
@@ -80,6 +82,7 @@ export class Room extends BaseComponent {
 	readonly creator: string;
 	readonly roomVersion: string;
 	readonly createdAt: number;
+	readonly serverName: string;
 
 	private constructor(row: RoomRow) {
 		super();
@@ -88,6 +91,7 @@ export class Room extends BaseComponent {
 		this.creator = row.creator;
 		this.roomVersion = row.room_version;
 		this.createdAt = Number(row.created_at);
+		this.serverName = row.server_name;
 	};
 
 	static fromRow(row: RoomRow): Room {
@@ -96,7 +100,7 @@ export class Room extends BaseComponent {
 
 	static find(roomIdentifier: string): Room | undefined {
 		const row = database.connection.prepare(`
-			SELECT room_identifier, creator, room_version, created_at
+			SELECT room_identifier, creator, room_version, created_at, server_name
 			FROM rooms
 			WHERE room_identifier = ?
 		`).get(roomIdentifier) as unknown as RoomRow | undefined;
@@ -143,7 +147,7 @@ export class Room extends BaseComponent {
 			errcode: ErrorCode.RoomInUse
 		});
 
-		const invitedUsers = options.invite.map((userIdentifier) => User.require(userIdentifier));
+		const invitedUsers = options.invite.map((userIdentifier) => User.ensure(userIdentifier));
 		const powerLevelContent = Room.buildPowerLevelContent(creator.userIdentifier, preset, invitedUsers.map((user) => user.userIdentifier), options.powerLevelContentOverride);
 		const creationContent: Record<string, unknown> = {
 			...options.creationContent,
@@ -153,9 +157,9 @@ export class Room extends BaseComponent {
 
 		database.transaction(() => {
 			database.connection.prepare(`
-				INSERT INTO rooms (room_identifier, creator, room_version, created_at)
-				VALUES (?, ?, ?, ?)
-			`).run(roomIdentifier, creator.userIdentifier, configuration.room.defaultVersion, createdAt);
+				INSERT INTO rooms (room_identifier, creator, room_version, created_at, server_name)
+				VALUES (?, ?, ?, ?, ?)
+			`).run(roomIdentifier, creator.userIdentifier, configuration.room.defaultVersion, createdAt, configuration.server.name);
 
 			Event.create({
 				roomIdentifier,
@@ -288,6 +292,41 @@ export class Room extends BaseComponent {
 		return Room.require(roomIdentifier);
 	};
 
+	static createRemote(roomIdentifier: string, creatorIdentifier: string, roomVersion: string, createdAt: number = Date.now()): Room {
+		const parsed = Identifiers.parseRoomIdentifier(roomIdentifier);
+
+		if (!parsed) throw new ErrorResponse("Invalid room identifier.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		try {
+			Identifiers.validateServerName(parsed.serverName);
+		} catch (error) {
+			throw new ErrorResponse("Invalid room identifier.", {
+				errcode: ErrorCode.InvalidParameter,
+				cause: error
+			});
+		}
+
+		if (Identifiers.isLocalServer(parsed.serverName)) throw new ErrorResponse("This room belongs to the local server.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		if (roomVersion !== configuration.room.defaultVersion) throw new ErrorResponse("Unsupported room version.", {
+			errcode: ErrorCode.Forbidden
+		});
+
+		const creator = User.ensure(creatorIdentifier);
+
+		database.connection.prepare(`
+			INSERT INTO rooms (room_identifier, creator, room_version, created_at, server_name)
+			VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (room_identifier) DO NOTHING
+		`).run(roomIdentifier, creator.userIdentifier, roomVersion, createdAt, parsed.serverName);
+
+		return Room.require(roomIdentifier);
+	};
+
 	static join(room: Room, userIdentifier: string): Room {
 		const user = User.require(userIdentifier);
 		const membership = Room.membership(room.roomIdentifier, userIdentifier);
@@ -333,7 +372,7 @@ export class Room extends BaseComponent {
 	};
 
 	static invite(room: Room, senderIdentifier: string, targetIdentifier: string, reason?: string, isDirect: boolean = false): Room {
-		const target = User.require(targetIdentifier);
+		const target = User.ensure(targetIdentifier);
 		const content: Record<string, unknown> = {
 			membership: "invite"
 		};
@@ -353,7 +392,7 @@ export class Room extends BaseComponent {
 	};
 
 	static kick(room: Room, senderIdentifier: string, targetIdentifier: string, reason?: string): Room {
-		const target = User.require(targetIdentifier);
+		const target = User.ensure(targetIdentifier);
 		const content: Record<string, unknown> = {
 			membership: "leave"
 		};
@@ -372,7 +411,7 @@ export class Room extends BaseComponent {
 	};
 
 	static ban(room: Room, senderIdentifier: string, targetIdentifier: string, reason?: string): Room {
-		const target = User.require(targetIdentifier);
+		const target = User.ensure(targetIdentifier);
 		const content: Record<string, unknown> = {
 			membership: "ban"
 		};
@@ -391,7 +430,7 @@ export class Room extends BaseComponent {
 	};
 
 	static unban(room: Room, senderIdentifier: string, targetIdentifier: string, reason?: string): Room {
-		const target = User.require(targetIdentifier);
+		const target = User.ensure(targetIdentifier);
 		const content: Record<string, unknown> = {
 			membership: "leave"
 		};
@@ -598,20 +637,20 @@ export class Room extends BaseComponent {
 			FROM rooms r
 			JOIN room_state s ON s.room_identifier = r.room_identifier AND s.type = 'm.room.join_rules' AND s.state_key = ''
 			JOIN events e ON e.event_identifier = s.event_identifier
-			WHERE json_extract(e.content, '$.join_rule') = 'public'
-		`).get() as unknown as PublicRoomCountRow | undefined;
+			WHERE json_extract(e.content, '$.join_rule') = 'public' AND r.server_name = ?
+		`).get(configuration.server.name) as unknown as PublicRoomCountRow | undefined;
 
 		const total = Number(totalRow?.count ?? 0);
 
 		const rows = database.connection.prepare(`
-			SELECT r.room_identifier, r.creator, r.room_version, r.created_at
+			SELECT r.room_identifier, r.creator, r.room_version, r.created_at, r.server_name
 			FROM rooms r
 			JOIN room_state s ON s.room_identifier = r.room_identifier AND s.type = 'm.room.join_rules' AND s.state_key = ''
 			JOIN events e ON e.event_identifier = s.event_identifier
-			WHERE json_extract(e.content, '$.join_rule') = 'public'
+			WHERE json_extract(e.content, '$.join_rule') = 'public' AND r.server_name = ?
 			ORDER BY r.room_identifier
 			LIMIT ? OFFSET ?
-		`).all(options.limit, offset) as unknown as RoomRow[];
+		`).all(configuration.server.name, options.limit, offset) as unknown as RoomRow[];
 
 		const chunk = rows.map((row) => Room.publicInformation(Room.fromRow(row)));
 		const nextOffset = offset + rows.length;
@@ -798,11 +837,11 @@ export class Room extends BaseComponent {
 
 
 	static generateIdentifier(): string {
-		return `!${randomBytes(configuration.room.identifierBytes).toString("base64url")}:${configuration.server.name}`;
+		return Identifiers.buildRoomIdentifier(randomBytes(configuration.room.identifierBytes).toString("base64url"), configuration.server.name);
 	};
 
 	static buildAlias(localpart: string): string {
-		return `#${Room.validateAliasLocalpart(localpart)}:${configuration.server.name}`;
+		return Identifiers.buildAlias(Room.validateAliasLocalpart(localpart), configuration.server.name);
 	};
 
 	static validateAliasLocalpart(value: unknown): string {
@@ -819,7 +858,7 @@ export class Room extends BaseComponent {
 		return localpart;
 	};
 
-	static validateAlias(value: unknown): string {
+	static parseAlias(value: unknown): { alias: string; localpart: string; serverName: string } {
 		if (typeof value !== "string") throw new ErrorResponse("The room alias must be a string.", {
 			errcode: ErrorCode.InvalidParameter
 		});
@@ -830,20 +869,33 @@ export class Room extends BaseComponent {
 			errcode: ErrorCode.InvalidParameter
 		});
 
-		const separator = alias.indexOf(":");
+		const parsed = Identifiers.parseAlias(alias);
 
-		if (!alias.startsWith("#") || separator <= 1 || separator === alias.length - 1) throw new ErrorResponse("Invalid room alias.", {
+		if (!parsed) throw new ErrorResponse("Invalid room alias.", {
 			errcode: ErrorCode.InvalidParameter
 		});
 
-		const localpart = alias.slice(1, separator);
-		const serverName = alias.slice(separator + 1);
+		return {
+			alias: Identifiers.buildAlias(parsed.localpart, parsed.serverName),
+			localpart: parsed.localpart,
+			serverName: parsed.serverName
+		};
+	};
 
-		if (serverName.toLowerCase() !== configuration.server.name) throw new ErrorResponse("The room alias belongs to another server.", {
+	static validateAlias(value: unknown): string {
+		const parsed = Room.parseAlias(value);
+
+		if (!Identifiers.isLocalServer(parsed.serverName)) throw new ErrorResponse("The room alias belongs to another server.", {
 			errcode: ErrorCode.InvalidParameter
 		});
 
-		return Room.buildAlias(localpart);
+		Room.validateAliasLocalpart(parsed.localpart);
+
+		return Identifiers.buildAlias(parsed.localpart, configuration.server.name);
+	};
+
+	get isRemote(): boolean {
+		return this.serverName !== configuration.server.name;
 	};
 
 	static validateName(value: unknown): string {

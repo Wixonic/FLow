@@ -1,0 +1,191 @@
+# API Reference
+
+This page lists every endpoint FLow Core currently implements. The source of truth is the route table in `src/homeserver/components/server.ts`; this document mirrors it.
+
+Paths use `:parameter` notation for URI segments. All Client-Server endpoints live under `https://api.flow.wixonic.fr` (or `http://localhost:3073` in development).
+
+## Meta and discovery
+
+```text
+GET /.well-known/matrix/client    handled by src/modules/well-known.ts
+GET /.well-known/matrix/server    handled by src/modules/well-known-server.ts
+GET /_matrix/client/versions
+GET /_matrix/client/v3/capabilities
+GET /_matrix/client/v3/pushrules
+GET /_matrix/key/v2/server        also served as GET /_matrix/key/v2/server/:keyIdentifier
+```
+
+`/pushrules` returns a well-formed empty rule set. `/capabilities` reports room version 10 only.
+
+## Authentication and account
+
+```text
+GET  /_matrix/client/v3/login
+POST /_matrix/client/v3/login
+GET  /_matrix/client/v3/register
+GET  /_matrix/client/v3/register/available
+POST /_matrix/client/v3/register
+GET  /_matrix/client/v3/account/whoami
+POST /_matrix/client/v3/account/password
+POST /_matrix/client/v3/account/deactivate
+POST /_matrix/client/v3/logout
+POST /_matrix/client/v3/logout/all
+GET  /_matrix/client/v3/account/3pid
+GET  /_matrix/client/v3/thirdparty/protocols
+GET  /_matrix/client/v3/voip/turnServer
+```
+
+`/account/3pid` returns an empty list, `/thirdparty/protocols` returns `{}`, and `/voip/turnServer` returns `{}`.
+
+## Devices, filters, and presence
+
+```text
+GET    /_matrix/client/v3/devices
+GET    /_matrix/client/v3/devices/:deviceIdentifier
+PUT    /_matrix/client/v3/devices/:deviceIdentifier
+DELETE /_matrix/client/v3/devices/:deviceIdentifier
+POST   /_matrix/client/v3/user/:userIdentifier/filter
+GET    /_matrix/client/v3/user/:userIdentifier/filter/:filterIdentifier
+GET    /_matrix/client/v3/presence/:userIdentifier/status
+PUT    /_matrix/client/v3/presence/:userIdentifier/status
+```
+
+## Profiles and account data
+
+```text
+GET /_matrix/client/v3/profile/:userIdentifier
+GET /_matrix/client/v3/profile/:userIdentifier/displayname
+PUT /_matrix/client/v3/profile/:userIdentifier/displayname
+GET /_matrix/client/v3/profile/:userIdentifier/avatar_url
+PUT /_matrix/client/v3/profile/:userIdentifier/avatar_url
+GET /_matrix/client/v3/user/:userIdentifier/account_data/:type
+PUT /_matrix/client/v3/user/:userIdentifier/account_data/:type
+```
+
+## Sync
+
+```text
+GET /_matrix/client/v3/sync
+GET /_matrix/client/v3/joined_rooms
+```
+
+## Rooms
+
+```text
+POST   /_matrix/client/v3/createRoom
+GET    /_matrix/client/v3/directory/room/:roomAlias
+PUT    /_matrix/client/v3/directory/room/:roomAlias
+DELETE /_matrix/client/v3/directory/room/:roomAlias
+GET    /_matrix/client/v3/publicRooms
+GET    /_matrix/client/v1/rooms/:roomIdentifier/hierarchy
+GET    /_matrix/client/v3/rooms/:roomIdentifier/state
+GET    /_matrix/client/v3/rooms/:roomIdentifier/state/:eventType
+GET    /_matrix/client/v3/rooms/:roomIdentifier/state/:eventType/:stateKey
+PUT    /_matrix/client/v3/rooms/:roomIdentifier/state/:eventType
+PUT    /_matrix/client/v3/rooms/:roomIdentifier/state/:eventType/:stateKey
+GET    /_matrix/client/v3/rooms/:roomIdentifier/members
+GET    /_matrix/client/v3/rooms/:roomIdentifier/joined_members
+POST   /_matrix/client/v3/join/:roomIdentifierOrAlias
+POST   /_matrix/client/v3/rooms/:roomIdentifier/join
+POST   /_matrix/client/v3/rooms/:roomIdentifier/leave
+POST   /_matrix/client/v3/rooms/:roomIdentifier/forget
+POST   /_matrix/client/v3/rooms/:roomIdentifier/invite
+POST   /_matrix/client/v3/rooms/:roomIdentifier/kick
+POST   /_matrix/client/v3/rooms/:roomIdentifier/ban
+POST   /_matrix/client/v3/rooms/:roomIdentifier/unban
+```
+
+## Messages, relations, and ephemeral events
+
+```text
+PUT  /_matrix/client/v3/rooms/:roomIdentifier/send/:eventType/:transactionIdentifier
+PUT  /_matrix/client/v3/rooms/:roomIdentifier/redact/:eventIdentifier/:transactionIdentifier
+GET  /_matrix/client/v3/rooms/:roomIdentifier/messages
+GET  /_matrix/client/v3/rooms/:roomIdentifier/context/:eventIdentifier
+GET  /_matrix/client/v3/rooms/:roomIdentifier/event/:eventIdentifier
+GET  /_matrix/client/v3/rooms/:roomIdentifier/relations/:eventIdentifier
+GET  /_matrix/client/v3/rooms/:roomIdentifier/relations/:eventIdentifier/:relationType
+GET  /_matrix/client/v3/rooms/:roomIdentifier/relations/:eventIdentifier/:relationType/:eventType
+PUT  /_matrix/client/v3/rooms/:roomIdentifier/typing/:userIdentifier
+POST /_matrix/client/v3/rooms/:roomIdentifier/receipt/:receiptType/:eventIdentifier
+POST /_matrix/client/v3/rooms/:roomIdentifier/read_markers
+```
+
+Transactions are idempotent per user and device: repeating a transaction returns the original event ID.
+
+## Tags, room account data, user directory
+
+```text
+GET    /_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/tags
+PUT    /_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/tags/:tag
+DELETE /_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/tags/:tag
+GET    /_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/account_data/:type
+PUT    /_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/account_data/:type
+POST   /_matrix/client/v3/user_directory/search
+```
+
+## Media
+
+```text
+POST /_matrix/media/v3/upload
+GET  /_matrix/media/v3/config
+GET  /_matrix/media/v3/download/:serverName/:mediaIdentifier
+GET  /_matrix/media/v3/download/:serverName/:mediaIdentifier/:fileName
+GET  /_matrix/media/v3/thumbnail/:serverName/:mediaIdentifier
+GET  /_matrix/media/v3/preview_url
+GET  /_matrix/client/v1/media/config
+GET  /_matrix/client/v1/media/download/:serverName/:mediaIdentifier
+GET  /_matrix/client/v1/media/download/:serverName/:mediaIdentifier/:fileName
+GET  /_matrix/client/v1/media/thumbnail/:serverName/:mediaIdentifier
+GET  /_matrix/client/v1/media/preview_url
+```
+
+## End-to-end encryption
+
+```text
+POST /_matrix/client/v3/keys/upload
+POST /_matrix/client/v3/keys/query
+POST /_matrix/client/v3/keys/claim
+PUT  /_matrix/client/v3/sendToDevice/:eventType/:transactionIdentifier
+POST /_matrix/client/v3/keys/device_signing/upload
+POST /_matrix/client/v3/keys/signatures/upload
+GET  /_matrix/client/v3/room_keys/version
+POST /_matrix/client/v3/room_keys/version
+PUT  /_matrix/client/v3/room_keys/version/:version
+DEL  /_matrix/client/v3/room_keys/version/:version
+GET  /_matrix/client/v3/room_keys/keys
+PUT  /_matrix/client/v3/room_keys/keys
+DEL  /_matrix/client/v3/room_keys/keys
+GET  /_matrix/client/v3/room_keys/keys/:roomIdentifier
+PUT  /_matrix/client/v3/room_keys/keys/:roomIdentifier
+DEL  /_matrix/client/v3/room_keys/keys/:roomIdentifier
+GET  /_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier
+PUT  /_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier
+DEL  /_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier
+```
+
+## Federation (inbound)
+
+```text
+GET  /_matrix/federation/v1/version
+GET  /_matrix/key/v2/server
+GET  /_matrix/key/v2/server/:keyIdentifier
+POST /_matrix/key/v2/query
+GET  /_matrix/federation/v1/query/directory
+GET  /_matrix/federation/v1/query/profile
+PUT  /_matrix/federation/v1/send/:transactionIdentifier
+GET  /_matrix/federation/v1/state/:roomIdentifier
+GET  /_matrix/federation/v1/state_ids/:roomIdentifier
+GET  /_matrix/federation/v1/event/:eventIdentifier
+GET  /_matrix/federation/v1/backfill/:roomIdentifier
+POST /_matrix/federation/v1/get_missing_events/:roomIdentifier
+GET  /_matrix/federation/v1/make_join/:roomIdentifier/:userIdentifier
+PUT  /_matrix/federation/v2/send_join/:roomIdentifier/:eventIdentifier
+PUT  /_matrix/federation/v2/invite/:roomIdentifier/:eventIdentifier
+POST /_matrix/federation/v1/user/keys/query
+POST /_matrix/federation/v1/user/keys/claim
+PUT  /_matrix/federation/v1/sendToDevice/:eventType/:transactionIdentifier
+GET  /_matrix/federation/v1/media/download/:mediaIdentifier
+GET  /_matrix/federation/v1/media/download/:mediaIdentifier/:fileName
+GET  /_matrix/federation/v1/media/thumbnail/:mediaIdentifier
+```
