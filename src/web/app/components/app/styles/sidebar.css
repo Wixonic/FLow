@@ -1,0 +1,98 @@
+.flow-app .sidebar {
+	position: fixed;
+	top: var(--titlebar-height);
+	left: 0;
+
+	width: var(--rail-width);
+	height: calc(100% - 3rem);
+
+	overflow-x: clip;
+	overflow-y: scroll;
+	scrollbar-width: none;
+
+	padding-bottom: 4rem;
+
+	z-index: 1;
+}
+
+.flow-app .sidebar::-webkit-scrollbar {
+	display: none;
+}
+
+.flow-app .sidebar hr {
+	margin: 0.5rem 0.75rem;
+}
+
+.flow-app .sidebar button {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+
+	position: relative;
+
+	width: 2.5rem;
+	height: 2.5rem;
+
+	background: hsla(var(--background-front), 50%);
+
+	font-size: 1rem;
+	font-weight: 600;
+
+	border: none;
+	border-radius: 0.5rem;
+
+	margin: 0.4rem auto;
+	padding: 0;
+
+	overflow: visible;
+}
+
+.flow-app .sidebar button .icon {
+	width: 100%;
+	height: 100%;
+
+	border-radius: 0.5rem;
+
+	transition: transform 0.2s ease-in-out;
+}
+
+/* Only server/space icons scale on hover — the button itself never does. */
+.flow-app .sidebar button.space:hover .icon {
+	transform: scale(1.08);
+}
+
+.flow-app .sidebar button svg.icon {
+	border: var(--line);
+
+	padding: 0.5rem;
+}
+
+.flow-app .sidebar button span.icon {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+
+	font-size: 1rem;
+	line-height: 1;
+	text-transform: uppercase;
+
+	border: var(--line);
+}
+
+/* Selected-space indicator (Mercury had none on the rail). */
+.flow-app .sidebar button.selected::before {
+	content: "";
+
+	position: absolute;
+	left: -0.75rem;
+	top: 50%;
+
+	width: 0.25rem;
+	height: 1.25rem;
+
+	background: hsl(var(--accent));
+
+	border-radius: 0 0.25rem 0.25rem 0;
+
+	transform: translateY(-50%);
+}

@@ -1,0 +1,17 @@
+---
+layout: main.njk
+title: App | FLow
+description: FLow client.
+styles:
+- /app/main.css
+scripts:
+- /app/main.js
+---
+
+<div class="flow-app" id="app">
+
+	{% include "./components/auth/auth.html" %}
+
+	{% include "./components/app/app.html" %}
+
+</div>

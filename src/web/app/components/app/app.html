@@ -1,0 +1,60 @@
+<header class="titlebar">
+
+	<h1 class="location">FLow</h1>
+
+	<aside class="state" id="connection-state"><span style="color: hsla(var(--text), 50%);">flow.wixonic.fr</span></aside>
+
+</header>
+
+<nav class="sidebar" aria-label="Spaces">
+
+	<section class="navigation">
+
+		<button id="direct-messages" tooltip="Direct Messages" aria-label="Direct Messages" data-icon="chats"></button>
+
+	</section>
+
+	<hr />
+
+	<section class="spaces"></section>
+
+	<section class="spaces-action">
+
+		<button id="create-space" tooltip="Create Space" aria-label="Create Space" data-icon="plus-circle"></button>
+
+		<button id="explore-rooms" tooltip="Explore Rooms" aria-label="Explore Rooms" data-icon="compass"></button>
+
+	</section>
+
+</nav>
+
+<div class="you-bar">
+
+	<div class="avatar">
+		<span class="avatar-fallback" id="self-avatar">W</span>
+		<span class="presence online" id="self-presence"></span>
+	</div>
+
+	<div class="state">
+
+		<div class="name" id="self-name">Wixonic</div>
+
+		<div class="status" id="self-status">@wixonic:flow.wixonic.fr</div>
+
+	</div>
+
+	<div class="toolbar">
+
+		<button id="logout" tooltip="Log out" tooltip-orientation="top" aria-label="Log out" data-icon="power"></button>
+
+		<button id="settings" tooltip="Settings" tooltip-orientation="top" aria-label="Settings" data-icon="gear"></button>
+
+	</div>
+
+</div>
+
+<main>
+
+	{% include "./views/shared/room-view.html" %}
+
+</main>

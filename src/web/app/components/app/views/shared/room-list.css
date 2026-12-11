@@ -1,0 +1,279 @@
+.flow-app .rooms {
+	grid-row: 1 / -1;
+	grid-column: 1;
+
+	width: 100%;
+	height: 100%;
+
+	border-right: var(--line);
+
+	scrollbar-width: none;
+	overflow-y: scroll;
+
+	padding: 0.25rem;
+	padding-bottom: 4.5rem;
+}
+
+.flow-app .rooms::-webkit-scrollbar {
+	display: none;
+}
+
+.flow-app .rooms .section-container {
+	display: grid;
+	grid-template-rows: 1fr;
+
+	overflow: hidden;
+
+	transition: grid-template-rows 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.flow-app .rooms .section-container.collapsed {
+	grid-template-rows: 0fr;
+}
+
+.flow-app .rooms .section-rooms {
+	display: flex;
+	flex-direction: column;
+
+	min-height: 0;
+
+	padding-left: 0.5rem;
+
+	opacity: 1;
+
+	transition: opacity 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.flow-app .rooms .section-container.collapsed>.section-rooms {
+	opacity: 0;
+
+	pointer-events: none;
+}
+
+.flow-app .rooms .section-header,
+.flow-app .rooms .room {
+	display: grid;
+	align-items: center;
+
+	width: 100%;
+
+	font-size: 0.8rem;
+
+	margin: 0.1rem 0;
+	padding: 0 0.3rem;
+
+	cursor: pointer;
+}
+
+.flow-app .rooms .section-header>*,
+.flow-app .rooms .room>* {
+	grid-row: 1;
+}
+
+.flow-app .rooms .section-header {
+	grid-template-columns: 1.25rem 1fr 0fr 1.5rem;
+	align-items: center;
+
+	height: 1.5rem;
+
+	font-size: 0.7rem;
+
+	margin-top: 1.5rem;
+}
+
+.flow-app .rooms .section-header:first-child,
+.flow-app .rooms>.room:first-child {
+	margin-top: 0.5rem;
+}
+
+.flow-app .rooms .section-header:hover {
+	grid-template-columns: 1.25rem 1fr 1.5rem 1.5rem;
+}
+
+.flow-app .rooms .section-header>.collapse,
+.flow-app .rooms .section-header>.name {
+	color: hsla(var(--text), 60%);
+}
+
+.flow-app .rooms .section-header:hover>.collapse,
+.flow-app .rooms .section-header:hover>.name {
+	color: hsla(var(--text), 100%);
+}
+
+.flow-app .rooms .room {
+	grid-template-columns: 1.25rem 1fr 0;
+	column-gap: 0.35rem;
+
+	color: hsl(var(--text));
+	font-size: 0.8rem;
+
+	height: 1.75rem;
+
+	border-radius: 0.4rem;
+
+	opacity: 0.6;
+
+	/* No transition on grid-template-columns: the settings icon must pop
+	   in instantly on hover, not slide/expand in. */
+	transition: opacity 0.15s ease-in-out, background 0.15s ease-in-out;
+}
+
+.flow-app .rooms .room:hover {
+	grid-template-columns: 1.25rem 1fr 1.5rem;
+
+	background: hsla(var(--text), 5%);
+
+	opacity: 0.9;
+}
+
+.flow-app .rooms .room.selected {
+	background: hsla(var(--text), 10%);
+
+	opacity: 1;
+}
+
+.flow-app .rooms .room.selected:hover {
+	background: hsla(var(--text), 15%);
+
+	opacity: 1;
+}
+
+.flow-app .rooms .section-header>.name,
+.flow-app .rooms .room>.name {
+	grid-column: 2;
+
+	width: 100%;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: hidden;
+}
+
+.flow-app .rooms .section-header>.collapse {
+	grid-column: 1;
+
+	display: flex;
+	justify-content: center;
+	align-items: center;
+
+	font-size: 0.45rem;
+
+	transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.flow-app .rooms .section-header.collapsed>.collapse {
+	transform: rotate(-90deg);
+}
+
+.flow-app .rooms .room>.room-icon {
+	grid-column: 1;
+
+	display: flex;
+	justify-content: center;
+	align-items: center;
+
+	position: relative;
+
+	width: 1.25rem;
+	height: 1.25rem;
+
+	overflow: visible;
+}
+
+.flow-app .rooms .room>.room-icon .avatar {
+	position: relative;
+
+	width: 100%;
+	height: 100%;
+
+	font-size: 0.55rem;
+}
+
+.flow-app .room-container .header .room-icon .avatar {
+	position: relative;
+
+	width: 100%;
+	height: 100%;
+
+	font-size: 0.6rem;
+}
+
+.flow-app .rooms .room>.room-icon .presence {
+	width: 0.45rem;
+	height: 0.45rem;
+
+	box-shadow: 0 0 0 0.1rem hsl(var(--background));
+}
+
+.flow-app .rooms .room>.room-icon svg {
+	width: 100%;
+	height: 100%;
+
+	vertical-align: middle;
+}
+
+.flow-app .rooms .room>.settings {
+	grid-column: 3;
+}
+
+.flow-app .rooms .section-header>.settings {
+	grid-column: 3;
+}
+
+.flow-app .rooms .section-header>.create-room {
+	grid-column: 4;
+}
+
+.flow-app .rooms .section-header button,
+.flow-app .rooms .room button {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+
+	min-width: 0;
+	width: 1.5rem;
+	height: 1.5rem;
+
+	background: transparent;
+
+	color: hsl(var(--text));
+	font-size: 0.75rem;
+
+	border: none;
+	border-radius: 50%;
+
+	margin: 0;
+	padding: 0;
+
+	opacity: 0.6;
+
+	visibility: hidden;
+
+	overflow: hidden;
+
+	transition: opacity 0.2s ease-in-out, transform 0.2s ease-in-out;
+}
+
+.flow-app .rooms .section-header button.create-room {
+	opacity: 0.6;
+
+	visibility: visible;
+}
+
+.flow-app .rooms .section-header:hover button,
+.flow-app .rooms .room:hover button {
+	visibility: visible;
+}
+
+.flow-app .rooms .section-header button:hover,
+.flow-app .rooms .room button:hover {
+	opacity: 1;
+}
+
+
+@media (max-width: 38rem) {
+	.flow-app .rooms {
+		display: none;
+	}
+}

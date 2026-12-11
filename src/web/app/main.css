@@ -1,0 +1,161 @@
+@import url("./styles/button.css");
+@import url("./styles/divider.css");
+@import url("./styles/link.css");
+@import url("./styles/tooltip.css");
+
+@import url("./components/app/app.css");
+@import url("./components/auth/auth.css");
+
+.flow-app {
+	--background: 225, 0%, 0%;
+	--background-front: 225, 6%, 13%;
+
+	--text: 0, 0%, 100%;
+
+	--accent: 0, 0%, 100%;
+	--warning: 40, 100%, 60%;
+	--error: 10, 100%, 50%;
+
+	--text-link: color-mix(in oklab, hsl(var(--accent)) 100%, hsl(var(--text)) 50%);
+	--line: 1px solid hsla(var(--text), 10%);
+
+	--titlebar-height: 2rem;
+	--rail-width: 4rem;
+	--room-list-width: 16rem;
+	--members-width: 12rem;
+	--you-bar-width: 21rem;
+	--you-bar-height: 3.5rem;
+
+	position: fixed;
+	inset: 0;
+
+	background: hsl(var(--background));
+	color: hsl(var(--text));
+
+	overflow: hidden;
+
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+
+.flow-app * {
+	flex-shrink: 0;
+
+	color: inherit;
+	font-family: inherit;
+
+	box-sizing: border-box;
+
+	overflow: hidden;
+	overscroll-behavior: contain;
+	scrollbar-color: inherit;
+
+	-webkit-appearance: none;
+	appearance: none;
+
+	pointer-events: inherit;
+	-webkit-user-select: inherit;
+	user-select: inherit;
+
+	cursor: inherit;
+	caret-color: inherit;
+	outline: none;
+
+	-webkit-tap-highlight-color: transparent;
+}
+
+
+.flow-app :focus-visible {
+	outline: 2px solid hsla(var(--accent), 70%);
+	outline-offset: 2px;
+}
+
+
+.flow-app .content,
+.flow-app .message .content,
+.flow-app .formatted,
+.flow-app textarea {
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.flow-app input,
+.flow-app textarea {
+	cursor: text;
+}
+
+
+.flow-app .icon {
+	width: 1.2em;
+	height: 1.2em;
+
+	vertical-align: -0.225em;
+
+	margin: 0;
+	padding: 0;
+}
+
+
+.flow-app .icon svg,
+.flow-app .icon img {
+	width: 100%;
+	height: 100%;
+}
+
+
+.flow-app .avatar-fallback {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+
+	width: 100%;
+	height: 100%;
+
+	background: hsla(var(--accent), 35%);
+
+	font-weight: 700;
+
+	border-radius: 50%;
+}
+
+
+.flow-app .presence {
+	position: absolute;
+	bottom: 0;
+	right: 0;
+
+	width: 0.85rem;
+	height: 0.85rem;
+
+	background: hsla(var(--text), 30%);
+
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px hsl(var(--background));
+}
+
+
+.flow-app .presence.online {
+	background: #45a366;
+}
+
+
+.flow-app .presence.unavailable {
+	background: #ffc04e;
+}
+
+
+@media (max-width: 50rem) {
+	.flow-app {
+		--room-list-width: 12rem;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+	.flow-app *,
+	.flow-app *::before,
+	.flow-app *::after {
+		transition: none !important;
+	}
+}

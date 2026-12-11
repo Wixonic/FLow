@@ -1,0 +1,63 @@
+.flow-app .formatted {
+	cursor: text;
+}
+
+.flow-app .formatted p {
+	margin: 0.5rem 0;
+	padding: 0;
+}
+
+.flow-app .formatted ul,
+.flow-app .formatted ol {
+	margin: 0.5rem 0;
+	padding-left: 1.5rem;
+
+	overflow: visible;
+
+	-webkit-appearance: revert;
+	appearance: revert;
+}
+
+.flow-app .formatted ul {
+	list-style-type: disc;
+}
+
+.flow-app .formatted ol {
+	list-style-type: decimal;
+}
+
+.flow-app .formatted li {
+	display: list-item;
+
+	overflow: visible;
+
+	-webkit-appearance: revert;
+	appearance: revert;
+
+	margin: 0.2rem 0;
+}
+
+.flow-app .formatted .note {
+	position: relative;
+
+	font-size: 0.9em;
+	opacity: 0.8;
+
+	margin: 0.5rem 0 0.5rem 0.5rem;
+	padding-left: 1rem;
+}
+
+.flow-app .formatted .note::before {
+	content: "";
+
+	position: absolute;
+	inset: 0.5rem;
+	left: 0;
+
+	background: #888;
+
+	width: 0.2rem;
+	height: calc(100% - 1rem);
+
+	border-radius: 0.2rem;
+}

@@ -1,0 +1,33 @@
+@import url("./styles/formatting.css");
+@import url("./styles/titlebar.css");
+@import url("./styles/sidebar.css");
+@import url("./styles/you-bar.css");
+
+@import url("./views/shared/room-container.css");
+@import url("./views/shared/room-list.css");
+@import url("./views/shared/message.css");
+@import url("./views/shared/members.css");
+
+.flow-app main {
+	position: absolute;
+	top: var(--titlebar-height);
+	left: var(--rail-width);
+
+	display: block;
+
+	width: calc(100% - var(--rail-width));
+	height: calc(100% - var(--titlebar-height));
+	max-width: none;
+
+	background: transparent;
+
+	border: var(--line);
+	border-right: none;
+	border-bottom: none;
+	border-top-left-radius: 0.5rem;
+
+	margin: 0;
+	padding: 0;
+
+	overflow: hidden;
+}

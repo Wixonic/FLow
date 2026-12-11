@@ -15,7 +15,10 @@
 		"start": "node ./main.ts",
 		"typecheck": "tsc --noEmit"
 	},
-	"dependencies": {},
+	"dependencies": {
+		"@matrix-org/matrix-sdk-crypto-wasm": "^18.9.2",
+		"matrix-js-sdk": "^45.2.0"
+	},
 	"devDependencies": {
 		"@types/node": "^26.6.6",
 		"typescript": "^7.0.2"

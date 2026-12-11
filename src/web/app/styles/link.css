@@ -1,0 +1,13 @@
+.flow-app a,
+.flow-app a:visited {
+	position: relative;
+
+	color: hsl(var(--text));
+	text-decoration: none;
+
+	cursor: pointer;
+}
+
+.flow-app a:hover {
+	text-decoration: underline;
+}

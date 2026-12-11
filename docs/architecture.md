@@ -82,11 +82,11 @@ Handlers mounted by `Server` next to the homeserver:
 
 ### FLow Web (`src/web/`)
 
-The client. Currently only a static landing page. The intended stack is vanilla TypeScript, `matrix-js-sdk`, `rust-crypto`, IndexedDB, and esbuild.
+The client. A static landing page plus an app shell prototype under `src/web/app/` (design ported from Mercury, adapted to spaces/rooms, placeholder data — no `/sync` wiring yet). The intended stack is vanilla TypeScript, `matrix-js-sdk`, `rust-crypto`, IndexedDB, and esbuild; the shell itself is plain JS because the Website/Eleventy build only bundles `.js`/`.css` entry points.
 
 ### FLow App (`src/app/`)
 
-A Tauri v2 shell around the web client. Not started.
+A Tauri v2 shell around the web client. Not started. The desktop build must be **fully local by preference**: everything the design needs is bundled at build time — the web client build itself, fonts, icons, images (including the site background), CSS/JS, and the rust-crypto WASM. No CDN or remote asset fetches at runtime; the only network traffic leaves the machine toward the configured homeserver (and Matrix media/federation endpoints). This keeps the app self-contained, portable, and usable offline for its local UI.
 
 ### FLow ID
 

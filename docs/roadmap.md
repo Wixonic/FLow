@@ -15,7 +15,7 @@ Status legend: **Done**, **Partial**, **Not started**, **Deferred**.
 | M1 | Homeserver spike | **Done** | Core endpoints validated with Element; no committed `matrix-js-sdk` test suite yet |
 | M2 | FLow Core MVP | **Partial ~85 %** | Core Client-Server API works; secondary endpoints and internal API remain |
 | M3 | FLow ID | **Not started** | OIDC, provider linking, Matrix provisioning |
-| M4 | FLow Web MVP | **Not started** | No client code exists |
+| M4 | FLow Web MVP | **Not started** | App shell design prototyped in `src/web/app/` (Mercury port, mock data); no `/sync`, no `matrix-js-sdk` yet |
 | M5 | FLow Bridge | **Not started** | Design in [discord-bridge.md](discord-bridge.md) |
 | M6 | Anonymous mode | **Not started** | Read-only public access and inbox |
 | M7 | Media | **Partial** | Upload, thumbnails, EXIF, retention done; export, video/audio transcoding not |
@@ -94,7 +94,7 @@ Exclusive visual identity in `fr.wixonic.flow.profile` account data: colours, fo
 
 ### Desktop and mobile (M10, M11)
 
-A Tauri v2 shell around the web client with Keychain token storage, native notifications, and deep links. Mobile is deferred until a WASM crypto spike answers whether `matrix-rust-sdk` bindings are required.
+A Tauri v2 shell around the web client with Keychain token storage, native notifications, and deep links. Fully local bundle preferred: web assets, fonts, icons, and images are packaged at build time, with no remote/CDN asset fetches at runtime (see [Architecture](architecture.md#flow-app-srcapp)). Mobile is deferred until a WASM crypto spike answers whether `matrix-rust-sdk` bindings are required.
 
 ## Homeserver backlog
 

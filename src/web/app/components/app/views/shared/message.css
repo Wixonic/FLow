@@ -1,0 +1,295 @@
+.flow-app .messages {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+
+	width: 100%;
+	min-height: 100%;
+
+	overflow: visible;
+}
+
+.flow-app .message {
+	display: grid;
+	grid-template-columns: 40px minmax(0, 1fr);
+	grid-template-areas: "avatar body";
+
+	column-gap: 1rem;
+
+	/* Room above each new group of messages; grouped ones override
+	   padding-top below to stay tighter to the previous message. */
+	padding: 0.75rem 1rem 0.25rem;
+
+	overflow: visible;
+}
+
+/* With a reply, the preview gets the top row of the text column and the
+   avatar drops to the body row, level with the message header. */
+.flow-app .message.has-reply {
+	grid-template-areas:
+		". reply"
+		"avatar body";
+}
+
+.flow-app .message:hover {
+	background: hsla(var(--text), 3%);
+}
+
+.flow-app .message.grouped {
+	/* Keep the 40px avatar track (the grouped avatar inside it is 0x0 and
+	   invisible) so grouped text aligns with the header/content column of
+	   the group's first message instead of shifting 40px left. */
+	padding-top: 0.125rem;
+}
+
+.flow-app .message .avatar {
+	grid-area: avatar;
+	align-self: start;
+
+	flex-shrink: 0;
+
+	width: 40px;
+	height: 40px;
+
+	border-radius: 50%;
+
+	margin-top: 0.25rem;
+
+	font-size: 0.85rem;
+}
+
+.flow-app .message.grouped .avatar {
+	width: 0;
+	height: 0;
+
+	margin: 0;
+
+	opacity: 0;
+}
+
+.flow-app .message-body {
+	grid-area: body;
+
+	display: flex;
+	flex-direction: column;
+
+	min-width: 0;
+
+	overflow: visible;
+}
+
+.flow-app .message-header {
+	display: flex;
+	align-items: baseline;
+	gap: 0.5rem;
+}
+
+.flow-app .message.grouped .message-header {
+	display: none;
+}
+
+.flow-app .author {
+	font-weight: 600;
+	font-size: 0.9rem;
+
+	cursor: pointer;
+}
+
+.flow-app .author:hover {
+	text-decoration: underline;
+}
+
+.flow-app .timestamp {
+	font-size: 0.75rem;
+
+	opacity: 0.4;
+}
+
+.flow-app .message .content {
+	font-size: 0.9rem;
+	line-height: 1.4;
+	word-wrap: break-word;
+	overflow-wrap: break-word;
+
+	cursor: text;
+
+	overflow: visible;
+}
+
+.flow-app .mention {
+	background: hsla(var(--accent), 10%);
+
+	color: var(--text-link);
+
+	border-radius: 0.2rem;
+
+	padding: 0 0.15rem;
+
+	cursor: pointer;
+}
+
+.flow-app .mention:hover {
+	background: hsla(var(--accent), 15%);
+}
+
+.flow-app .emoji {
+	object-fit: contain;
+
+	width: 1.375em;
+	height: 1.375em;
+
+	vertical-align: -0.3em;
+}
+
+.flow-app .message .content a.link {
+	color: var(--text-link);
+	text-decoration: none;
+}
+
+.flow-app .message .content a.link:hover {
+	text-decoration: underline;
+}
+
+.flow-app .reply {
+	grid-area: reply;
+
+	display: flex;
+	align-items: center;
+	gap: 0.35rem;
+
+	font-size: 0.8rem;
+
+	border-left: 2px solid hsla(var(--text), 20%);
+
+	margin-bottom: 0.25rem;
+	padding-left: 0.25rem;
+
+	opacity: 0.7;
+}
+
+.flow-app .reply-avatar {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+
+	width: 16px;
+	height: 16px;
+
+	border-radius: 50%;
+
+	font-size: 0.5rem;
+	font-weight: 700;
+}
+
+.flow-app .reply-author {
+	font-weight: 600;
+}
+
+.flow-app .reply-content {
+	flex: 1;
+	min-width: 0;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	opacity: 0.8;
+
+	overflow: hidden;
+}
+
+.flow-app .attachments {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+
+	margin-top: 0.25rem;
+}
+
+.flow-app .attachments img,
+.flow-app .attachments video {
+	max-width: 400px;
+	max-height: 300px;
+
+	border-radius: 0.5rem;
+
+	object-fit: contain;
+}
+
+.flow-app .file-attachment {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+
+	background: hsla(var(--text), 6%);
+
+	border-radius: 0.5rem;
+
+	padding: 0.5rem 0.75rem;
+}
+
+.flow-app .file-attachment .file-name {
+	color: var(--text-link);
+	font-weight: 500;
+}
+
+.flow-app .file-attachment .file-size {
+	font-size: 0.75rem;
+
+	opacity: 0.5;
+}
+
+/* Reactions: Matrix staple Mercury left as a TODO — minimal pills. */
+.flow-app .reactions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35rem;
+
+	margin-top: 0.35rem;
+}
+
+.flow-app .reaction {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+
+	background: hsla(var(--text), 6%);
+
+	font-size: 0.8rem;
+
+	border: 1px solid hsla(var(--text), 10%);
+	border-radius: 0.5rem;
+
+	padding: 0.1rem 0.45rem;
+
+	cursor: pointer;
+}
+
+.flow-app .reaction.selected {
+	background: hsla(var(--accent), 20%);
+
+	border-color: hsla(var(--accent), 40%);
+}
+
+.flow-app .history-start {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+
+	margin-bottom: 0.5rem;
+	padding: 1rem;
+}
+
+.flow-app .history-start h3 {
+	font-size: 1.5rem;
+	font-weight: 700;
+
+	margin: 0;
+}
+
+.flow-app .history-start p {
+	font-size: 0.85rem;
+
+	margin: 0.25rem 0 0;
+
+	opacity: 0.5;
+}
