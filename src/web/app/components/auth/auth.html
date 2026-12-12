@@ -33,7 +33,11 @@
 
 		<label class="auth-field">
 			<span>User ID</span>
-			<input class="auth-text-input" id="auth-user-id" name="userId" type="text" placeholder="you" autocomplete="username" spellcheck="false" required />
+			<span class="auth-user-id">
+				<span class="auth-user-id-affix" id="auth-user-id-prefix" aria-hidden="true">@</span>
+				<input class="auth-text-input auth-user-id-input" id="auth-user-id" name="userId" type="text" placeholder="you" autocomplete="username" spellcheck="false" required />
+				<span class="auth-user-id-affix" id="auth-user-id-suffix" aria-hidden="true">:domain</span>
+			</span>
 		</label>
 
 		<label class="auth-field">

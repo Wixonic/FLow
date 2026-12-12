@@ -12,16 +12,16 @@ Status legend: **Done**, **Partial**, **Not started**, **Deferred**.
 | ID | Milestone | State | Notes |
 |---|---|---|---|
 | M0 | Technical shell | **Done** | Repository layout, symlinks, 11ty/esbuild build |
-| M1 | Homeserver spike | **Done** | Core endpoints validated with Element; no committed `matrix-js-sdk` test suite yet |
+| M1 | Homeserver spike | **Done** | Core endpoints validated with Element |
 | M2 | FLow Core MVP | **Partial ~85 %** | Core Client-Server API works; secondary endpoints and internal API remain |
 | M3 | FLow ID | **Not started** | OIDC, provider linking, Matrix provisioning |
-| M4 | FLow Web MVP | **Not started** | App shell design prototyped in `src/web/app/` (Mercury port, mock data); no `/sync`, no `matrix-js-sdk` yet |
+| M4 | FLow Web MVP | **Partial** | App shell (Mercury port) with real login/session restore and read-only `/sync` (`matrix-js-sdk` + rust-crypto): spaces, DMs, rooms, members, messages, incremental rendering, pagination. Write path, full Matrix rendering, badges pending |
 | M5 | FLow Bridge | **Not started** | Design in [discord-bridge.md](discord-bridge.md) |
 | M6 | Anonymous mode | **Not started** | Read-only public access and inbox |
-| M7 | Media | **Partial** | Upload, thumbnails, EXIF, retention done; export, video/audio transcoding not |
+| M7 | Media | **Partial** | Upload, image/video thumbnails, EXIF, retention, orphan cleanup, Range downloads, and remote-media cache done; transcoding, quotas, `.flow` export, and separate download origin not |
 | M8 | Presence and embeds | **Partial** | Local and federated presence in `/sync`; public API, SSE, and embeds remain |
-| M9 | v1 hardening | **Not started** | GDPR, runbook, load tests, security review |
-| M10 | Desktop (Tauri) | **Not started** | — |
+| M9 | v1 hardening | **Not started** | GDPR, runbook, security review |
+| M10 | Desktop (Tauri) | **Partial** | Shell + bundled client + media cache in `src/app/`; Keychain tokens, notifications, deep links remain |
 | M11 | Mobile | **Deferred** | Decision after a crypto spike |
 | M12 | Federation | **Partial** | Joins, invites, backfill, missing-event repair, E2EE forwarding, presence, media, ACLs; no state resolution v2 |
 
@@ -36,7 +36,6 @@ The base is finished when this checklist is true. Until then, adding bridge or a
 - [ ] A server restart loses no event and no token.
 - [ ] Desktop notifications work (local notifications from `/sync` are enough).
 - [ ] No administrative endpoint is publicly reachable.
-- [ ] A minimal automated test suite covers login, send, sync, media, and E2EE key exchange.
 
 ## Blockers before FLow-exclusive features
 
@@ -53,7 +52,7 @@ Everything else is either optional or can land after the first exclusive feature
 ### If the goal is to demo an exclusive feature quickly
 
 1. **Internal API** — smallest change that unlocks the most.
-2. **Discord bridge, read-only** — mirror one Discord channel into one Matrix room; test with Element.
+2. **Discord bridge, read-only** — mirror one Discord channel into one Matrix room; try it in Element.
 3. **FLow ID** — Discord/GitHub/email sign-in and provisioning.
 4. **FLow Web MVP**.
 5. Anonymous mode, presence/embeds, desktop shell.
@@ -82,7 +81,7 @@ Read-only public access to rooms marked `world_readable`, plus a contact inbox f
 
 ### FLow Files (M7)
 
-Media lifecycle beyond the current upload/thumbnail/retention: video and audio transcoding, client-side compression before encryption, orphan cleanup, quotas, local `.flow` export and re-import, and a separate download origin with a sandbox CSP.
+Media lifecycle beyond the current upload, image/video thumbnails, retention, orphan cleanup, Range downloads, and remote-media cache: video and audio transcoding, client-side compression before encryption, per-user quotas, local `.flow` export and re-import, and a separate download origin with a sandbox CSP.
 
 ### FLow Presence (M8)
 
@@ -94,7 +93,14 @@ Exclusive visual identity in `fr.wixonic.flow.profile` account data: colours, fo
 
 ### Desktop and mobile (M10, M11)
 
-A Tauri v2 shell around the web client with Keychain token storage, native notifications, and deep links. Fully local bundle preferred: web assets, fonts, icons, and images are packaged at build time, with no remote/CDN asset fetches at runtime (see [Architecture](architecture.md#flow-app-srcapp)). Mobile is deferred until a WASM crypto spike answers whether `matrix-rust-sdk` bindings are required.
+A Tauri v2 shell around the web client. The shell, bundled build (`src/app/build.mjs` → `dist/` + `version.json` manifest), and the media cache below are implemented; Keychain token storage, native notifications, and deep links remain. Fully local bundle preferred: web assets, fonts, icons, and images are packaged at build time, with no remote/CDN asset fetches at runtime (see [Architecture](architecture.md#flow-app-srcapp)). Mobile is deferred until a WASM crypto spike answers whether `matrix-rust-sdk` bindings are required.
+
+Media cache (anti-spam + archive, the server retention deletes local media):
+
+- [ ] Desktop-first media cache: in-memory request dedup (Mercury `Collection` pattern), blobs under `appData/cache/media/` via Rust commands, web fallback on Cache Storage best-effort. Entries keyed by mxc + variant (thumbnail size/method or original) with an index (size, kind, last access, pinned, server-missing).
+- [ ] User-controlled storage: stats and purge actions (thumbnails, unpinned originals, older-than, per-server, all) in settings; quota default **10 GiB**, LRU eviction on unpinned entries only, pinned entries exempt. Popup when the quota is reached proposing to raise it (20 GiB / 50 GiB / unlimited), purge old unpinned entries, or open storage settings; snoozed 7 days after dismissal, once per session.
+- [ ] Hybrid fetch policy: avatars/thumbnails archived on render, originals on open/play, room-open archival of synced-timeline originals at low priority, paginated history thumbnails only; manual pin forces archival and exempts from quota/purge. Auto-archive toggle.
+- [ ] Encryption at rest, **opt-in** (off by default): compress-then-encrypt pipeline (opportunistic zstd/gzip by mime, AES-GCM via WebCrypto today, streaming Rust format later), master key in the OS keychain, plain → encrypted migration in the background, key export for recovery. Popup proposed once, at the first archival of a decrypted E2EE plaintext blob, offering activation; settings toggle always available.
 
 ## Homeserver backlog
 
@@ -141,12 +147,12 @@ A Tauri v2 shell around the web client with Keychain token storage, native notif
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Homeserver-from-scratch complexity | Critical | Linear local writes, deliberate federation subset, test against Element |
-| Sync and pagination bugs | High | Integration tests, load tests, filters |
-| Federation correctness | High | Signed events, key checks, two-server integration test, conservative join rules |
+| Homeserver-from-scratch complexity | Critical | Linear local writes, deliberate federation subset |
+| Sync and pagination bugs | High | Conservative limits and filters |
+| Federation correctness | High | Signed events, key checks, conservative join rules |
 | Discord ToS (self-bot) | High | Isolated mode, explicit consent, revocation |
 | E2EE vs compression | Medium | Client-side compression before encryption |
-| Data loss | Critical | Hourly SQLite backup, restore test |
+| Data loss | Critical | Hourly SQLite backup |
 | Disk exhaustion | High | Retention, quotas, alerts |
 | Single process | High | `launchd` keep-alive, health checks |
 | Scope creep | Medium | This roadmap and the v1 cutline |

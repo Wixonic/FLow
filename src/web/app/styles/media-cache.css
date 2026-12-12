@@ -1,0 +1,48 @@
+dialog.media-cache-dialog {
+	border: 1px solid hsla(var(--text), 15%);
+	border-radius: 0.75rem;
+	padding: 1.25rem 1.5rem;
+	max-width: 26rem;
+	background: hsl(var(--background-front));
+	color: hsl(var(--text));
+}
+
+dialog.media-cache-dialog::backdrop {
+	background: hsla(var(--background), 70%);
+}
+
+.media-cache-dialog h2 {
+	margin: 0 0 0.5rem;
+	font-size: 1.1rem;
+}
+
+.media-cache-note,
+.media-cache-stats {
+	opacity: 0.8;
+	font-size: 0.9rem;
+}
+
+.media-cache-controls {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	margin: 1rem 0;
+}
+
+.media-cache-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin: 1rem 0;
+}
+
+.media-cache-primary {
+	font-weight: 700;
+}
+
+.flow-app .message-image {
+	max-width: 100%;
+	max-height: 24rem;
+	border-radius: 0.5rem;
+	cursor: zoom-in;
+}

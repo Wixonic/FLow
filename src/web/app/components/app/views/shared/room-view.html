@@ -12,8 +12,24 @@
 
 	<div class="actionbar">
 
+		<div class="composer-bar" hidden>
+
+			<span class="composer-bar-text"></span>
+
+			<button class="composer-bar-cancel" type="button" tooltip="Cancel" aria-label="Cancel">×</button>
+
+		</div>
+
+		<div class="typing-bar" hidden></div>
+
 		<div class="input-bar">
+
+			<button class="attach" type="button" tooltip="Attach file" aria-label="Attach file" data-icon="plus"></button>
+
+			<input class="file-input" type="file" multiple hidden>
+
 			<textarea class="message-input" rows="1" aria-label="Message input"></textarea>
+
 		</div>
 
 	</div>

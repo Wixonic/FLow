@@ -22,6 +22,7 @@ import { Device } from "./device.ts";
 import { Encryption } from "./encryption.ts";
 import { Event } from "./event.ts";
 import { FederationHandlers } from "./federation.ts";
+import { InternalHandlers } from "./internal.ts";
 import { Filter } from "./filter.ts";
 import { Media } from "./media.ts";
 import { Presence } from "./presence.ts";
@@ -160,7 +161,18 @@ export class Server extends BaseComponent {
 		Route.delete("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/tags/:tag", Server.handleDeleteTag),
 		Route.get("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/account_data/:type", Server.handleGetRoomAccountData),
 		Route.put("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/account_data/:type", Server.handleSetRoomAccountData),
-		Route.post("/_matrix/client/v3/user_directory/search", Server.handleUserDirectorySearch)
+		Route.post("/_matrix/client/v3/user_directory/search", Server.handleUserDirectorySearch),
+
+		// Internal API (trusted local processes only). Disabled unless
+		// FLOW_INTERNAL_SECRET is set; every call is HMAC-authenticated by
+		// the handler itself, hence no Matrix auth and no rate limiting.
+		Route.get("/_internal/health", InternalHandlers.handleHealth, false, false),
+		Route.post("/_internal/users", InternalHandlers.handleCreateUser, false, false),
+		Route.put("/_internal/users/:userIdentifier/profile", InternalHandlers.handleUpdateProfile, false, false),
+		Route.post("/_internal/rooms", InternalHandlers.handleCreateRoom, false, false),
+		Route.post("/_internal/rooms/:roomIdentifier/join", InternalHandlers.handleJoinRoom, false, false),
+		Route.put("/_internal/rooms/:roomIdentifier/send/:eventType/:transactionIdentifier", InternalHandlers.handleSendEvent, false, false),
+		Route.post("/_internal/deactivate", InternalHandlers.handleDeactivate, false, false)
 	]);
 
 	readonly versions = configuration.server.versions;
@@ -1068,11 +1080,11 @@ export class Server extends BaseComponent {
 		const serverName = parameters.serverName ?? "";
 		const mediaIdentifier = parameters.mediaIdentifier ?? "";
 
-		if (!Identifiers.isLocalServer(serverName)) return Federation.fetchMedia(serverName, mediaIdentifier, parameters.fileName, undefined);
+		if (!Identifiers.isLocalServer(serverName)) return Federation.fetchMedia(serverName, mediaIdentifier, parameters.fileName, undefined, request.headers.get("range"));
 
 		const media = Media.require(serverName, mediaIdentifier);
 
-		return Media.response(media);
+		return Media.response(media, request.headers.get("range"), parameters.fileName);
 	};
 
 	private static async handleMediaThumbnail(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
@@ -1147,6 +1159,13 @@ export class Server extends BaseComponent {
 
 		const initialState = Server.readInitialState(body.initial_state);
 		const creationContent = body.creation_content === undefined ? {} : Server.readObject(body.creation_content, "creation_content");
+		// Current spec: the room type (e.g. "m.space") is a top-level createRoom
+		// parameter that belongs in the m.room.create content. Older clients
+		// send it inside creation_content instead; accept both, top-level wins
+		// only when creation_content did not already carry a type.
+		if (body.type !== undefined && creationContent.type === undefined) {
+			creationContent.type = Server.readString(body.type, "type");
+		}
 		const powerLevelContentOverride = body.power_level_content_override === undefined ? undefined : Server.readObject(body.power_level_content_override, "power_level_content_override");
 
 		const room = Room.create({

@@ -5,6 +5,7 @@ import { logger } from "../../shared/logger.ts";
 
 import { configuration } from "../config.ts";
 import { Event } from "../components/event.ts";
+import { Media } from "../components/media.ts";
 import { Room } from "../components/room.ts";
 import { User } from "../components/user.ts";
 
@@ -43,6 +44,7 @@ interface CachedServerKeys {
 
 export interface FederationRequestOptions {
 	timeoutMilliseconds?: number;
+	headers?: Readonly<Record<string, string>>;
 };
 
 export interface JoinRoomResult {
@@ -619,6 +621,10 @@ export class Federation {
 			signable.content = body;
 		}
 
+		if (options.headers !== undefined) {
+			for (const [name, value] of Object.entries(options.headers)) headers.set(name, value);
+		}
+
 		const signatures = Signing.sign(signable, configuration.server.name);
 		const key = Signing.currentKey();
 		const signature = signatures[configuration.server.name]?.[key.key_identifier];
@@ -945,22 +951,42 @@ export class Federation {
 		};
 	};
 
-	static async fetchMedia(serverName: string, mediaIdentifier: string, fileName: string | undefined, thumbnail: { width: number; height: number; method: string } | undefined): Promise<Response> {
+	static async fetchMedia(serverName: string, mediaIdentifier: string, fileName: string | undefined, thumbnail: { width: number; height: number; method: string } | undefined, rangeHeader?: string | null): Promise<Response> {
+		if (thumbnail === undefined) {
+			Federation.requireEnabled();
+
+			// mxc identifiers are immutable, so a cached copy stays valid.
+			// Range requests are served from the cache file when present.
+			const cached = await Media.remoteCachedResponse(serverName, mediaIdentifier, rangeHeader, fileName);
+
+			if (cached) return cached;
+		}
+
 		const basePath = thumbnail === undefined
 			? `/_matrix/federation/v1/media/download/${encodeURIComponent(mediaIdentifier)}${fileName === undefined ? "" : `/${encodeURIComponent(fileName)}`}`
 			: `/_matrix/federation/v1/media/thumbnail/${encodeURIComponent(mediaIdentifier)}?width=${thumbnail.width}&height=${thumbnail.height}&method=${encodeURIComponent(thumbnail.method)}`;
 
 		const response = await Federation.requestRaw(serverName, "GET", basePath, undefined, {
-			timeoutMilliseconds: configuration.federation.mediaTimeoutMilliseconds
+			timeoutMilliseconds: configuration.federation.mediaTimeoutMilliseconds,
+			headers: rangeHeader ? {
+				Range: rangeHeader
+			} : undefined
 		});
 
 		if (!response.ok) {
 			await response.body?.cancel();
 
 			throw new ErrorResponse("Remote media not found.", {
-				errcode: ErrorCode.NotFound
+				status: response.status === 416 ? 416 : undefined,
+				errcode: response.status === 416 ? ErrorCode.InvalidParameter : ErrorCode.NotFound,
+				headers: response.status === 416 && response.headers.get("content-range") ? {
+					"Content-Range": response.headers.get("content-range") as string
+				} : undefined
 			});
 		}
+
+		// Only full downloads populate the cache; a 206 carries a slice.
+		if (thumbnail === undefined && !rangeHeader) return Media.cacheRemoteMedia(serverName, mediaIdentifier, response);
 
 		return response;
 	};

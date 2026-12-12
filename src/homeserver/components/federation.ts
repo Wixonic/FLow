@@ -571,7 +571,7 @@ export class FederationHandlers {
 
 		const media = Media.require(configuration.server.name, parameters.mediaIdentifier ?? "");
 
-		return Media.response(media);
+		return Media.response(media, request.headers.get("range"), parameters.fileName);
 	};
 
 	static async handleMediaThumbnail(logger: Logger, server: unknown, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {

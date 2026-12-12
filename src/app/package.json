@@ -1,23 +1,25 @@
 {
 	"name": "flow-app",
 	"displayName": "FLow App",
-	"description": "FLow app in Tauri.",
+	"description": "FLow app in Tauri: fully local bundle of the web client (see docs/architecture.md).",
 	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
-	"version": "0.0.0-0",
+	"version": "0.1.0",
 	"license": "Wixonic Non-Commercial License",
 	"repository": "github:Wixonic/FLow",
 	"type": "module",
-	"main": "./main.ts",
 	"engines": {
 		"node": ">=26.13.1"
 	},
 	"scripts": {
-		"start": "node ./main.ts",
-		"typecheck": "tsc --noEmit"
+		"dev": "node build.mjs --serve",
+		"build": "node build.mjs",
+		"tauri": "tauri"
 	},
-	"dependencies": {},
+	"dependencies": {
+		"@tauri-apps/api": "^2"
+	},
 	"devDependencies": {
-		"@types/node": "^26.6.6",
-		"typescript": "^7.0.2"
+		"@tauri-apps/cli": "^2",
+		"esbuild": "^0.25.0"
 	}
 }

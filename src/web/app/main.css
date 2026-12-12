@@ -2,6 +2,7 @@
 @import url("./styles/divider.css");
 @import url("./styles/link.css");
 @import url("./styles/tooltip.css");
+@import url("./styles/media-cache.css");
 
 @import url("./components/app/app.css");
 @import url("./components/auth/auth.css");
@@ -105,6 +106,8 @@
 
 
 .flow-app .avatar-fallback {
+	position: relative;
+
 	display: flex;
 	justify-content: center;
 	align-items: center;
@@ -115,6 +118,18 @@
 	background: hsla(var(--accent), 35%);
 
 	font-weight: 700;
+
+	border-radius: 50%;
+}
+
+.flow-app .avatar-fallback img {
+	position: absolute;
+	inset: 0;
+
+	width: 100%;
+	height: 100%;
+
+	object-fit: cover;
 
 	border-radius: 50%;
 }

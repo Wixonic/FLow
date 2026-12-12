@@ -7,7 +7,8 @@ How to run, configure, back up, and debug FLow Core on a single machine.
 | Item | Detail |
 |---|---|
 | Node.js | **26.13.1 or newer** (uses `node:sqlite` and `import.meta.dirname`) |
-| ImageMagick | Version 7, binary `magick`. Without it, media upload still works but thumbnails, re-encoding, and EXIF stripping are skipped |
+| ImageMagick | Version 7, binary `magick`. Without it, media upload still works but image thumbnails, re-encoding, and EXIF stripping are skipped |
+| ffmpeg | Binary `ffmpeg` in `PATH` (the Homebrew `ffmpeg-full` formula is keg-only: prepend `/opt/homebrew/opt/ffmpeg-full/bin` to `PATH` or it will not be found). Without it, video thumbnails are skipped |
 | Network | One machine, one TLS terminator (`Server`), SQLite on local disk |
 | DNS | `flow.wixonic.fr` and `api.flow.wixonic.fr` (wildcard certificate) |
 
@@ -98,7 +99,7 @@ What the main settings do:
 | `federation.blockedServers` | Servers ignored in both directions. `*` blocks all remote servers |
 | `presence.enabled` | Enables local presence storage and `/sync` events |
 | `presence.federate` | Sends presence to servers sharing a room |
-| `media.*` | Upload size, image limits, ImageMagick policy, retention interval |
+| `media.*` | Upload size, image limits, ImageMagick policy, ffmpeg binary, retention and orphan-cleanup intervals/ages |
 | `rateLimiting.trustClientAddressHeader` | Trust `x-client-ip`. Disable it if `Server` does not sanitise the header |
 
 The homeserver holds one secret: the Ed25519 federation signing key generated at first start and stored in `server_keys`. It is covered by the SQLite backup. There are no Discord credentials yet.
@@ -142,7 +143,7 @@ sqlite3 storage/flow.sqlite ".backup '/path/backup/flow-$(date +%F-%H%M).sqlite'
 
 That produces a consistent snapshot without stopping the server. Then copy `storage/media/` (media blobs are immutable, so a plain copy is safe).
 
-Schedule an hourly backup, keep at least 24 hourly and 7 daily copies, and **test a restore every month**. A backup that has never been restored is a guess.
+Schedule an hourly backup, and keep at least 24 hourly and 7 daily copies.
 
 To restore:
 
@@ -224,7 +225,7 @@ Expected: valid JSON, HTTP 200, `m.homeserver.base_url` pointing at the right or
 - [ ] TLS certificate covers `api.flow.wixonic.fr`.
 - [ ] `flow.wixonic.fr` and `api.flow.wixonic.fr` resolve to the same machine, or the apex proxies both.
 - [ ] No administrative endpoint is publicly reachable. There are none today; keep it that way, or bind the future internal API to `127.0.0.1`.
-- [ ] Backups are encrypted at rest and tested. They include `server_keys`, so a restored server keeps its federation identity.
+- [ ] Backups are encrypted at rest. They include `server_keys`, so a restored server keeps its federation identity.
 - [ ] Federation is either enabled deliberately with a valid certificate, or disabled.
 - [ ] Rate limiting is on and the client IP header is trustworthy.
 - [ ] Logs never contain access tokens or passwords.

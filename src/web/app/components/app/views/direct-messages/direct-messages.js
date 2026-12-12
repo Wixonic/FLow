@@ -1,14 +1,16 @@
-import { directMessages, rooms, state } from "../../../../scripts/data.js";
+import { uiState } from "../../../../scripts/matrix/store.js";
 
-import { bindRoomList, cleanupRoomList, renderRoomList, selectRoom } from "../shared/room-list.js";
+import { bindRoomList, cleanupRoomList, currentRoomIds, renderRoomList, selectRoom, clearSelectedRoom } from "../shared/room-list.js";
 
 export const renderDirectMessages = async (container) => {
-	state.view = "dm";
+	uiState.view = "dm";
 
 	bindRoomList(container);
 	renderRoomList(container);
 
-	if (directMessages.length > 0) selectRoom(container, rooms[directMessages[0]]);
+	const firstRoomId = currentRoomIds()[0];
+	if (firstRoomId) selectRoom(container, firstRoomId);
+	else clearSelectedRoom(container);
 
 	return {
 		cleanup: cleanupRoomList,

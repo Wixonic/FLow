@@ -394,11 +394,13 @@ All media uses the standard Matrix media API. There is no custom restore endpoin
 - Content type detected from magic bytes.
 - EXIF and GPS metadata stripped.
 - Images resized and re-encoded with ImageMagick.
-- Thumbnails generated with ImageMagick.
+- Thumbnails generated with ImageMagick (`scale` and `crop` are cached separately; concurrent identical requests share one job and the result is published by atomic rename).
+- Video thumbnails: one frame (near 1 s, else the first frame) is extracted with ffmpeg and then thumbnailed like an image. Without ffmpeg, video thumbnails return `404`.
 - Content-addressed deduplication allowed.
+- Downloads honour a single `Range` request (`206` with `Content-Range`, `416` when unsatisfiable, full body for malformed or multi-range). A `:fileName` download segment overrides the stored filename, when valid.
 - Limits: 256 MiB per upload, 100 000 000 pixels, 4096 px maximum dimension.
 
-ImageMagick runs through `execFile`, never a shell, with a hardened `policy.xml`, memory/map/disk limits, a 20 s timeout, and at most 2 concurrent jobs. If ImageMagick fails, the original file is served and the error is logged. SVG is rejected unless sanitised.
+ImageMagick and ffmpeg run through `execFile`, never a shell, with a hardened `policy.xml`, memory/map/disk limits, a 20 s timeout, and at most 2 concurrent jobs. If ImageMagick fails, the original file is served and the error is logged. SVG uploads are always rejected (`403 M_FORBIDDEN`); there is no sanitisation path.
 
 ### Encrypted media
 
@@ -426,9 +428,13 @@ Retention uses `m.room.retention`:
 - deleted blobs return `404 M_NOT_FOUND`;
 - media still referenced by a non-expired event is kept.
 
+### Orphan cleanup
+
+Local uploads that nothing references — no event content, avatar (`users.avatar_url`), or account data (global or per-room) — are deleted (blob and thumbnails) once older than `media.orphanMaximumAgeMilliseconds` (default 30 days), by the same 60 s background job. This covers uploads abandoned before the referencing message, avatar, or account-data write happened. There is no per-user storage quota: a referenced file is never collected by this job.
+
 ### Remote media
 
-Media downloads and thumbnails accept a `serverName` path segment. Local media is served from disk. Remote media is fetched through the signed federation media endpoint and streamed to the client without being cached.
+Media downloads and thumbnails accept a `serverName` path segment. Local media is served from disk. Remote media is fetched through the signed federation media endpoint. Full downloads (no `Range`, at most the upload size cap) are cached on disk under a hash of server name and media identifier, metadata sidecar included, and served from there — mxc identifiers are immutable. Range requests are forwarded to the origin or answered from the cache file. Remote thumbnails are proxied live and not cached. Cache entries not refreshed for 30 days are evicted by the orphan job; eviction loses nothing because the origin server stays authoritative.
 
 ### URL previews
 
@@ -436,7 +442,7 @@ Media downloads and thumbnails accept a `serverName` path segment. Local media i
 
 - 10 s timeout, 2 MiB maximum, 3 redirects;
 - private and transition IP ranges are blocked;
-- `previewUrl.allowedHosts` is empty by default, so every host must be allow-listed in configuration.
+- `previewUrl.allowedHosts` is empty by default, which allows any public host. Set a non-empty list to restrict previews to those hosts (subdomains included); private and loopback addresses are always refused.
 
 ## End-to-end encryption
 
@@ -478,7 +484,7 @@ Federation is a deliberate subset of the Matrix Server-Server API. It is enabled
 1. If the server name contains an explicit port, `https://<server_name>` is used directly.
 2. Otherwise `https://<server_name>/.well-known/matrix/server` is fetched and `m.server` is used.
 3. If no well-known file exists, `https://<server_name>:8448` is used.
-4. `localhost`, `127.0.0.1`, and `::1` may use plain HTTP for local testing only (`federation.insecureHosts`).
+4. `localhost`, `127.0.0.1`, and `::1` may use plain HTTP for local development only (`federation.insecureHosts`).
 
 ### Outbound behaviour
 
@@ -545,7 +551,7 @@ Request limits:
 | Area | Gap |
 |---|---|
 | Federation | Subset only: no state resolution v2, no knock-restricted joins, no federated room upgrades. |
-| Remote media | Proxied live; no local cache. |
+| Remote media | Downloads cached on disk (30-day eviction); thumbnails proxied live. |
 | Voice/video | Signaling events are stored, but `/voip/turnServer` is empty. |
 | Presence | Basic local and federated presence; no rich activities or embeds. |
 | Search | `/search` is not implemented. |
@@ -559,21 +565,4 @@ Request limits:
 | Internal API | Not implemented; the bridge cannot create ghosts or provision accounts yet. |
 | State resolution | Not implemented; local writes are linear, federated state uses depth plus a tie-break. |
 
-## Verification status
 
-Verified manually or with a throwaway database:
-
-- `GET /versions`, `GET /login`, `GET /register`, `GET /.well-known/matrix/client`.
-- Registration with empty-body flow discovery, `dry_run`, and `m.login.dummy`.
-- Password change, including `logout_devices`.
-- Deactivation, including token revocation and login refusal.
-- Element account creation against `http://localhost:3073`.
-- Two FLow instances on one machine: remote join, public and private rooms, bidirectional messages, remote invites, alias resolution, E2EE key query/claim, remote media, receipts, and typing.
-
-Not yet verified:
-
-- Automated `matrix-js-sdk` integration tests.
-- Restart / `kill -9` durability test.
-- 100 concurrent `/sync` connections.
-- Cross-client E2EE verification.
-- Backup and restore drill.

@@ -3,7 +3,7 @@
 	"displayName": "FLow Bridge",
 	"description": "",
 	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
-	"version": "0.0.0-0",
+	"version": "0.0.1-0",
 	"license": "Wixonic Non-Commercial License",
 	"repository": "github:Wixonic/FLow",
 	"type": "module",
@@ -13,6 +13,10 @@
 	},
 	"scripts": {
 		"start": "node ./main.ts",
+		"check": "node ./main.ts check",
+		"status": "node ./main.ts status",
+		"backfill": "node ./main.ts backfill",
+		"test": "node --test tests/",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {},

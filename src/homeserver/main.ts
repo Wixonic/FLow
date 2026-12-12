@@ -12,6 +12,7 @@ Signing.currentKey();
 
 const runRetention = (): void => {
 	void Media.cleanupExpired().catch((error) => logger.error("[Media] Retention job failed:", error));
+	void Media.cleanupOrphans().catch((error) => logger.error("[Media] Orphan cleanup failed:", error));
 };
 
 runRetention();

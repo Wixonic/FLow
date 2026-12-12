@@ -10,11 +10,10 @@ FLow is a self-hosted Matrix ecosystem: a homeserver written from scratch in Typ
 |---|---|---|
 | **FLow Core** (homeserver) | `src/homeserver/` | Working prototype. Element can register, log in, sync, send messages, upload media, and use E2EE. |
 | **FLow Web** (client) | `src/web/` | Not started. Only a static landing page exists. |
-| **FLow App** (Tauri) | `src/app/` | Not started. |
+| **FLow App** (Tauri) | `src/app/` | Shell + bundled web client + media cache built (`.app` bundle verified); Keychain token storage, native notifications, and deep links remain. |
 | **FLow ID** (OIDC) | — | Not started. |
 | **FLow Bridge** (Discord) | `src/discord/` | Not started. Design only. |
 | **Internal API** (bridge provisioning) | — | Not started. |
-| **Tests** | `src/` | Typecheck passes. No committed integration suite yet. |
 
 ## What works today
 
@@ -23,7 +22,7 @@ FLow is a self-hosted Matrix ecosystem: a homeserver written from scratch in Typ
 - Rooms, state, invites, join/leave/kick/ban, aliases, spaces (read side).
 - Messages, edits, reactions, threads through relations, replies, redactions.
 - Typing, receipts, read markers, room tags, account data, user directory search.
-- Media upload/download, thumbnails, EXIF stripping, retention.
+- Media upload/download (single-range requests honoured), image and video thumbnails, EXIF stripping, retention, orphan cleanup, and a disk cache for remote downloads.
 - E2EE plumbing: device keys, one-time keys, to-device messages, cross-signing, key backup.
 - Federation subset: signing keys, remote joins (public, invited, restricted), invites, transactions, state/backfill reads, missing-event repair, E2EE key forwarding, to-device messages, receipts, typing, presence, remote media, server ACLs.
 - Presence (local and federated) in `/sync`, and remote history backfill.
@@ -34,15 +33,14 @@ FLow is a self-hosted Matrix ecosystem: a homeserver written from scratch in Typ
 - **Voice/video**: `/voip/turnServer` returns `{}`.
 - **Secondary endpoints**: server-side search, thread list, room summary, room aliases listing, bulk device deletion.
 - **Push notifications**: no pusher endpoints.
-- **FLow Web, FLow App, FLow ID, FLow Bridge.**
-- **Automated test suite**: integration checks are currently ad hoc.
+- **FLow ID, FLow Bridge.** FLow Web/App exist as a syncing read-only client with media cache; sending, Keychain token storage, notifications, and deep links are not done.
 
 ## Quick start
 
 Requirements:
 
 - Node.js **26.13.1 or newer**.
-- ImageMagick 7 (`magick`) for thumbnails and EXIF stripping. Without it, uploads still work but thumbnails and re-encoding are skipped.
+- ImageMagick 7 (`magick`) for image thumbnails and EXIF stripping, and `ffmpeg` for video thumbnails. Without ImageMagick, uploads still work but image thumbnails and re-encoding are skipped; without ffmpeg, video thumbnails are skipped.
 
 ```sh
 cd src

@@ -132,6 +132,110 @@
 	color: hsla(var(--text), 35%);
 }
 
+.flow-app .room-container .actionbar .input-bar .message-input:disabled {
+	opacity: 0.6;
+
+	cursor: not-allowed;
+}
+
+/* Reply/edit context bar and typing indicator, aligned with the
+   textarea column (same left offset as .input-bar). */
+.flow-app .room-container .actionbar .composer-bar,
+.flow-app .room-container .actionbar .typing-bar {
+	margin: 0 1rem 0 max(1rem, calc(var(--you-bar-width) - var(--rail-width) - var(--room-list-width) + 1.5rem));
+}
+
+.flow-app .room-container .actionbar .composer-bar {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+
+	background: hsla(var(--text), 6%);
+
+	font-size: 0.8rem;
+
+	border-radius: 0.5rem 0.5rem 0 0;
+
+	padding: 0.35rem 0.75rem;
+
+	opacity: 0.85;
+}
+
+.flow-app .room-container .actionbar .composer-bar[hidden] {
+	display: none;
+}
+
+.flow-app .room-container .actionbar .composer-bar-text {
+	flex: 1;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: hidden;
+}
+
+.flow-app .room-container .actionbar .composer-bar-cancel {
+	background: transparent;
+
+	font-size: 1rem;
+	line-height: 1;
+
+	border: none;
+
+	padding: 0 0.25rem;
+
+	cursor: pointer;
+
+	opacity: 0.7;
+}
+
+.flow-app .room-container .actionbar .composer-bar-cancel:hover {
+	opacity: 1;
+}
+
+.flow-app .room-container .actionbar .typing-bar {
+	font-size: 0.75rem;
+
+	padding: 0.2rem 0.25rem 0;
+
+	opacity: 0.55;
+}
+
+.flow-app .room-container .actionbar .typing-bar[hidden] {
+	display: none;
+}
+
+.flow-app .room-container .actionbar .input-bar .attach {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+
+	flex-shrink: 0;
+
+	width: 2rem;
+	height: 2.25rem;
+
+	background: transparent;
+
+	border: none;
+	border-radius: 0.5rem;
+
+	cursor: pointer;
+
+	opacity: 0.7;
+}
+
+.flow-app .room-container .actionbar .input-bar .attach:hover {
+	background: hsla(var(--text), 8%);
+
+	opacity: 1;
+}
+
+.flow-app .room-container .actionbar .input-bar .attach svg {
+	width: 1.1rem;
+	height: 1.1rem;
+}
+
 
 @media (max-width: 75rem) {
 	.flow-app .room-container {
@@ -166,5 +270,10 @@
 	.flow-app .room-container .actionbar .input-bar {
 		padding-left: 1rem;
 		padding-bottom: calc(var(--you-bar-height) + 1rem);
+	}
+
+	.flow-app .room-container .actionbar .composer-bar,
+	.flow-app .room-container .actionbar .typing-bar {
+		margin-left: 1rem;
 	}
 }

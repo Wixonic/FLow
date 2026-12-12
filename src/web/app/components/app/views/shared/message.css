@@ -116,6 +116,12 @@
 	overflow: visible;
 }
 
+.flow-app .message .content .muted {
+	font-style: italic;
+
+	opacity: 0.55;
+}
+
 .flow-app .mention {
 	background: hsla(var(--accent), 10%);
 
@@ -259,6 +265,8 @@
 	border: 1px solid hsla(var(--text), 10%);
 	border-radius: 0.5rem;
 
+	/* Same leaked host button margin as .message-action below. */
+	margin: 0;
 	padding: 0.1rem 0.45rem;
 
 	cursor: pointer;
@@ -268,6 +276,82 @@
 	background: hsla(var(--accent), 20%);
 
 	border-color: hsla(var(--accent), 40%);
+}
+
+.flow-app .message .content .edited {
+	font-size: 0.7rem;
+
+	opacity: 0.45;
+}
+
+.flow-app .message.failed .content {
+	opacity: 0.6;
+}
+
+.flow-app .send-failed {
+	color: var(--error);
+
+	font-size: 0.75rem;
+
+	margin-top: 0.15rem;
+}
+
+/* Hover actions sit above the message body, top-right. */
+.flow-app .message {
+	position: relative;
+}
+
+.flow-app .message-actions {
+	display: flex;
+	gap: 0.15rem;
+
+	position: absolute;
+	top: 0.35rem;
+	right: 0.75rem;
+
+	background: hsl(var(--background-front));
+
+	border: var(--line);
+	border-radius: 0.5rem;
+
+	padding: 0.1rem;
+
+	opacity: 0;
+	visibility: hidden;
+
+	transition: opacity 0.15s ease-in-out, visibility 0.15s;
+
+	z-index: 2;
+}
+
+.flow-app .message:hover .message-actions,
+.flow-app .message:focus-within .message-actions {
+	opacity: 1;
+
+	visibility: visible;
+}
+
+.flow-app .message-action {
+	background: transparent;
+
+	font-size: 0.75rem;
+	/* The host Website's button.css leaks margin: 0.5rem 0 and a 1.6
+	   line-height onto every <button> inside .flow-app; neither is
+	   overridden by the rules above, so the hover bar gains ~1rem of
+	   invisible vertical padding. Reset both here. */
+	line-height: 1.2;
+
+	border: none;
+	border-radius: 0.35rem;
+
+	margin: 0;
+	padding: 0.2rem 0.4rem;
+
+	cursor: pointer;
+}
+
+.flow-app .message-action:hover {
+	background: hsla(var(--text), 12%);
 }
 
 .flow-app .history-start {

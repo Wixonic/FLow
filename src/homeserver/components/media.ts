@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { link, mkdir, open, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -33,8 +33,15 @@ export interface MediaThumbnailRow {
 	media_identifier: string;
 	width: number;
 	height: number;
+	method: string;
 	content_type: string;
 	path: string;
+	size: number;
+};
+
+interface RemoteMediaMetadata {
+	content_type: string;
+	filename: string | null;
 	size: number;
 };
 
@@ -145,11 +152,15 @@ export class Media {
 
 	private static readonly temporaryDirectory = path.join(Media.storageDirectory, "temporary");
 
+	private static readonly remoteCacheDirectory = path.join(Media.storageDirectory, "remote");
+
 	private static readonly imagemagickConfigurationDirectory = path.resolve(import.meta.dirname, "../imagemagick");
 
 	private static runningJobs = 0;
 
 	private static readonly waitingJobs: Array<() => void> = [];
+
+	private static readonly thumbnailJobs = new Map<string, Promise<MediaThumbnailRow | undefined>>();
 
 	static async upload(options: MediaUploadOptions): Promise<MediaUploadResult> {
 		await mkdir(Media.temporaryDirectory, { recursive: true });
@@ -195,6 +206,10 @@ export class Media {
 			} else if (sniffed.isImage && !sniffed.isOpaque) {
 				dimensions = await Media.identify(temporaryPath);
 				contentType = sniffed.contentType;
+
+				if (dimensions && dimensions.width * dimensions.height > configuration.media.maximumImagePixels) throw new ErrorResponse("The image has too many pixels.", {
+					errcode: ErrorCode.TooLarge
+				});
 			}
 
 			const mediaIdentifier = Media.randomIdentifier();
@@ -297,8 +312,24 @@ export class Media {
 		return media.content_type === "application/octet-stream";
 	};
 
-	static async response(media: MediaRow): Promise<Response> {
+	static async response(media: MediaRow, rangeHeader?: string | null, filenameOverride?: string): Promise<Response> {
 		const filePath = Media.pathFor(media.media_identifier);
+		const filename = Media.filenameOverride(filenameOverride) ?? media.filename ?? media.media_identifier;
+
+		return Media.serveFile(filePath, media.content_type, filename, rangeHeader);
+	};
+
+	private static filenameOverride(value: string | undefined): string | null {
+		if (value === undefined) return null;
+
+		try {
+			return Media.validateFilename(value);
+		} catch {
+			return null;
+		}
+	};
+
+	private static async serveFile(filePath: string, contentType: string, filename: string, rangeHeader?: string | null): Promise<Response> {
 		let fileSize: number;
 
 		try {
@@ -309,39 +340,119 @@ export class Media {
 			});
 		}
 
+		const range = Media.parseRange(rangeHeader, fileSize);
+
+		if (range === "unsatisfiable") {
+			return new Response(null, {
+				status: 416,
+				headers: {
+					"Accept-Ranges": "bytes",
+					"Content-Range": `bytes */${fileSize}`
+				}
+			});
+		}
+
+		const start = range?.start ?? 0;
+		const end = range?.end ?? fileSize - 1;
+
 		const headers = new Headers({
+			"Accept-Ranges": "bytes",
 			"Cache-Control": "private, max-age=31536000, immutable",
-			"Content-Disposition": Media.contentDisposition(media),
-			"Content-Length": String(fileSize),
-			"Content-Type": media.content_type,
+			"Content-Disposition": Media.contentDispositionFor(filename, contentType),
+			"Content-Length": String(Math.max(0, end - start + 1)),
+			"Content-Type": contentType,
 			"X-Content-Type-Options": "nosniff"
 		});
 
-		if (!Media.isInline(media.content_type)) headers.set("Content-Security-Policy", "sandbox");
+		if (!Media.isInline(contentType)) headers.set("Content-Security-Policy", "sandbox");
+		if (range !== null) headers.set("Content-Range", `bytes ${start}-${end}/${fileSize}`);
 
-		const stream = Readable.toWeb(createReadStream(filePath)) as unknown as ReadableStream<Uint8Array>;
+		const stream = Readable.toWeb(createReadStream(filePath, end >= start ? { start, end } : undefined)) as unknown as ReadableStream<Uint8Array>;
 
 		return new Response(stream, {
-			headers
+			headers,
+			status: range === null ? 200 : 206
 		});
 	};
 
+	private static parseRange(rangeHeader: string | null | undefined, fileSize: number): { start: number; end: number } | "unsatisfiable" | null {
+		if (!rangeHeader) return null;
+
+		// Only a single range is honoured; anything else (multi-range,
+		// malformed) is ignored and the full body is served, per RFC 9110.
+		const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+
+		if (!match) return null;
+
+		const [, startText, endText] = match;
+
+		if (startText === "" && endText === "") return null;
+		if (fileSize === 0) return "unsatisfiable";
+
+		if (startText === "") {
+			const suffixLength = Number(endText);
+
+			if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return null;
+
+			return {
+				start: Math.max(0, fileSize - suffixLength),
+				end: fileSize - 1
+			};
+		}
+
+		const start = Number(startText);
+
+		if (!Number.isSafeInteger(start)) return null;
+		if (start >= fileSize) return "unsatisfiable";
+
+		if (endText === "") return {
+			start,
+			end: fileSize - 1
+		};
+
+		const requestedEnd = Number(endText);
+
+		if (!Number.isSafeInteger(requestedEnd) || requestedEnd < start) return null;
+
+		return {
+			start,
+			end: Math.min(requestedEnd, fileSize - 1)
+		};
+	};
+
 	static async thumbnail(media: MediaRow, width: number, height: number, method: "crop" | "scale"): Promise<MediaThumbnailRow | undefined> {
-		if (media.deleted_at !== null || !Media.isImage(media) || Media.isEncrypted(media)) return undefined;
+		if (media.deleted_at !== null || Media.isEncrypted(media)) return undefined;
 
-		const extension = thumbnailExtensionByContentType[media.content_type];
+		const isVideo = media.content_type.startsWith("video/");
 
-		if (!extension) return undefined;
+		if (!isVideo && !Media.isImage(media)) return undefined;
 
-		const contentType = thumbnailContentTypeByExtension[extension];
+		// Video thumbnails are still images taken from the video (see
+		// extractVideoFrame); image thumbnails keep the source format family.
+		const extension = isVideo ? "png" : thumbnailExtensionByContentType[media.content_type];
+		const contentType = isVideo ? "image/png" : thumbnailContentTypeByExtension[extension ?? ""];
 
-		if (!contentType) return undefined;
+		if (!extension || !contentType) return undefined;
 
+		const jobKey = `${media.media_identifier}:${width}x${height}:${method}`;
+		const pending = Media.thumbnailJobs.get(jobKey);
+
+		if (pending) return pending;
+
+		const job = Media.generateThumbnail(media, width, height, method, extension, contentType)
+			.finally(() => Media.thumbnailJobs.delete(jobKey));
+
+		Media.thumbnailJobs.set(jobKey, job);
+
+		return job;
+	};
+
+	private static async generateThumbnail(media: MediaRow, width: number, height: number, method: "crop" | "scale", extension: string, contentType: string): Promise<MediaThumbnailRow | undefined> {
 		const existing = database.connection.prepare(`
-			SELECT media_identifier, width, height, content_type, path, size
+			SELECT media_identifier, width, height, method, content_type, path, size
 			FROM media_thumbnails
-			WHERE media_identifier = ? AND width = ? AND height = ? AND content_type = ?
-		`).get(media.media_identifier, width, height, contentType) as unknown as MediaThumbnailRow | undefined;
+			WHERE media_identifier = ? AND width = ? AND height = ? AND method = ? AND content_type = ?
+		`).get(media.media_identifier, width, height, method, contentType) as unknown as MediaThumbnailRow | undefined;
 
 		if (existing) {
 			try {
@@ -350,59 +461,111 @@ export class Media {
 			} catch {
 				database.connection.prepare(`
 					DELETE FROM media_thumbnails
-					WHERE media_identifier = ? AND width = ? AND height = ? AND content_type = ?
-				`).run(media.media_identifier, width, height, contentType);
+					WHERE media_identifier = ? AND width = ? AND height = ? AND method = ? AND content_type = ?
+				`).run(media.media_identifier, width, height, method, contentType);
 			}
 		}
 
-		const relativePath = path.join(media.media_identifier.slice(0, 2), `${media.media_identifier}_${width}x${height}.${extension}`);
+		const relativePath = path.join(media.media_identifier.slice(0, 2), `${media.media_identifier}_${width}x${height}_${method}.${extension}`);
 		const absolutePath = Media.thumbnailAbsolutePath(relativePath);
-
-		await mkdir(path.dirname(absolutePath), { recursive: true });
-
-		const argumentsList = Media.imagemagickArguments()
-			.concat([
-				Media.pathFor(media.media_identifier),
-				"-auto-orient",
-				"-strip",
-				"-thumbnail",
-				method === "crop" ? `${width}x${height}^` : `${width}x${height}`
-			]);
-
-		if (method === "crop") argumentsList.push("-gravity", "center", "-extent", `${width}x${height}`);
-
-		argumentsList.push(
-			"-quality", String(configuration.media.imageQuality),
-			absolutePath
-		);
+		const temporaryPath = `${absolutePath}.tmp-${Media.randomIdentifier()}`;
+		let framePath: string | undefined;
 
 		try {
+			await mkdir(path.dirname(absolutePath), { recursive: true });
+
+			let sourcePath = Media.pathFor(media.media_identifier);
+
+			if (media.content_type.startsWith("video/")) {
+				framePath = await Media.extractVideoFrame(sourcePath);
+
+				if (!framePath) return undefined;
+
+				sourcePath = framePath;
+			}
+
+			const argumentsList = Media.imagemagickArguments()
+				.concat([
+					sourcePath,
+					"-auto-orient",
+					"-strip",
+					"-thumbnail",
+					method === "crop" ? `${width}x${height}^` : `${width}x${height}`
+				]);
+
+			if (method === "crop") argumentsList.push("-gravity", "center", "-extent", `${width}x${height}`);
+
+			argumentsList.push(
+				"-quality", String(configuration.media.imageQuality),
+				temporaryPath
+			);
+
 			await Media.runImageMagick(argumentsList);
 
-			const thumbnailSize = (await stat(absolutePath)).size;
+			const thumbnailSize = (await stat(temporaryPath)).size;
+
+			// Publish atomically: concurrent readers never see a partial file.
+			await rename(temporaryPath, absolutePath);
 
 			database.connection.prepare(`
-				INSERT INTO media_thumbnails (media_identifier, width, height, content_type, path, size)
-				VALUES (?, ?, ?, ?, ?, ?)
-				ON CONFLICT (media_identifier, width, height, content_type) DO UPDATE SET
+				INSERT INTO media_thumbnails (media_identifier, width, height, method, content_type, path, size)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (media_identifier, width, height, method, content_type) DO UPDATE SET
 					path = excluded.path,
 					size = excluded.size
-			`).run(media.media_identifier, width, height, contentType, relativePath, thumbnailSize);
+			`).run(media.media_identifier, width, height, method, contentType, relativePath, thumbnailSize);
 
 			return {
 				media_identifier: media.media_identifier,
 				width,
 				height,
+				method,
 				content_type: contentType,
 				path: relativePath,
 				size: thumbnailSize
 			};
 		} catch (error) {
-			await Media.unlinkIfPresent(absolutePath);
-			mediaLogger.warn(`Could not generate a ${width}x${height} thumbnail for "${media.media_identifier}":`, error);
+			mediaLogger.warn(`Could not generate a ${width}x${height} (${method}) thumbnail for "${media.media_identifier}":`, error);
 
 			return undefined;
+		} finally {
+			await Media.unlinkIfPresent(temporaryPath);
+			if (framePath !== undefined) await Media.unlinkIfPresent(framePath);
 		}
+	};
+
+	private static async extractVideoFrame(videoPath: string): Promise<string | undefined> {
+		await mkdir(Media.temporaryDirectory, { recursive: true });
+
+		const framePath = path.join(Media.temporaryDirectory, `${Media.randomIdentifier()}.png`);
+
+		// Prefer a frame near the start (fast seek before -i), fall back to
+		// the very first frame for files shorter than the seek point.
+		for (const seconds of [1, 0]) {
+			try {
+				await Media.withImageMagickSlot(async () => execFileAsync(configuration.media.ffmpeg.binary, [
+					"-hide_banner",
+					"-loglevel", "error",
+					"-nostdin",
+					"-ss", String(seconds),
+					"-i", videoPath,
+					"-frames:v", "1",
+					"-y", framePath
+				], {
+					encoding: "utf8",
+					maxBuffer: 1024 * 1024,
+					timeout: configuration.media.ffmpeg.timeoutMilliseconds
+				}));
+
+				if ((await stat(framePath)).size > 0) return framePath;
+			} catch {
+				// Try the next seek point.
+			}
+		}
+
+		await Media.unlinkIfPresent(framePath);
+
+		return undefined;
 	};
 
 	static async thumbnailResponse(thumbnail: MediaThumbnailRow): Promise<Response> {
@@ -563,6 +726,249 @@ export class Media {
 		if (deleted > 0) mediaLogger.info(`Retention deleted ${deleted} media blob(s).`);
 
 		return deleted;
+	};
+
+	static async cleanupOrphans(): Promise<number> {
+		const cutoff = Date.now() - configuration.media.orphanMaximumAgeMilliseconds;
+		const candidates = database.connection.prepare(`
+			SELECT media_identifier, content_hash, content_type, size, filename, uploader, created_at, width, height, deleted_at
+			FROM media
+			WHERE deleted_at IS NULL AND created_at <= ?
+		`).all(cutoff) as unknown as MediaRow[];
+
+		let deleted = 0;
+
+		for (const media of candidates) {
+			if (Media.isReferenced(media)) continue;
+
+			await Media.delete(media);
+			deleted++;
+		}
+
+		if (deleted > 0) mediaLogger.info(`Orphan cleanup deleted ${deleted} unreferenced media blob(s).`);
+
+		await Media.evictStaleRemoteCache(cutoff);
+
+		return deleted;
+	};
+
+	private static isReferenced(media: MediaRow): boolean {
+		const needle = `mxc://${configuration.server.name}/${media.media_identifier}`;
+
+		const reference = database.connection.prepare(`
+			SELECT 1 FROM users WHERE avatar_url = ?
+			UNION ALL
+			SELECT 1 FROM events WHERE instr(content, ?) > 0
+			UNION ALL
+			SELECT 1 FROM account_data WHERE instr(content, ?) > 0
+			UNION ALL
+			SELECT 1 FROM room_account_data WHERE instr(content, ?) > 0
+			LIMIT 1
+		`).get(needle, needle, needle, needle);
+
+		return reference !== undefined;
+	};
+
+	private static async evictStaleRemoteCache(cutoff: number): Promise<void> {
+		let shards;
+
+		try {
+			shards = await readdir(Media.remoteCacheDirectory, { withFileTypes: true });
+		} catch {
+			return;
+		}
+
+		for (const shard of shards) {
+			if (!shard.isDirectory()) continue;
+
+			const directory = path.join(Media.remoteCacheDirectory, shard.name);
+			let entries: string[];
+
+			try {
+				entries = await readdir(directory);
+			} catch {
+				continue;
+			}
+
+			for (const entry of entries) {
+				const filePath = path.join(directory, entry);
+				const isBody = entry.endsWith(".body");
+				const isTemporary = entry.includes(".tmp-");
+				const isMetadata = entry.endsWith(".json");
+
+				if (!isBody && !isTemporary && !isMetadata) continue;
+
+				try {
+					if ((await stat(filePath)).mtimeMs > cutoff) continue;
+				} catch {
+					continue;
+				}
+
+				if (isBody) {
+					await Media.unlinkIfPresent(filePath);
+					await Media.unlinkIfPresent(path.join(directory, `${entry.slice(0, -".body".length)}.json`));
+				} else if (isTemporary) {
+					await Media.unlinkIfPresent(filePath);
+				}
+				// Stale metadata without a body is collected with its body;
+				// a lone metadata file is ignored here and fails size checks
+				// on read, so it can never be served.
+			}
+		}
+	};
+
+	private static remoteCachePaths(serverName: string, mediaIdentifier: string): { body: string; metadata: string } {
+		if (!mediaIdentifierPattern.test(mediaIdentifier)) throw new Error("Invalid media identifier.");
+
+		const key = createHash("sha256").update(`${serverName.toLowerCase()}/${mediaIdentifier}`).digest("hex");
+		const directory = path.join(Media.remoteCacheDirectory, key.slice(0, 2));
+
+		return {
+			body: path.join(directory, `${key}.body`),
+			metadata: path.join(directory, `${key}.json`)
+		};
+	};
+
+	static async remoteCachedResponse(serverName: string, mediaIdentifier: string, rangeHeader?: string | null, filenameOverride?: string): Promise<Response | undefined> {
+		let paths: { body: string; metadata: string };
+
+		try {
+			paths = Media.remoteCachePaths(serverName, mediaIdentifier);
+		} catch {
+			return undefined;
+		}
+
+		try {
+			const metadata = parseStoredJsonObject(await readFile(paths.metadata, "utf8"));
+			const contentType = metadata.content_type;
+			const size = metadata.size;
+			const filename = metadata.filename;
+
+			if (typeof contentType !== "string" || !declaredContentTypePattern.test(contentType)) return undefined;
+			if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0) return undefined;
+			if (filename !== null && filename !== undefined && typeof filename !== "string") return undefined;
+			if ((await stat(paths.body)).size !== size) return undefined;
+
+			return Media.serveFile(paths.body, contentType, Media.filenameOverride(filenameOverride) ?? (typeof filename === "string" ? filename : mediaIdentifier), rangeHeader);
+		} catch {
+			return undefined;
+		}
+	};
+
+	static async cacheRemoteMedia(serverName: string, mediaIdentifier: string, response: Response): Promise<Response> {
+		if (response.status !== 200 || !response.body || !mediaIdentifierPattern.test(mediaIdentifier)) return response;
+
+		const declaredLength = Number(response.headers.get("content-length"));
+
+		if (Number.isSafeInteger(declaredLength) && declaredLength >= 0 && declaredLength > configuration.media.maximumUploadBytes) return response;
+
+		const contentType = (response.headers.get("content-type") ?? "application/octet-stream").split(";")[0]?.trim().toLowerCase() || "application/octet-stream";
+
+		if (!declaredContentTypePattern.test(contentType)) return response;
+
+		let paths: { body: string; metadata: string };
+
+		try {
+			paths = Media.remoteCachePaths(serverName, mediaIdentifier);
+		} catch {
+			return response;
+		}
+
+		try {
+			await mkdir(path.dirname(paths.body), { recursive: true });
+		} catch {
+			return response;
+		}
+
+		const filename = Media.filenameFromContentDisposition(response.headers.get("content-disposition"));
+		const temporaryBody = `${paths.body}.tmp-${Media.randomIdentifier()}`;
+		const temporaryMetadata = `${paths.metadata}.tmp-${Media.randomIdentifier()}`;
+		const writeStream = createWriteStream(temporaryBody);
+
+		let size = 0;
+		let oversized = false;
+		let failed = false;
+		let committed = false;
+
+		writeStream.on("error", () => {
+			failed = true;
+		});
+
+		const saver = new Transform({
+			transform(chunk: Buffer | Uint8Array, _encoding, callback) {
+				const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+
+				size += buffer.length;
+
+				if (size > configuration.media.maximumUploadBytes) {
+					if (!oversized) {
+						oversized = true;
+						writeStream.destroy();
+					}
+				} else if (!failed) {
+					writeStream.write(buffer);
+				}
+
+				callback(null, buffer);
+			},
+
+			async flush(callback) {
+				try {
+					if (!failed && !oversized) {
+						await new Promise<void>((resolve) => writeStream.end(() => resolve()));
+
+						if (!failed) {
+							const metadata: RemoteMediaMetadata = {
+								content_type: contentType,
+								filename,
+								size
+							};
+
+							await writeFile(temporaryMetadata, JSON.stringify(metadata));
+							await rename(temporaryBody, paths.body);
+							await rename(temporaryMetadata, paths.metadata);
+							committed = true;
+						}
+					}
+				} catch {
+					failed = true;
+				}
+
+				callback();
+			}
+		});
+
+		saver.on("close", () => {
+			if (!committed) {
+				void Media.unlinkIfPresent(temporaryBody);
+				void Media.unlinkIfPresent(temporaryMetadata);
+			}
+		});
+
+		const stream = Readable.toWeb(Readable.fromWeb(response.body as unknown as import("node:stream/web").ReadableStream).pipe(saver)) as unknown as ReadableStream<Uint8Array>;
+
+		return new Response(stream, {
+			status: response.status,
+			headers: response.headers
+		});
+	};
+
+	private static filenameFromContentDisposition(value: string | null): string | null {
+		if (!value) return null;
+
+		const star = /filename\*=UTF-8''([^;]+)/i.exec(value);
+
+		if (star?.[1]) {
+			try {
+				return Media.filenameOverride(decodeURIComponent(star[1]));
+			} catch {
+				// Fall through to the plain filename below.
+			}
+		}
+
+		const plain = /filename="([^"]+)"/i.exec(value)?.[1] ?? /filename=([^;]+)/i.exec(value)?.[1];
+
+		return plain === undefined ? null : Media.filenameOverride(plain.trim());
 	};
 
 	static validateFilename(value: unknown): string | null {
@@ -886,12 +1292,11 @@ export class Media {
 		return path.join(Media.storageDirectory, relativePath);
 	};
 
-	private static contentDisposition(media: MediaRow): string {
-		const filename = media.filename ?? media.media_identifier;
+	private static contentDispositionFor(filename: string, contentType: string): string {
 		const fallback = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_").slice(0, 255) || "file";
 		const encoded = encodeURIComponent(filename);
 
-		return `${Media.isInline(media.content_type) ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+		return `${Media.isInline(contentType) ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 	};
 
 	private static isInline(contentType: string): boolean {
@@ -964,7 +1369,7 @@ export class Media {
 
 	private static async delete(media: MediaRow): Promise<void> {
 		const thumbnails = database.connection.prepare(`
-			SELECT media_identifier, width, height, content_type, path, size
+			SELECT media_identifier, width, height, method, content_type, path, size
 			FROM media_thumbnails
 			WHERE media_identifier = ?
 		`).all(media.media_identifier) as unknown as MediaThumbnailRow[];

@@ -18,6 +18,15 @@
 	display: none;
 }
 
+.flow-app .rooms .room-list-hint {
+	font-size: 0.8rem;
+
+	margin: 0.5rem;
+	padding: 0.5rem;
+
+	opacity: 0.5;
+}
+
 .flow-app .rooms .section-container {
 	display: grid;
 	grid-template-rows: 1fr;
@@ -253,6 +262,33 @@
 	overflow: hidden;
 
 	transition: opacity 0.2s ease-in-out, transform 0.2s ease-in-out;
+}
+
+.flow-app .rooms .room.invite,
+.flow-app .rooms .room.invite:hover {
+	grid-template-columns: 1.25rem 1fr auto;
+}
+
+.flow-app .rooms .room>.join-invite {
+	grid-column: 3;
+
+	width: auto;
+	padding: 0 0.7rem;
+
+	overflow: visible;
+	visibility: visible;
+
+	border-radius: 999px;
+	background: hsla(var(--accent), 15%);
+}
+
+.flow-app .rooms .join-error {
+	margin-top: 0;
+	padding-top: 0;
+}
+
+.flow-app .rooms .room>.join-invite:disabled {
+	opacity: 0.5;
 }
 
 .flow-app .rooms .section-header button.create-room {

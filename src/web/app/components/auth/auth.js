@@ -10,6 +10,8 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 	const servers = [...form.querySelectorAll('input[name="homeserver"]')];
 	const customHomeserver = form.querySelector("#auth-homeserver-custom");
 	const userId = form.querySelector("#auth-user-id");
+	const userIdPrefix = form.querySelector("#auth-user-id-prefix");
+	const userIdSuffix = form.querySelector("#auth-user-id-suffix");
 	const password = form.querySelector("#auth-password");
 	const confirmField = form.querySelector("#auth-password-confirm-field");
 	const confirm = form.querySelector("#auth-password-confirm");
@@ -45,9 +47,55 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 	const selectedServer = () => form.querySelector('input[name="homeserver"]:checked')?.value;
 	const homeserverValue = () => (selectedServer() === "custom" ? customHomeserver.value.trim() : selectedServer() ?? "");
 
+	// Just the server name out of a typed/pasted value ("https://example.org/"
+	// still yields "example.org"), lower-cased like Matrix server names.
+	const serverNameOf = (value) => value.trim().replace(/^https?:\/\//i, "").split("/")[0].trim().toLowerCase();
+
+	// Split whatever was typed ("wixonic", "@wixonic", "@wixonic:matrix.org")
+	// into localpart + optional hand-typed server name.
+	const userIdParts = (raw) => {
+		const trimmed = raw.trim();
+		const withoutAt = trimmed.startsWith("@") ? trimmed.slice(1) : trimmed;
+		const separator = withoutAt.indexOf(":");
+		return {
+			localpart: separator >= 0 ? withoutAt.slice(0, separator) : withoutAt,
+			serverName: separator >= 0 ? withoutAt.slice(separator + 1).trim() : "",
+			hasSeparator: separator >= 0
+		};
+	};
+
+	// "wixonic" -> "@wixonic:<selected homeserver>"; a hand-typed server wins.
+	const fullUserId = () => {
+		const { localpart, serverName } = userIdParts(userId.value);
+		const domain = serverNameOf(serverName) || serverNameOf(homeserverValue());
+		return localpart && domain ? `@${localpart}:${domain}` : "";
+	};
+
+	// Keep the placeholder-grey "@" / ":domain" affixes in sync: the domain
+	// follows the selected homeserver (":domain" until a custom one is
+	// typed), and each affix hides once the user already typed that part,
+	// so a pasted "@wixonic:matrix.org" is never shown doubled.
+	const measure = document.createElement("canvas").getContext("2d");
+
+	const syncUserIdAffixes = () => {
+		const parts = userIdParts(userId.value);
+		userIdPrefix.hidden = userId.value.trim().startsWith("@");
+		userIdSuffix.hidden = parts.hasSeparator;
+		userIdSuffix.textContent = `:${serverNameOf(parts.serverName) || serverNameOf(homeserverValue()) || "domain"}`;
+
+		// Size the input to its text so the suffix hugs the localpart
+		// ("@wixonic:flow.wixonic.fr") instead of sitting at the far end.
+		const font = getComputedStyle(userId);
+		measure.font = font.font || `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
+		userId.style.width = `${Math.ceil(measure.measureText(userId.value || userId.placeholder).width) + 4}px`;
+	};
+	userId.addEventListener("input", syncUserIdAffixes);
+	customHomeserver.addEventListener("input", syncUserIdAffixes);
+
 	const syncCustomHomeserver = () => {
 		const custom = selectedServer() === "custom";
 		customHomeserver.hidden = !custom;
+		syncUserIdAffixes();
 		if (custom) customHomeserver.focus();
 	};
 	servers.forEach((radio) => radio.addEventListener("change", syncCustomHomeserver));
@@ -56,7 +104,7 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 		event.preventDefault();
 		clearError();
 
-		if (!homeserverValue() || !userId.value.trim() || !password.value) {
+		if (!homeserverValue() || !fullUserId() || !password.value) {
 			showError("Fill in every field.");
 			return;
 		}
@@ -72,7 +120,7 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 
 		let result;
 		try {
-			const credentials = { server: homeserverValue(), userId: userId.value, password: password.value };
+			const credentials = { server: homeserverValue(), userId: fullUserId(), password: password.value };
 			result = mode === "register" ? await registerToHomeserver(credentials) : await loginToHomeserver(credentials);
 		} catch (error_) {
 			submit.disabled = false;
@@ -87,8 +135,12 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 
 	form.addEventListener("submit", handleSubmit);
 
+	syncUserIdAffixes();
+
 	return () => {
 		servers.forEach((radio) => radio.removeEventListener("change", syncCustomHomeserver));
+		userId.removeEventListener("input", syncUserIdAffixes);
+		customHomeserver.removeEventListener("input", syncUserIdAffixes);
 		form.removeEventListener("submit", handleSubmit);
 		auth.remove();
 	};

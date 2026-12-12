@@ -156,6 +156,12 @@ export const restoreSession = async (session) => {
 
 export const logout = async (client) => {
 	try {
+		// Stop polling first so a revoked token does not spin /sync.
+		client?.stopClient();
+	} catch {
+		// Already stopped.
+	}
+	try {
 		await client?.logout();
 	} catch {
 		// Token may already be invalid; local state is cleared regardless.

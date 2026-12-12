@@ -52,6 +52,15 @@ export const configuration = Freezer.deepFreeze({
 			mapLimit: "512MiB",
 			diskLimit: "1GiB"
 		},
+		ffmpeg: {
+			binary: "ffmpeg",
+			timeoutMilliseconds: 20_000
+		},
+		// Local uploads that no event, avatar or account data ever referenced
+		// are deleted once they are older than this. Remote media cached on
+		// disk is evicted on the same age; evicting it loses nothing because
+		// the origin server stays authoritative.
+		orphanMaximumAgeMilliseconds: 30 * 24 * 60 * 60_000,
 		previewUrl: {
 			timeoutMilliseconds: 10_000,
 			maximumBytes: 2 * 1024 * 1024,

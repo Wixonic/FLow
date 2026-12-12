@@ -25,6 +25,10 @@ export interface UserCreateOptions {
 	kind?: UserKind;
 	passwordHash?: string | null;
 	displayName?: string | null;
+	// Internal API only: skips the reserved-localpart rejection so the
+	// bridge can provision `_discord_*` ghosts. Never set this from any
+	// client-facing registration path.
+	allowReservedLocalpart?: boolean;
 };
 
 const userIdentifierPattern = /^@[^:\s]{1,255}:[^\s]{1,255}$/;
@@ -158,7 +162,9 @@ export class User extends BaseComponent {
 	};
 
 	static create(options: UserCreateOptions): User {
-		const localpart = User.validateLocalpart(options.localpart);
+		const localpart = options.allowReservedLocalpart === true
+			? User.validateInternalLocalpart(options.localpart)
+			: User.validateLocalpart(options.localpart);
 		const kind = options.kind ?? "human";
 
 		if (kind !== "human" && kind !== "ghost" && kind !== "bot") throw new Error("Invalid user kind.");
@@ -221,6 +227,26 @@ export class User extends BaseComponent {
 				errcode: ErrorCode.InvalidUsername
 			});
 		}
+
+		return localpart;
+	};
+
+	// Pattern validation without the reserved-name rejection. Only the
+	// internal API may use this (see UserCreateOptions). The public
+	// pattern requires a leading alphanumeric, which would reject the
+	// `_discord_*` ghost namespace outright, hence the wider pattern.
+	private static readonly internalLocalpartPattern = /^[a-z0-9_](?:[a-z0-9._-]{0,62}[a-z0-9])?$/;
+
+	static validateInternalLocalpart(value: unknown): string {
+		if (typeof value !== "string") throw new ErrorResponse("The username must be a string.", {
+			errcode: ErrorCode.InvalidUsername
+		});
+
+		const localpart = User.normalizeLocalpart(value);
+
+		if (!User.internalLocalpartPattern.test(localpart)) throw new ErrorResponse("The username contains invalid characters or has an invalid length.", {
+			errcode: ErrorCode.InvalidUsername
+		});
 
 		return localpart;
 	};
