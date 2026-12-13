@@ -13,7 +13,7 @@ Status legend: **Done**, **Partial**, **Not started**, **Deferred**.
 |---|---|---|---|
 | M0 | Technical shell | **Done** | Repository layout, symlinks, 11ty/esbuild build |
 | M1 | Homeserver spike | **Done** | Core endpoints validated with Element |
-| M2 | FLow Core MVP | **Partial ~85 %** | Core Client-Server API works; secondary endpoints and internal API remain |
+| M2 | FLow Core MVP | **Partial ~85 %** | Core Client-Server API works (incl. room aliases listing, bulk device deletion, `POST /publicRooms`); `/search`, `/threads`, `/summary`, and the internal API remain |
 | M3 | FLow ID | **Not started** | OIDC, provider linking, Matrix provisioning |
 | M4 | FLow Web MVP | **Partial** | App shell (Mercury port) with real login/session restore and read-only `/sync` (`matrix-js-sdk` + rust-crypto): spaces, DMs, rooms, members, messages, incremental rendering, pagination. Write path, full Matrix rendering, badges pending |
 | M5 | FLow Bridge | **Not started** | Design in [discord-bridge.md](discord-bridge.md) |
@@ -23,7 +23,7 @@ Status legend: **Done**, **Partial**, **Not started**, **Deferred**.
 | M9 | v1 hardening | **Not started** | GDPR, runbook, security review |
 | M10 | Desktop (Tauri) | **Partial** | Shell + bundled client + media cache in `src/app/`; Keychain tokens, notifications, deep links remain |
 | M11 | Mobile | **Deferred** | Decision after a crypto spike |
-| M12 | Federation | **Partial** | Joins, invites, backfill, missing-event repair, E2EE forwarding, presence, media, ACLs; no state resolution v2 |
+| M12 | Federation | **Partial** | Joins, invites, backfill, missing-event repair, public rooms directory, E2EE forwarding, presence, media, ACLs; room versions `6`–`12` with redacted signing, custom `StateResolution` (not spec-exact v2), per-destination transaction serialisation |
 
 ## Definition of done for the base
 
@@ -111,11 +111,9 @@ Media cache (anti-spam + archive, the server retention deletes local media):
 | P1 | `/search` | Server-side search (unencrypted rooms) |
 | P1 | `/rooms/{id}/threads` | Thread list in Element |
 | P1 | `/rooms/{id}/summary` | Room tiles and member counts |
-| P1 | `/rooms/{id}/aliases` | Room settings |
-| P1 | `/delete_devices` with UIA | Bulk session cleanup in Element |
-| P1 | Federation state resolution | Correctness across forks |
+| P1 | Sliding Sync (`/_matrix/client/unstable/org.matrix.msc3575/sync`) | Element X / modern clients |
 | P1 | Real TURN credentials in `/voip/turnServer` | 1:1 voice/video |
-| P2 | `POST /publicRooms` | Third-party directory filters |
+| P2 | E2EE fallback keys, `device_lists.left` | Device-list correctness across leaves |
 | P2 | Pushers (`/pushers`) and push gateway | Mobile notifications |
 | P2 | Presence public API and embeds | Rich presence outside `/sync` |
 | P2 | Room upgrade (`/upgrade`) | Room version migration |
@@ -134,7 +132,7 @@ Media cache (anti-spam + archive, the server retention deletes local media):
 
 ## Not required before exclusive features
 
-- Full federation parity (state resolution v2, knock-restricted joins).
+- Full federation parity (spec-exact state resolution v2, knock-restricted joins).
 - Group calls, screen sharing, SFU.
 - Mobile apps and mobile push.
 - Threads write support (read first is enough).

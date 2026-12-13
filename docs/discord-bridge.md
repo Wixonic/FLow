@@ -1,6 +1,6 @@
 # Discord Bridge
 
-Status: **not implemented. Design only.** No code lives in `src/discord/` yet.
+Status: **not implemented. Design only.** A previous prototype was removed; `src/discord/` currently contains only `package.json`.
 
 The bridge mirrors Discord channels into Matrix rooms, represents Discord users as local ghosts, and supports migrating a Discord identity to a FLow account.
 

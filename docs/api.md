@@ -35,9 +35,11 @@ GET  /_matrix/client/v3/thirdparty/protocols
 GET  /_matrix/client/v3/voip/turnServer
 ```
 
-`/account/3pid` returns an empty list, `/thirdparty/protocols` returns `{}`, and `/voip/turnServer` returns `{}`.
+`/account/3pid` returns an empty list, `/thirdparty/protocols` returns `{}`, and `/voip/turnServer` returns `{}`. Registration (`GET`/`POST /register`, `GET /register/available`) is closed by default in production unless `FLOW_REGISTRATION_ENABLED=true` or `CLIENT=dev`; when closed, `GET /register` and `register/available` return `403 M_FORBIDDEN`.
 
 ## Devices, filters, and presence
+
+`POST /delete_devices` revokes the listed devices after `m.login.password` UIA; unknown device IDs are ignored.
 
 ```text
 GET    /_matrix/client/v3/devices
@@ -97,6 +99,13 @@ POST   /_matrix/client/v3/rooms/:roomIdentifier/kick
 POST   /_matrix/client/v3/rooms/:roomIdentifier/ban
 POST   /_matrix/client/v3/rooms/:roomIdentifier/unban
 ```
+
+Notes:
+
+- `createRoom` accepts `room_version` `6`–`12` (default `10`); other values return `403 M_FORBIDDEN`.
+- `GET /publicRooms` is public; `POST /publicRooms` requires authentication and accepts `filter.generic_search_term` for local filtering. Both proxy to `GET`/`POST /_matrix/federation/v1/publicRooms` when `?server=` names a remote server.
+- `GET /rooms/:roomIdentifier/aliases` requires membership and returns `{ "aliases": [...] }` for the local aliases of the room.
+- `POST /join/:roomIdentifierOrAlias` and `POST /rooms/:roomIdentifier/join` accept repeated `?server_name=` via servers for remote rooms, including opaque v12 room IDs without a server part.
 
 ## Messages, relations, and ephemeral events
 
@@ -194,3 +203,5 @@ GET  /_matrix/federation/v1/media/download/:mediaIdentifier
 GET  /_matrix/federation/v1/media/download/:mediaIdentifier/:fileName
 GET  /_matrix/federation/v1/media/thumbnail/:mediaIdentifier
 ```
+
+All federation endpoints above require a valid `X-Matrix` signature except `GET /_matrix/federation/v1/version` and the `/_matrix/key/v2/*` endpoints. `GET`/`POST /_matrix/federation/v1/publicRooms` are authenticated and back the client-side `?server=` proxy; `PUT /_matrix/federation/v1/send/...` accepts PDUs across room versions `6`–`12`, including v12 PDUs without `room_id`.

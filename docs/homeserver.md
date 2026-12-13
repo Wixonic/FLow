@@ -413,7 +413,7 @@ All media uses the standard Matrix media API. There is no custom restore endpoin
 - Downloads honour a single `Range` request (`206` with `Content-Range`, `416` when unsatisfiable, full body for malformed or multi-range). A `:fileName` download segment overrides the stored filename, when valid.
 - Limits: 256 MiB per upload, 100 000 000 pixels, 4096 px maximum dimension.
 
-ImageMagick and ffmpeg run through `execFile`, never a shell, with a hardened `policy.xml`, memory/map/disk limits, a 20 s timeout, and at most 2 concurrent jobs. If ImageMagick fails, the original file is served and the error is logged. SVG uploads are always rejected (`403 M_FORBIDDEN`); there is no sanitisation path.
+ImageMagick and ffmpeg run through `execFile`, never a shell, with a hardened `policy.xml`, memory/map/disk limits, a 20 s timeout, and at most 2 concurrent jobs. Binary resolution at startup: `FLOW_IMAGEMAGICK_BINARY` / `FLOW_FFMPEG_BINARY` env vars win, then known absolute locations (e.g. `/opt/homebrew/bin/magick`, `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg`), then bare names on `PATH` — this keeps thumbnails working under `launchd`, whose `PATH` usually excludes Homebrew. If ImageMagick fails, the original file is served and the error is logged. SVG uploads are always rejected (`403 M_FORBIDDEN`); there is no sanitisation path.
 
 ### Encrypted media
 
@@ -493,7 +493,7 @@ Federation is a deliberate subset of the Matrix Server-Server API. It is enabled
 - `GET /_matrix/key/v2/server` publishes `verify_keys`, `old_verify_keys`, `valid_until_ts`, and a self-signature.
 - Remote keys are fetched on demand and cached in `remote_server_keys`; an expired or unknown key triggers one refresh.
 - Inbound requests must carry an `X-Matrix` `Authorization` header. The signature covers the method, URI, origin, destination, and the JSON body.
-- Local events are signed with the server key. Inbound events must have a valid content hash and a signature from the sender's server.
+- Local events are signed with the server key over their redacted representation (room-version specific); verification applies the same redaction to inbound events. Inbound events must have a valid content hash and a signature from the sender's server.
 
 ### Discovery
 
@@ -507,7 +507,7 @@ Federation is a deliberate subset of the Matrix Server-Server API. It is enabled
 - Joining a remote room or alias performs `make_join`, signs the returned template, calls `send_join`, and ingests the returned state and auth chain.
 - Restricted rooms are authorised by a local user who is joined to an allowed room and has invite power; the template carries `join_authorised_via_users_server`.
 - Inviting a remote user sends the invite through `/v2/invite` with the current stripped room state.
-- Every local event in a room with remote members is written to `federation_outbox` and delivered in transactions by a background worker, with exponential backoff and restart durability.
+- Every local event in a room with remote members is written to `federation_outbox` and delivered in transactions by a background worker, with exponential backoff and restart durability. Transactions to a given destination are serialised through a per-server queue, so Synapse never sees concurrent transactions from FLow.
 - Paginating past the local timeline of a remote room calls `/backfill` and ingests the returned history with negative local stream ordering, so it appears before the known timeline and does not wake `/sync`.
 - Missing ancestors are fetched with `/get_missing_events`; unresolved PDUs wait in `federation_pending_events` and are retried by the worker.
 - E2EE key queries and claims are split by server and forwarded; remote device keys are cached, and to-device messages are delivered to remote servers.

@@ -65,7 +65,7 @@ flow.wixonic.fr                     api.flow.wixonic.fr
 
 The Matrix homeserver. It is mounted as a handler by the surrounding `Server` process; it does not open its own port in production.
 
-- Client-Server API plus a Server-Server API subset (joins, invites, transactions, state reads, E2EE forwarding, media).
+- Client-Server API plus a Server-Server API subset (joins, invites, transactions, state reads, public rooms directory, E2EE forwarding, media). Room versions `6`–`12`; events are signed/verified over their redacted representation.
 - One module per domain: `client`, `user`, `device`, `room`, `event`, `synchronizer`, `media`, `encryption`, `receipt`, `tag`, `typing`, `presence`, `federation`.
 - `src/homeserver/components/server.ts` owns the route table.
 - `src/homeserver/lib/` contains storage, migrations, routing, rate limiting, UIA, request signing, federation transport, and helpers.
@@ -127,12 +127,12 @@ Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are loc
 |---|---|---|
 | AD-01 | Homeserver built from scratch in TypeScript | Rejects Synapse, Python, Docker; full control |
 | AD-02 | Node.js 26+ | Deno migration is complete |
-| AD-03 | Federation is a deliberate subset | Joins (public, invited, restricted), invites, transactions, backfill, missing-event repair, E2EE forwarding, presence, media, and ACLs; no state resolution v2 |
+| AD-03 | Federation is a deliberate subset | Joins (public, invited, restricted), invites, transactions, backfill, missing-event repair, public rooms directory, E2EE forwarding, presence, media, and ACLs; conflicting state is resolved by a custom `StateResolution`, not a spec-exact state resolution v2 |
 | AD-04 | Remote communities via federation and multi-account in the client | Federation covers direct joins; multi-account remains useful |
 | AD-05 | Server name `flow.wixonic.fr`, base URL `https://api.flow.wixonic.fr` | Stable public identity |
 | AD-06 | `Server` is the only TLS terminator and host router | No external proxy |
-| AD-07 | Linear local writes per room (single extremity) | Local writes stay simple; federated state uses depth plus a tie-break |
-| AD-08 | Room version 10 only | One compatibility matrix |
+| AD-07 | Linear local writes per room (single extremity) | Local writes stay simple; conflicting federated branches go through `StateResolution` |
+| AD-08 | Room versions `6`–`12` (default `10`) | Interoperates with current Synapse rooms (incl. opaque v12 room IDs and `additional_creators`); versions `< 6` are rejected |
 | AD-09 | SQLite WAL plus media on disk | Single node, no Postgres |
 | AD-10 | E2EE per room; server stays opaque | Compatible with server features outside encrypted rooms |
 | AD-11 | Anonymous mode is read-only plus a contact inbox | No unauthenticated Matrix writes |
@@ -147,7 +147,7 @@ Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are loc
 
 - No containers, no Python services.
 - One `Server` process, or two `launchd`-supervised Node processes.
-- TLS certificate covering `*.flow.wixonic.fr` (required for `api.flow.wixonic.fr`).
+- TLS certificate covering `api.flow.wixonic.fr` (and `flow.wixonic.fr` when the same `Server` process terminates both). `Server` reads the certificate and key once at startup, so it must be restarted (or reloaded) after each renewal — see [Operations](operations.md#tls-certificate-renewal).
 - `flow.wixonic.fr` and `api.flow.wixonic.fr` resolve to the same machine, unless Firebase fronts the apex domain.
 - Federation uses port `8448` by default, or the port advertised in `/.well-known/matrix/server`.
 - E2EE media is opaque: the server cannot compress or inspect it.
@@ -162,7 +162,7 @@ Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are loc
 
 ## Out of scope for v1
 
-- Full Matrix federation parity (state resolution v2, cross-server auth chain repair beyond the pending queue, knocking, remote room upgrades).
+- Full Matrix federation parity (spec-exact state resolution v2, cross-server auth chain repair beyond the pending queue, knocking, remote room upgrades, Sliding Sync).
 - Native voice and video (an Element Call link is acceptable).
 - Mobile apps (conditional phase).
 - Search inside encrypted rooms.

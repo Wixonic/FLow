@@ -9,30 +9,31 @@ FLow is a self-hosted Matrix ecosystem: a homeserver written from scratch in Typ
 | Component | Path | State |
 |---|---|---|
 | **FLow Core** (homeserver) | `src/homeserver/` | Working prototype. Element can register, log in, sync, send messages, upload media, and use E2EE. |
-| **FLow Web** (client) | `src/web/` | Not started. Only a static landing page exists. |
+| **FLow Web** (client) | `src/web/` | Partial. Login/register and session restore are wired; the app syncs read-only through a store. Write path and full Matrix rendering remain. |
 | **FLow App** (Tauri) | `src/app/` | Shell + bundled web client + media cache built (`.app` bundle verified); Keychain token storage, native notifications, and deep links remain. |
 | **FLow ID** (OIDC) | — | Not started. |
-| **FLow Bridge** (Discord) | `src/discord/` | Not started. Design only. |
+| **FLow Bridge** (Discord) | `src/discord/` | Not started. Design only; the previous prototype was removed and only `package.json` remains in `src/discord/`. |
 | **Internal API** (bridge provisioning) | — | Not started. |
 
 ## What works today
 
-- Registration from Element (`m.login.dummy`), password login, password change, deactivation.
+- Registration from Element (`m.login.dummy`; disabled by default in production unless `FLOW_REGISTRATION_ENABLED=true` or `CLIENT=dev`), password login, password change, deactivation, bulk device deletion (`POST /delete_devices` with UIA).
 - Discovery through `/.well-known/matrix/client` and `/.well-known/matrix/server`.
 - Rooms, state, invites, join/leave/kick/ban, aliases, spaces (read side).
 - Messages, edits, reactions, threads through relations, replies, redactions.
 - Typing, receipts, read markers, room tags, account data, user directory search.
 - Media upload/download (single-range requests honoured), image and video thumbnails, EXIF stripping, retention, orphan cleanup, and a disk cache for remote downloads.
 - E2EE plumbing: device keys, one-time keys, to-device messages, cross-signing, key backup.
-- Federation subset: signing keys, remote joins (public, invited, restricted), invites, transactions, state/backfill reads, missing-event repair, E2EE key forwarding, to-device messages, receipts, typing, presence, remote media, server ACLs.
+- Federation subset: signing keys, remote joins (public, invited, restricted), invites, transactions, state/backfill reads, missing-event repair, public rooms directory (`GET`/`POST /publicRooms` locally and over federation), E2EE key forwarding, to-device messages, receipts, typing, presence, remote media, server ACLs. Events are signed over their redacted representation (Matrix `BadSignatureError` fix); outbound transactions are serialised per destination server.
 - Presence (local and federated) in `/sync`, and remote history backfill.
 
 ## What is not implemented
 
-- **Full federation**: state resolution v2, knocking, remote room upgrades, richer cross-server device-list gossip.
+- **Full federation parity**: spec-exact state resolution v2 (a custom resolver exists — see [Homeserver](homeserver.md#auth-rules)), knocking, remote room upgrades, richer cross-server device-list gossip.
 - **Voice/video**: `/voip/turnServer` returns `{}`.
-- **Secondary endpoints**: server-side search, thread list, room summary, room aliases listing, bulk device deletion.
-- **Push notifications**: no pusher endpoints.
+- **Secondary endpoints**: server-side search (`/search`), thread list (`/rooms/{id}/threads`), room summary (`/rooms/{id}/summary`). Room aliases listing and bulk device deletion are implemented.
+- **Push notifications**: no pusher endpoints or push gateway.
+- **Sliding Sync**: not implemented (Element X is not supported).
 - **FLow ID, FLow Bridge.** FLow Web/App exist as a syncing read-only client with media cache; sending, Keychain token storage, notifications, and deep links are not done.
 
 ## Quick start
@@ -40,7 +41,7 @@ FLow is a self-hosted Matrix ecosystem: a homeserver written from scratch in Typ
 Requirements:
 
 - Node.js **26.13.1 or newer**.
-- ImageMagick 7 (`magick`) for image thumbnails and EXIF stripping, and `ffmpeg` for video thumbnails. Without ImageMagick, uploads still work but image thumbnails and re-encoding are skipped; without ffmpeg, video thumbnails are skipped.
+- ImageMagick 7 (`magick`) for image thumbnails and EXIF stripping, and `ffmpeg` for video thumbnails. Without ImageMagick, uploads still work but image thumbnails and re-encoding are skipped; without ffmpeg, video thumbnails are skipped. Binary lookup order: `FLOW_IMAGEMAGICK_BINARY` / `FLOW_FFMPEG_BINARY` env vars, then known absolute Homebrew locations, then bare names on `PATH` — see [Operations](operations.md#requirements).
 
 ```sh
 cd src
@@ -59,7 +60,7 @@ To connect Element:
 2. Use `http://localhost:3073`.
 3. Create an account.
 
-Registration is enabled by default in `src/homeserver/config.ts`. Set `registration.enabled` to `false` to close sign-ups, then create users with `src/homeserver/scripts/create-user.ts` (see [Operations](operations.md#creating-a-user-without-registration)).
+Registration is disabled by default in production: it is only enabled when `FLOW_REGISTRATION_ENABLED=true` or `CLIENT=dev` is set (see `src/homeserver/config.ts`). When it is closed, create users with `src/homeserver/scripts/create-user.ts` (see [Operations](operations.md#creating-a-user-without-registration)).
 
 ## Documentation map
 
@@ -76,7 +77,7 @@ Registration is enabled by default in `src/homeserver/config.ts`. Set `registrat
 
 - No containers, no Python services. One machine, one TLS terminator (`Server`).
 - SQLite in WAL mode, media blobs on disk.
-- Room version 10 only.
-- Local writes are linear per room (single extremity). Federated rooms accept remote PDUs with their own depth and a stable tie-break instead of state resolution v2.
+- Room versions `6` through `12` (default `10`); versions `< 6` are rejected.
+- Local writes are linear per room (single extremity). Conflicting federated state branches are resolved by `StateResolution` (power-event ordering plus mainline ordering), not a spec-exact state resolution v2.
 - Federation is a deliberate subset, not full spec parity.
 - Media and E2EE are opaque to the server.
