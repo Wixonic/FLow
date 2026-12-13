@@ -5,7 +5,13 @@ export interface ParsedIdentifier {
 	serverName: string;
 };
 
+export interface ParsedRoomIdentifier {
+	localpart: string;
+	serverName: string | undefined;
+};
+
 const serverNamePattern = /^(?:\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::[0-9]{1,5})?$/;
+const opaqueRoomIdentifierPattern = /^[A-Za-z0-9_-]{1,255}$/;
 
 export class Identifiers {
 	static isLocalServer(serverName: string): boolean {
@@ -30,8 +36,21 @@ export class Identifiers {
 		return Identifiers.parse(identifier, "@");
 	};
 
-	static parseRoomIdentifier(identifier: string): ParsedIdentifier | undefined {
-		return Identifiers.parse(identifier, "!");
+	static parseRoomIdentifier(identifier: string): ParsedRoomIdentifier | undefined {
+		const colonParsed = Identifiers.parse(identifier, "!");
+
+		if (colonParsed) return colonParsed;
+
+		if (!identifier.startsWith("!")) return undefined;
+
+		const localpart = identifier.slice(1);
+
+		if (!opaqueRoomIdentifierPattern.test(localpart)) return undefined;
+
+		return {
+			localpart,
+			serverName: undefined
+		};
 	};
 
 	static parseAlias(identifier: string): ParsedIdentifier | undefined {

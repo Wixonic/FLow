@@ -1,6 +1,16 @@
+import { existsSync } from "node:fs";
+
 import { Freezer } from "../shared/freezer.ts";
 
 const serverName = (process.env.FLOW_SERVER_NAME ?? "flow.wixonic.fr").trim().toLowerCase();
+
+const resolveBinary = (environmentVariable: string, fallbackName: string, candidates: readonly string[]): string => {
+	const override = process.env[environmentVariable]?.trim();
+
+	if (override) return override;
+
+	return candidates.find((candidate) => existsSync(candidate)) ?? fallbackName;
+};
 
 export const configuration = Freezer.deepFreeze({
 	server: {
@@ -45,7 +55,10 @@ export const configuration = Freezer.deepFreeze({
 			maximumHeight: 1024
 		},
 		imagemagick: {
-			binary: "magick",
+			binary: resolveBinary("FLOW_IMAGEMAGICK_BINARY", "magick", [
+				"/opt/homebrew/bin/magick",
+				"/usr/local/bin/magick"
+			]),
 			timeoutMilliseconds: 20_000,
 			maximumConcurrentJobs: 2,
 			memoryLimit: "256MiB",
@@ -53,7 +66,11 @@ export const configuration = Freezer.deepFreeze({
 			diskLimit: "1GiB"
 		},
 		ffmpeg: {
-			binary: "ffmpeg",
+			binary: resolveBinary("FLOW_FFMPEG_BINARY", "ffmpeg", [
+				"/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg",
+				"/opt/homebrew/bin/ffmpeg",
+				"/usr/local/bin/ffmpeg"
+			]),
 			timeoutMilliseconds: 20_000
 		},
 		// Local uploads that no event, avatar or account data ever referenced
@@ -78,7 +95,8 @@ export const configuration = Freezer.deepFreeze({
 			"8": "stable",
 			"9": "stable",
 			"10": "stable",
-			"11": "stable"
+			"11": "stable",
+			"12": "stable"
 		},
 		identifierBytes: 16,
 		aliasPattern: Object.freeze(/^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/),

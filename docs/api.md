@@ -15,7 +15,7 @@ GET /_matrix/client/v3/pushrules
 GET /_matrix/key/v2/server        also served as GET /_matrix/key/v2/server/:keyIdentifier
 ```
 
-`/pushrules` returns a well-formed empty rule set. `/capabilities` reports room version 10 only.
+`/pushrules` returns a well-formed empty rule set. `/capabilities` reports room versions `6` through `12` (`10` default).
 
 ## Authentication and account
 
@@ -41,6 +41,7 @@ GET  /_matrix/client/v3/voip/turnServer
 
 ```text
 GET    /_matrix/client/v3/devices
+POST   /_matrix/client/v3/delete_devices
 GET    /_matrix/client/v3/devices/:deviceIdentifier
 PUT    /_matrix/client/v3/devices/:deviceIdentifier
 DELETE /_matrix/client/v3/devices/:deviceIdentifier
@@ -77,6 +78,8 @@ GET    /_matrix/client/v3/directory/room/:roomAlias
 PUT    /_matrix/client/v3/directory/room/:roomAlias
 DELETE /_matrix/client/v3/directory/room/:roomAlias
 GET    /_matrix/client/v3/publicRooms
+POST   /_matrix/client/v3/publicRooms
+GET    /_matrix/client/v3/rooms/:roomIdentifier/aliases
 GET    /_matrix/client/v1/rooms/:roomIdentifier/hierarchy
 GET    /_matrix/client/v3/rooms/:roomIdentifier/state
 GET    /_matrix/client/v3/rooms/:roomIdentifier/state/:eventType
@@ -173,6 +176,8 @@ GET  /_matrix/key/v2/server/:keyIdentifier
 POST /_matrix/key/v2/query
 GET  /_matrix/federation/v1/query/directory
 GET  /_matrix/federation/v1/query/profile
+GET  /_matrix/federation/v1/publicRooms
+POST /_matrix/federation/v1/publicRooms
 PUT  /_matrix/federation/v1/send/:transactionIdentifier
 GET  /_matrix/federation/v1/state/:roomIdentifier
 GET  /_matrix/federation/v1/state_ids/:roomIdentifier

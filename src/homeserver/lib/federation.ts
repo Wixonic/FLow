@@ -70,6 +70,8 @@ export class Federation {
 
 	private static readonly keyCache = new Map<string, CachedServerKeys>();
 
+	private static readonly transactionQueues = new Map<string, Promise<void>>();
+
 	static requireEnabled(): void {
 		if (!configuration.federation.enabled) throw new ErrorResponse("Federation is disabled on this homeserver.", {
 			errcode: ErrorCode.Forbidden
@@ -254,7 +256,7 @@ export class Federation {
 		return result;
 	};
 
-	static async verifyEvent(event: Record<string, unknown>, eventIdentifier?: string, roomVersion?: string): Promise<void> {
+	static async verifyEvent(event: Record<string, unknown>, eventIdentifier?: string, roomVersion?: string, roomIdentifier?: string): Promise<void> {
 		Federation.requireEnabled();
 
 		if (typeof event.sender !== "string") throw new ErrorResponse("The event has no sender.", {
@@ -271,7 +273,9 @@ export class Federation {
 			errcode: ErrorCode.Forbidden
 		});
 
-		if (typeof event.room_id === "string" && !FederationOutbox.isDestinationAllowed(event.room_id, sender.serverName)) throw new ErrorResponse("The sender's server is not allowed by the room ACL.", {
+		const effectiveRoomIdentifier = typeof event.room_id === "string" ? event.room_id : roomIdentifier;
+
+		if (effectiveRoomIdentifier !== undefined && !FederationOutbox.isDestinationAllowed(effectiveRoomIdentifier, sender.serverName)) throw new ErrorResponse("The sender's server is not allowed by the room ACL.", {
 			errcode: ErrorCode.Forbidden
 		});
 
@@ -295,7 +299,7 @@ export class Federation {
 		if (Identifiers.isLocalServer(sender.serverName)) {
 			const key = Signing.currentKey();
 
-			if (!Signing.verify(sender.serverName, key.key_identifier, key.public_key, event)) throw new ErrorResponse("The local event signature is invalid.", {
+			if (!Event.verifySignature(sender.serverName, key.key_identifier, key.public_key, event, roomVersion)) throw new ErrorResponse("The local event signature is invalid.", {
 				errcode: ErrorCode.Forbidden
 			});
 
@@ -304,12 +308,12 @@ export class Federation {
 
 		const keys = await Federation.getServerKeys(sender.serverName);
 
-		if (Federation.verifyEventWithKeys(event, sender.serverName, serverSignatures, keys)) return;
+		if (Federation.verifyEventWithKeys(event, sender.serverName, serverSignatures, keys, roomVersion)) return;
 
 		// A remote server may have rotated its key since the last fetch.
 		const refreshed = await Federation.getServerKeys(sender.serverName, true);
 
-		if (Federation.verifyEventWithKeys(event, sender.serverName, serverSignatures, refreshed)) return;
+		if (Federation.verifyEventWithKeys(event, sender.serverName, serverSignatures, refreshed, roomVersion)) return;
 
 		throw new ErrorResponse("The event signature is invalid.", {
 			errcode: ErrorCode.Forbidden
@@ -363,26 +367,32 @@ export class Federation {
 	};
 
 	static async ingestPdu(origin: string, pdu: Record<string, unknown>, eventIdentifier?: string): Promise<Event> {
-		await Federation.verifyEvent(pdu, eventIdentifier);
-
-		const roomIdentifier = typeof pdu.room_id === "string" ? pdu.room_id : undefined;
+		const roomIdentifier = Federation.inferPduRoomIdentifier(pdu, eventIdentifier);
 
 		if (!roomIdentifier) throw new ErrorResponse("The event has no room identifier.", {
 			errcode: ErrorCode.BadJson
 		});
 
-		if (Federation.missingEventIdentifiers(pdu).length > 0) await Federation.repairMissingEvents(origin, roomIdentifier, pdu);
+		const initialRoomVersion = Federation.eventRoomVersion(pdu, Room.find(roomIdentifier)?.roomVersion);
+
+		await Federation.verifyEvent(pdu, eventIdentifier, initialRoomVersion, roomIdentifier);
+
+		if (Federation.missingEventIdentifiers(pdu).length > 0) await Federation.repairMissingEvents(origin, roomIdentifier, pdu, initialRoomVersion);
+
+		const roomVersion = Federation.eventRoomVersion(pdu, Room.find(roomIdentifier)?.roomVersion) ?? initialRoomVersion;
 
 		try {
 			return Event.ingest(pdu, {
 				eventIdentifier,
+				roomIdentifier,
+				roomVersion,
 				origin,
 				relay: true,
 				useAuthEvents: true,
 				allowMissingRedactionTarget: true
 			});
 		} catch (error) {
-			const identifier = eventIdentifier ?? Event.computeReferenceHash(pdu);
+			const identifier = eventIdentifier ?? Event.computeReferenceHash(pdu, roomVersion);
 			const message = error instanceof Error ? error.message : String(error);
 			const transient = Federation.missingEventIdentifiers(pdu).length > 0
 				|| message.includes("room does not exist")
@@ -486,27 +496,29 @@ export class Federation {
 		const streamOrderings = new Map<string, number>();
 
 		for (const pdu of sortedDescending) {
-			const identifier = typeof pdu.event_id === "string" ? pdu.event_id : Event.computeReferenceHash(pdu);
+			const identifier = typeof pdu.event_id === "string" ? pdu.event_id : Event.computeReferenceHash(pdu, room.roomVersion);
 
 			if (!Event.findAny(identifier) && !streamOrderings.has(identifier)) streamOrderings.set(identifier, stream.historyNext());
 		}
 
-		await Federation.ensureAuthEvents(destinations, roomIdentifier, sortedDescending);
+		await Federation.ensureAuthEvents(destinations, roomIdentifier, sortedDescending, room.roomVersion);
 
-		const sortedAscending = Federation.topologicalSort(sortedDescending);
+		const sortedAscending = Federation.topologicalSort(sortedDescending, room.roomVersion);
 
 		let ingested = 0;
 		let oldestIdentifier = boundary;
 
 		for (const pdu of sortedAscending) {
-			const identifier = typeof pdu.event_id === "string" ? pdu.event_id : Event.computeReferenceHash(pdu);
+			const identifier = typeof pdu.event_id === "string" ? pdu.event_id : Event.computeReferenceHash(pdu, room.roomVersion);
 
-			if (Event.findAny(identifier) || pdu.room_id !== roomIdentifier) continue;
+			if (Event.findAny(identifier) || !Federation.belongsToRoom(pdu, roomIdentifier, room.roomVersion)) continue;
 
 			try {
-				await Federation.verifyEvent(pdu, identifier);
+				await Federation.verifyEvent(pdu, identifier, room.roomVersion, roomIdentifier);
 				Event.ingest(pdu, {
 					eventIdentifier: identifier,
+					roomIdentifier,
+					roomVersion: room.roomVersion,
 					useAuthEvents: true,
 					allowMissingRedactionTarget: true,
 					relay: false,
@@ -522,7 +534,7 @@ export class Federation {
 
 		const lastPdu = sortedDescending[sortedDescending.length - 1];
 
-		if (lastPdu !== undefined) oldestIdentifier = typeof lastPdu.event_id === "string" ? lastPdu.event_id : Event.computeReferenceHash(lastPdu);
+		if (lastPdu !== undefined) oldestIdentifier = typeof lastPdu.event_id === "string" ? lastPdu.event_id : Event.computeReferenceHash(lastPdu, room.roomVersion);
 
 		FederationOutbox.setBackfill(roomIdentifier, oldestIdentifier, pdus.length < limit);
 
@@ -543,14 +555,15 @@ export class Federation {
 		return [...missing];
 	};
 
-	static async repairMissingEvents(origin: string, roomIdentifier: string, pdu: Record<string, unknown>): Promise<void> {
+	static async repairMissingEvents(origin: string, roomIdentifier: string, pdu: Record<string, unknown>, roomVersion?: string): Promise<void> {
 		const missing = Federation.missingEventIdentifiers(pdu);
 
 		if (missing.length === 0) return;
 
-		const eventIdentifier = typeof pdu.event_id === "string" ? pdu.event_id : Event.computeReferenceHash(pdu);
-		const known = [...Federation.readStringArray(pdu.prev_events), ...Federation.readStringArray(pdu.auth_events)].filter((identifier) => Event.findAny(identifier));
 		const room = Room.find(roomIdentifier);
+		const resolvedRoomVersion = roomVersion ?? room?.roomVersion;
+		const eventIdentifier = typeof pdu.event_id === "string" ? pdu.event_id : Event.computeReferenceHash(pdu, resolvedRoomVersion);
+		const known = [...Federation.readStringArray(pdu.prev_events), ...Federation.readStringArray(pdu.auth_events)].filter((identifier) => Event.findAny(identifier));
 		const destinations = [origin, room?.serverName].filter((destination): destination is string => typeof destination === "string");
 		let fetched: Record<string, unknown>[] = [];
 
@@ -564,18 +577,21 @@ export class Federation {
 			}
 		}
 
-		const sorted = Federation.topologicalSort(fetched);
+		const sorted = Federation.topologicalSort(fetched, resolvedRoomVersion);
 
 		for (const event of sorted) {
-			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event);
+			const currentRoomVersion = Federation.eventRoomVersion(event, resolvedRoomVersion ?? Room.find(roomIdentifier)?.roomVersion);
+			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event, currentRoomVersion);
 
 			if (Event.findAny(identifier)) continue;
-			if (event.room_id !== roomIdentifier) continue;
+			if (!Federation.belongsToRoom(event, roomIdentifier, currentRoomVersion)) continue;
 
 			try {
-				await Federation.verifyEvent(event, identifier);
+				await Federation.verifyEvent(event, identifier, currentRoomVersion, roomIdentifier);
 				Event.ingest(event, {
 					eventIdentifier: identifier,
+					roomIdentifier,
+					roomVersion: currentRoomVersion,
 					useAuthEvents: true,
 					allowMissingRedactionTarget: true,
 					relay: false,
@@ -796,19 +812,31 @@ export class Federation {
 	};
 
 	static async sendTransaction(destination: string, pdus: readonly Record<string, unknown>[], edus: readonly Record<string, unknown>[]): Promise<void> {
-		const transactionIdentifier = `${Date.now()}-${randomBytes(8).toString("hex")}`;
+		const normalized = Identifiers.normalizeServerName(destination);
+		const previous = Federation.transactionQueues.get(normalized) ?? Promise.resolve();
+		const next = previous.catch(() => undefined).then(async () => {
+			const transactionIdentifier = `${Date.now()}-${randomBytes(8).toString("hex")}`;
 
-		await Federation.request(destination, "PUT", `/_matrix/federation/v1/send/${transactionIdentifier}`, {
-			origin: configuration.server.name,
-			origin_server_ts: Date.now(),
-			pdus,
-			edus
+			await Federation.request(normalized, "PUT", `/_matrix/federation/v1/send/${transactionIdentifier}`, {
+				origin: configuration.server.name,
+				origin_server_ts: Date.now(),
+				pdus,
+				edus
+			});
 		});
+
+		Federation.transactionQueues.set(normalized, next);
+
+		try {
+			await next;
+		} finally {
+			if (Federation.transactionQueues.get(normalized) === next) Federation.transactionQueues.delete(normalized);
+		}
 	};
 
-	static async sendInvite(destination: string, roomVersion: string, event: Record<string, unknown>, inviteRoomState: readonly Record<string, unknown>[]): Promise<void> {
-		const roomIdentifier = event.room_id;
-		const eventIdentifier = Event.computeReferenceHash(event);
+	static async sendInvite(destination: string, roomVersion: string, event: Record<string, unknown>, inviteRoomState: readonly Record<string, unknown>[], explicitRoomIdentifier?: string): Promise<void> {
+		const roomIdentifier = typeof event.room_id === "string" ? event.room_id : explicitRoomIdentifier;
+		const eventIdentifier = Event.computeReferenceHash(event, roomVersion);
 
 		if (typeof roomIdentifier !== "string") throw new Error("The invite event has no room identifier.");
 
@@ -902,15 +930,17 @@ export class Federation {
 		};
 	};
 
-	static async joinRemoteRoom(identifierOrAlias: string, userIdentifier: string): Promise<JoinRoomResult> {
+	static async joinRemoteRoom(identifierOrAlias: string, userIdentifier: string, viaServers: readonly string[] = []): Promise<JoinRoomResult> {
 		const user = User.require(userIdentifier);
 
 		let roomIdentifier = identifierOrAlias.trim();
+		const directoryServers: string[] = [];
 
 		if (roomIdentifier.startsWith("#")) {
 			const directory = await Federation.queryDirectory(roomIdentifier);
 
 			roomIdentifier = directory.roomIdentifier;
+			directoryServers.push(...directory.servers);
 		}
 
 		const parsed = Identifiers.parseRoomIdentifier(roomIdentifier);
@@ -919,15 +949,49 @@ export class Federation {
 			errcode: ErrorCode.InvalidParameter
 		});
 
-		if (Identifiers.isLocalServer(parsed.serverName)) throw new ErrorResponse("This room belongs to the local server.", {
+		if (parsed.serverName !== undefined && Identifiers.isLocalServer(parsed.serverName)) throw new ErrorResponse("This room belongs to the local server.", {
 			errcode: ErrorCode.Forbidden
 		});
 
 		const existingRoom = Room.find(roomIdentifier);
+		const candidateServers = [...new Set([
+			parsed.serverName,
+			...viaServers,
+			...directoryServers,
+			existingRoom?.serverName
+		].filter((serverName): serverName is string => typeof serverName === "string" && serverName !== "" && !Identifiers.isLocalServer(serverName)))];
+
+		if (candidateServers.length === 0) throw new ErrorResponse("No remote server available to join this room.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
 		const supportedVersionsQuery = Object.keys(configuration.room.availableVersions)
 			.map((version) => `ver=${encodeURIComponent(version)}`)
 			.join("&");
-		const makeJoin = await Federation.request(parsed.serverName, "GET", `/_matrix/federation/v1/make_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(user.userIdentifier)}?${supportedVersionsQuery}`);
+
+		let targetServer: string | undefined;
+		let makeJoin: Record<string, unknown> | undefined;
+		let lastError: unknown;
+
+		for (const candidate of candidateServers) {
+			try {
+				makeJoin = await Federation.request(candidate, "GET", `/_matrix/federation/v1/make_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(user.userIdentifier)}?${supportedVersionsQuery}`);
+				targetServer = candidate;
+				break;
+			} catch (error) {
+				lastError = error;
+			}
+		}
+
+		if (!targetServer || !makeJoin) {
+			if (lastError instanceof ErrorResponse) throw lastError;
+
+			throw new ErrorResponse("Could not join remote room.", {
+				errcode: ErrorCode.Unknown,
+				cause: lastError
+			});
+		}
+
 		const roomVersion = typeof makeJoin.room_version === "string" ? makeJoin.room_version : "1";
 
 		if (!Event.isSupportedRoomVersion(roomVersion)) throw new ErrorResponse("Unsupported remote room version.", {
@@ -940,13 +1004,13 @@ export class Federation {
 			errcode: ErrorCode.Unknown
 		});
 
-		if (!existingRoom) Room.createRemote(roomIdentifier, user.userIdentifier, roomVersion);
+		if (!existingRoom) Room.createRemote(roomIdentifier, user.userIdentifier, roomVersion, Date.now(), targetServer);
 
-		const event = Federation.completeJoinEvent(template as Record<string, unknown>, roomIdentifier, user.userIdentifier);
+		const event = Federation.completeJoinEvent(template as Record<string, unknown>, roomIdentifier, user.userIdentifier, roomVersion);
 		const eventIdentifier = Event.computeReferenceHash(event, roomVersion);
-		const sendJoin = await Federation.request(parsed.serverName, "PUT", `/_matrix/federation/v2/send_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(eventIdentifier)}?omit_members=false`, event);
+		const sendJoin = await Federation.request(targetServer, "PUT", `/_matrix/federation/v2/send_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(eventIdentifier)}?omit_members=false`, event);
 
-		await Federation.ingestJoinResponse(parsed.serverName, roomIdentifier, sendJoin, event, roomVersion);
+		await Federation.ingestJoinResponse(targetServer, roomIdentifier, sendJoin, event, roomVersion);
 		FederationOutbox.deleteInviteState(roomIdentifier, user.userIdentifier);
 
 		return {
@@ -1024,20 +1088,20 @@ export class Federation {
 		return value.filter((item): item is string => typeof item === "string");
 	};
 
-	private static verifyEventWithKeys(event: Record<string, unknown>, serverName: string, serverSignatures: Record<string, string>, keys: CachedServerKeys): boolean {
+	private static verifyEventWithKeys(event: Record<string, unknown>, serverName: string, serverSignatures: Record<string, string>, keys: CachedServerKeys, roomVersion?: string): boolean {
 		const now = Date.now();
 		const originServerTs = typeof event.origin_server_ts === "number" ? event.origin_server_ts : now;
 
 		for (const [keyIdentifier, entry] of keys.verifyKeys) {
 			if (!serverSignatures[keyIdentifier]) continue;
 			if (entry.validUntilTs <= now && originServerTs > entry.validUntilTs) continue;
-			if (Signing.verify(serverName, keyIdentifier, entry.publicKey, event)) return true;
+			if (Event.verifySignature(serverName, keyIdentifier, entry.publicKey, event, roomVersion)) return true;
 		}
 
 		for (const [keyIdentifier, entry] of keys.oldVerifyKeys) {
 			if (!serverSignatures[keyIdentifier]) continue;
 			if (originServerTs > entry.validUntilTs) continue;
-			if (Signing.verify(serverName, keyIdentifier, entry.publicKey, event)) return true;
+			if (Event.verifySignature(serverName, keyIdentifier, entry.publicKey, event, roomVersion)) return true;
 		}
 
 		return false;
@@ -1169,7 +1233,7 @@ export class Federation {
 		return merged;
 	};
 
-	private static completeJoinEvent(template: Record<string, unknown>, roomIdentifier: string, userIdentifier: string): Record<string, unknown> {
+	private static completeJoinEvent(template: Record<string, unknown>, roomIdentifier: string, userIdentifier: string, roomVersion: string): Record<string, unknown> {
 		if (template.type !== "m.room.member") throw new ErrorResponse("The remote server returned an invalid join event.", {
 			errcode: ErrorCode.Unknown
 		});
@@ -1200,7 +1264,7 @@ export class Federation {
 		event.hashes = {
 			sha256: Event.computeContentHash(event)
 		};
-		event.signatures = Signing.sign(event, configuration.server.name);
+		event.signatures = Event.sign(event, configuration.server.name, roomVersion);
 
 		return event;
 	};
@@ -1211,14 +1275,15 @@ export class Federation {
 		let returnedEvent = typeof response.event === "object" && response.event !== null && !Array.isArray(response.event) ? response.event as Record<string, unknown> : joinEvent;
 
 		const ingestBatch = async (events: Record<string, unknown>[]): Promise<void> => {
-			const sorted = Federation.topologicalSort(events);
+			const sorted = Federation.topologicalSort(events, roomVersion);
 
 			for (const event of sorted) {
-				if (event.room_id !== roomIdentifier) continue;
+				if (!Federation.belongsToRoom(event, roomIdentifier, roomVersion)) continue;
 
 				try {
-					await Federation.verifyEvent(event, typeof event.event_id === "string" ? event.event_id : undefined, roomVersion);
+					await Federation.verifyEvent(event, typeof event.event_id === "string" ? event.event_id : undefined, roomVersion, roomIdentifier);
 					Event.ingest(event, {
+						roomIdentifier,
 						roomVersion,
 						useAuthEvents: true,
 						allowMissingRedactionTarget: true,
@@ -1250,7 +1315,7 @@ export class Federation {
 		if (!validReturnedShape) returnedEvent = joinEvent;
 		else {
 			try {
-				await Federation.verifyEvent(returnedEvent, typeof returnedEvent.event_id === "string" ? returnedEvent.event_id : undefined, roomVersion);
+				await Federation.verifyEvent(returnedEvent, typeof returnedEvent.event_id === "string" ? returnedEvent.event_id : undefined, roomVersion, roomIdentifier);
 			} catch (error) {
 				federationLogger.debug("The remote join response event could not be verified, using the locally signed copy:", error);
 
@@ -1259,6 +1324,7 @@ export class Federation {
 		}
 
 		Event.ingest(returnedEvent, {
+			roomIdentifier,
 			roomVersion,
 			useAuthEvents: true,
 			allowMissingRedactionTarget: true,
@@ -1389,11 +1455,11 @@ export class Federation {
 		await Network.assertPublicHost(hostname, "federation");
 	};
 
-	private static topologicalSort(events: readonly Record<string, unknown>[]): Record<string, unknown>[] {
+	private static topologicalSort(events: readonly Record<string, unknown>[], roomVersion?: string): Record<string, unknown>[] {
 		const byIdentifier = new Map<string, Record<string, unknown>>();
 
 		for (const event of events) {
-			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event);
+			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event, Federation.eventRoomVersion(event, roomVersion));
 
 			if (!byIdentifier.has(identifier)) byIdentifier.set(identifier, event);
 		}
@@ -1467,7 +1533,7 @@ export class Federation {
 		}
 
 		if (ordered.length < byIdentifier.size) {
-			const seen = new Set(ordered.map((event) => typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event)));
+			const seen = new Set(ordered.map((event) => typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event, Federation.eventRoomVersion(event, roomVersion))));
 			const leftovers = [...byIdentifier.keys()].filter((identifier) => !seen.has(identifier)).sort(compare);
 
 			for (const identifier of leftovers) {
@@ -1480,11 +1546,12 @@ export class Federation {
 		return ordered;
 	};
 
-	private static async ensureAuthEvents(destinations: readonly string[], roomIdentifier: string, events: readonly Record<string, unknown>[]): Promise<void> {
+	private static async ensureAuthEvents(destinations: readonly string[], roomIdentifier: string, events: readonly Record<string, unknown>[], roomVersion?: string): Promise<void> {
+		const resolvedRoomVersion = roomVersion ?? Room.find(roomIdentifier)?.roomVersion;
 		const presentInBatch = new Set<string>();
 
 		for (const event of events) {
-			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event);
+			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event, Federation.eventRoomVersion(event, resolvedRoomVersion));
 
 			presentInBatch.add(identifier);
 		}
@@ -1516,7 +1583,7 @@ export class Federation {
 					const pdus = Federation.readPduArray(response.pdus);
 					const pdu = pdus[0];
 
-					if (!pdu || pdu.room_id !== roomIdentifier) continue;
+					if (!pdu || !Federation.belongsToRoom(pdu, roomIdentifier, resolvedRoomVersion)) continue;
 
 					fetched.set(identifier, pdu);
 
@@ -1533,24 +1600,27 @@ export class Federation {
 
 		if (fetched.size === 0) return;
 
-		const sorted = Federation.topologicalSort([...fetched.values()]);
+		const sorted = Federation.topologicalSort([...fetched.values()], resolvedRoomVersion);
 		const orderings = new Map<string, number>();
 
 		for (const event of [...sorted].reverse()) {
-			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event);
+			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event, Federation.eventRoomVersion(event, resolvedRoomVersion));
 
 			orderings.set(identifier, stream.historyNext());
 		}
 
 		for (const event of sorted) {
-			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event);
+			const currentRoomVersion = Federation.eventRoomVersion(event, resolvedRoomVersion);
+			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event, currentRoomVersion);
 
 			if (Event.findAny(identifier)) continue;
 
 			try {
-				await Federation.verifyEvent(event, identifier);
+				await Federation.verifyEvent(event, identifier, currentRoomVersion, roomIdentifier);
 				Event.ingest(event, {
 					eventIdentifier: identifier,
+					roomIdentifier,
+					roomVersion: currentRoomVersion,
 					useAuthEvents: true,
 					allowMissingRedactionTarget: true,
 					relay: false,
@@ -1560,6 +1630,54 @@ export class Federation {
 				federationLogger.debug(`Ignoring fetched auth event "${identifier}" for "${roomIdentifier}":`, error);
 			}
 		}
+	};
+
+	private static inferPduRoomIdentifier(pdu: Record<string, unknown>, eventIdentifier?: string): string | undefined {
+		if (typeof pdu.room_id === "string") return pdu.room_id;
+
+		const content = typeof pdu.content === "object" && pdu.content !== null && !Array.isArray(pdu.content)
+			? pdu.content as Record<string, unknown>
+			: undefined;
+
+		if (pdu.type === "m.room.create" && content?.room_version === "12") {
+			const referenceHash = eventIdentifier ?? Event.computeReferenceHash(pdu, "12");
+
+			return `!${referenceHash.slice(1)}`;
+		}
+
+		for (const candidateIdentifier of [
+			...Federation.readStringArray(pdu.prev_events),
+			...Federation.readStringArray(pdu.auth_events)
+		]) {
+			const known = Event.findAny(candidateIdentifier);
+
+			if (known) return known.roomIdentifier;
+		}
+
+		return undefined;
+	};
+
+	private static eventRoomVersion(event: Record<string, unknown>, fallbackRoomVersion?: string): string | undefined {
+		if (event.type === "m.room.create") {
+			const content = typeof event.content === "object" && event.content !== null && !Array.isArray(event.content)
+				? event.content as Record<string, unknown>
+				: undefined;
+
+			return typeof content?.room_version === "string" ? content.room_version : "1";
+		}
+
+		return fallbackRoomVersion;
+	};
+
+	private static belongsToRoom(event: Record<string, unknown>, roomIdentifier: string, roomVersion?: string): boolean {
+		if (event.room_id === roomIdentifier) return true;
+
+		const effectiveVersion = Federation.eventRoomVersion(event, roomVersion);
+
+		return effectiveVersion === "12"
+			&& event.type === "m.room.create"
+			&& event.room_id === undefined
+			&& Event.computeReferenceHash(event, "12") === `$${roomIdentifier.slice(1)}`;
 	};
 
 	private static splitServerName(serverName: string): { host: string; port: string | undefined } {

@@ -20,12 +20,12 @@ Code map:
 |---|---|
 | Clients | Element Web and Element Desktop |
 | API | Matrix Client-Server API, advertised `v1.1` → `v1.11` |
-| Room version | `10` only |
-| Federation | Partial: joins, invites, transactions, state reads, E2EE forwarding, media |
+| Room versions | `6` → `12` (default `10`) |
+| Federation | Partial: joins, invites, transactions, state reads, public rooms directory, E2EE forwarding, media |
 | Server name | `flow.wixonic.fr` |
 | Base URL | `https://api.flow.wixonic.fr` |
 | Development | `http://localhost:3073` |
-| Signed events | Server Ed25519 key |
+| Signed events | Server Ed25519 key (signed after redaction) |
 | Media | Standard Matrix media API, local and remote |
 
 `GET /_matrix/client/versions` advertises the full `v1.1` → `v1.11` range so clients enable the right features. Only the endpoints in [API reference](api.md) exist.
@@ -35,7 +35,7 @@ Code map:
 | Type | Format | Example |
 |---|---|---|
 | User | `@localpart:flow.wixonic.fr` | `@alice:flow.wixonic.fr` |
-| Room | `!opaque:flow.wixonic.fr` | `!AbCdEfGhIjKlMnOpQr:flow.wixonic.fr` |
+| Room | `!opaque:flow.wixonic.fr` or `!hash` (v12) | `!AbCdEfGhIjKlMnOpQr:flow.wixonic.fr` |
 | Alias | `#localpart:flow.wixonic.fr` | `#general:flow.wixonic.fr` |
 | Event | `$reference-hash` | `$base64url` |
 | Media | `mxc://flow.wixonic.fr/identifier` | `mxc://flow.wixonic.fr/AbCdEf` |
@@ -146,11 +146,11 @@ The response contains `user_id`, `access_token`, and `device_id`. Unknown users 
 
 ### Registration
 
-Registration is controlled by `src/homeserver/config.ts`:
+Registration is controlled by `src/homeserver/config.ts` and is disabled by default in production unless `FLOW_REGISTRATION_ENABLED=true` or `CLIENT=dev`:
 
 ```ts
 registration: {
-  enabled: true,
+  enabled: process.env.FLOW_REGISTRATION_ENABLED === "true" || process.env.CLIENT === "dev",
   sessionLifetimeMilliseconds: 10 * 60_000
 }
 ```
@@ -255,22 +255,30 @@ All identifiers are `TEXT`. All timestamps are Unix milliseconds. Media blobs li
 
 ## Rooms and events
 
-### Room version
+### Room versions
 
-Room version `10` only. `/capabilities` reports:
+Room versions `6` through `12` are supported, with `10` as the default. `/capabilities` reports:
 
 ```json
 {
   "capabilities": {
     "m.room_versions": {
       "default": "10",
-      "available": { "10": "stable" }
+      "available": {
+        "6": "stable",
+        "7": "stable",
+        "8": "stable",
+        "9": "stable",
+        "10": "stable",
+        "11": "stable",
+        "12": "stable"
+      }
     }
   }
 }
 ```
 
-`createRoom` rejects any other `room_version` with `M_FORBIDDEN`.
+`createRoom` rejects room versions `< 6` or unknown versions with `M_FORBIDDEN`.
 
 ### Event shape
 
@@ -298,28 +306,33 @@ State events also carry `state_key`.
 
 ### Event identifiers
 
-Event IDs use the room version 10 reference hash:
+Event IDs use the room version's reference hash (`6`–`12`):
 
-1. apply the v10 redaction algorithm;
-2. remove `signatures`, `unsigned`, and `age_ts`;
+1. apply the room version's redaction algorithm (`6`–`7`, `8`–`10`, or `11`–`12`);
+2. remove `signatures`, `unsigned`, `age_ts`, and `event_id`;
 3. encode as canonical JSON;
 4. SHA-256;
 5. unpadded base64url;
 6. prefix with `$`.
 
-Events are signed with the server's Ed25519 key, published at `/_matrix/key/v2/server`. Signatures are excluded from the reference hash, so signing does not change event IDs.
+Events are signed (and verified) over this redacted representation using the server's Ed25519 key published at `/_matrix/key/v2/server`. Signatures are excluded from the reference hash, so signing does not change event IDs.
+
+Version-specific rules:
+
+- Room versions `11` and `12` keep `m.room.create` content and `m.room.power_levels.notifications` on redaction, and place `redacts` inside `m.room.redaction` content.
+- Room version `12` supports `additional_creators` (effective infinite power level), omits `m.room.create` from `auth_events`, and supports `!hash` opaque room IDs where `m.room.create` omits `room_id`.
 
 ### Writes
 
 - One extremity per room. New events use the current extremity as `prev_events`.
-- `depth` is the previous depth plus one.
+- `depth` is the previous depth plus one for local writes.
 - The event, state change, stream ordering, and transaction record are written in one SQLite transaction.
 - Writes for the same room are serialised through a per-room queue.
-- There is no state resolution v2. The linear invariant removes the need for it.
+- Conflicting remote state branches are resolved with `StateResolution` (reverse topological power ordering + mainline ordering).
 
 ### Auth rules
 
-Room version 10 auth rules are implemented for:
+Room version `6`–`12` auth rules are implemented for:
 
 - `m.room.create`
 - `m.room.member` (`join`, `invite`, `leave`, `ban`, `kick`)
@@ -328,13 +341,13 @@ Room version 10 auth rules are implemented for:
 - `m.room.history_visibility`
 - `m.room.guest_access`
 - `m.room.redaction`
-- all other state events, through joined membership plus power level
+- all other state events, through joined membership plus power level (or v12 creator status)
 
 Restricted joins are allowed when the user is a member of a room listed in `m.room.join_rules.allow`; the join event carries `join_authorised_via_users_server`. `m.room.third_party_invite` is rejected.
 
 ### Redaction
 
-Room version 10 redaction. The original event is kept; the redaction event is stored and clients receive the redacted view.
+Room version-specific redaction (`6`–`12`). The original event is kept; the redaction event is stored and clients receive the redacted view.
 
 ## Sync
 
@@ -462,8 +475,11 @@ The server is opaque. It stores and relays:
 Delivery semantics:
 
 - to-device messages are delivered through `/sync` and deleted only up to the client's `since` cursor (at-least-once);
-- device list changes are derived per user and restricted to users sharing a room;
-- key backup `auth_data` is opaque and the etag is monotonic.
+- device list changes are derived per user and restricted to users sharing a room (`device_lists.left` is always empty);
+- `user_signing_keys` are returned only to the owning user and never exposed to other users or federation;
+- fallback keys are not managed;
+- key backup `auth_data` is opaque and the etag is monotonic;
+- `POST /_matrix/client/v3/delete_devices` revokes multiple devices with `m.login.password` UIA.
 
 Ghosts never receive keys. Encrypted rooms cannot be mirrored by the bridge.
 
@@ -502,14 +518,15 @@ Federation is a deliberate subset of the Matrix Server-Server API. It is enabled
 
 ### Limits
 
-- There is no state resolution v2. Newer `depth` wins, with a lexicographic event-ID tie-break.
-- Inbound events are auth-checked against the current state. Missing ancestors are fetched with `get_missing_events`; if they are still unavailable the PDU is queued in `federation_pending_events` and retried.
+- Conflicting remote state branches are resolved with `StateResolution` (power events + mainline ordering).
+- Inbound events are auth-checked against their `auth_events` (or current state). Missing ancestors are fetched with `get_missing_events`; if they are still unavailable the PDU is queued in `federation_pending_events` and retried.
 - Remote room history is backfilled on demand when paginating past the locally known timeline.
 - Restricted joins are supported when a local user with invite power is present in one of the allowed rooms. Knock-restricted joins are not supported.
 - Remote device-list updates are stored in `e2ee_remote_device_keys` and served as a fallback when the remote server is unavailable. Cross-signing keys are still fetched on demand.
-- Presence is federated as `m.presence` EDUs to servers sharing a room.
+- Presence is federated as `m.presence` EDUs to servers sharing a room (deduplicated within 30 s when unchanged), and outbound federation transactions are serialised per destination server.
 - Room upgrades, knocking, and cross-server moderation tools are not federated.
 - Remote users are stored as kind `remote`; they cannot log in, receive local devices, or hold local E2EE keys.
+- `GET`/`POST /publicRooms` supports local filtering (`generic_search_term`) and proxies `?server=` queries over federation.
 
 ## Errors, rate limits, and request sizes
 
@@ -550,19 +567,20 @@ Request limits:
 
 | Area | Gap |
 |---|---|
-| Federation | Subset only: no state resolution v2, no knock-restricted joins, no federated room upgrades. |
+| Room versions | Versions `< 6` are rejected. |
+| Federation | Subset only: no knock-restricted joins, no federated room upgrades. |
+| Sync | No Sliding Sync (Element X is not supported). |
+| E2EE | Fallback keys are not managed; `device_lists.left` is always empty. |
 | Remote media | Downloads cached on disk (30-day eviction); thumbnails proxied live. |
 | Voice/video | Signaling events are stored, but `/voip/turnServer` is empty. |
 | Presence | Basic local and federated presence; no rich activities or embeds. |
 | Search | `/search` is not implemented. |
 | Threads | `/rooms/{id}/threads` is not implemented; relations work. |
-| Room settings | `/rooms/{id}/summary` and `/rooms/{id}/aliases` are missing. |
-| Device management | `/delete_devices` is missing; delete devices one by one. |
-| Push | No pusher endpoints, so mobile push is impossible. |
+| Room settings | `/rooms/{id}/summary` is not implemented. |
+| Push | No pusher endpoints or push gateway, so mobile push notifications are impossible. |
 | Refresh tokens | Not implemented; access tokens are long-lived. |
 | SSO | Not implemented until FLow ID. |
 | Registration | Username is required; the server never generates one. |
 | Internal API | Not implemented; the bridge cannot create ghosts or provision accounts yet. |
-| State resolution | Not implemented; local writes are linear, federated state uses depth plus a tie-break. |
 
 

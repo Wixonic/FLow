@@ -96,6 +96,8 @@ export class Server extends BaseComponent {
 		Route.post("/_matrix/key/v2/query", FederationHandlers.handleKeyQuery, false, false),
 		Route.get("/_matrix/federation/v1/query/directory", FederationHandlers.handleDirectoryQuery, true, false),
 		Route.get("/_matrix/federation/v1/query/profile", FederationHandlers.handleProfileQuery, true, false),
+		Route.get("/_matrix/federation/v1/publicRooms", FederationHandlers.handlePublicRooms, true, false),
+		Route.post("/_matrix/federation/v1/publicRooms", FederationHandlers.handlePublicRooms, true, false),
 		Route.put("/_matrix/federation/v1/send/:transactionIdentifier", FederationHandlers.handleTransaction, true, false),
 		Route.get("/_matrix/federation/v1/state/:roomIdentifier", FederationHandlers.handleState, true, false),
 		Route.get("/_matrix/federation/v1/state_ids/:roomIdentifier", FederationHandlers.handleStateIds, true, false),
@@ -129,6 +131,8 @@ export class Server extends BaseComponent {
 		Route.put("/_matrix/client/v3/directory/room/:roomAlias", Server.handleSetRoomAlias),
 		Route.delete("/_matrix/client/v3/directory/room/:roomAlias", Server.handleDeleteRoomAlias),
 		Route.get("/_matrix/client/v3/publicRooms", Server.handlePublicRooms, true, false),
+		Route.post("/_matrix/client/v3/publicRooms", Server.handleSearchPublicRooms),
+		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/aliases", Server.handleGetRoomAliases),
 		Route.get("/_matrix/client/v1/rooms/:roomIdentifier/hierarchy", Server.handleHierarchy),
 		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/state", Server.handleGetRoomState),
 		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/state/:eventType", Server.handleGetRoomStateEvent),
@@ -1263,15 +1267,66 @@ export class Server extends BaseComponent {
 		return Response.json({});
 	};
 
-	private static handlePublicRooms(logger: Logger, server: Server, request: HomeserverRequest): Response {
+	private static async handlePublicRooms(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
 		const url = new URL(request.url);
+		const targetServer = url.searchParams.get("server");
 		const limit = Server.readIntegerQuery(url, "limit", configuration.directory.defaultLimit, 1, configuration.directory.maximumLimit);
 		const since = url.searchParams.get("since") ?? undefined;
+
+		if (targetServer !== null && targetServer.trim() !== "" && !Identifiers.isLocalServer(targetServer)) {
+			const query = new URLSearchParams({ limit: String(limit) });
+
+			if (since !== undefined) query.set("since", since);
+
+			return Response.json(await Federation.request(targetServer.trim(), "GET", `/_matrix/federation/v1/publicRooms?${query.toString()}`));
+		}
 
 		return Response.json(Room.listPublic({
 			limit,
 			since
 		}));
+	};
+
+	private static async handleSearchPublicRooms(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		Client.require(request);
+
+		const url = new URL(request.url);
+		const targetServer = url.searchParams.get("server");
+		const body = await readJsonObject(request, true);
+		const limit = body.limit === undefined
+			? configuration.directory.defaultLimit
+			: Server.readInteger(body.limit, "limit", 1, configuration.directory.maximumLimit);
+		const since = typeof body.since === "string" ? body.since : undefined;
+
+		if (targetServer !== null && targetServer.trim() !== "" && !Identifiers.isLocalServer(targetServer)) {
+			return Response.json(await Federation.request(targetServer.trim(), "POST", "/_matrix/federation/v1/publicRooms", {
+				limit,
+				...(since !== undefined ? { since } : {}),
+				...(body.filter !== undefined ? { filter: body.filter } : {}),
+				...(body.include_all_networks !== undefined ? { include_all_networks: body.include_all_networks } : {}),
+				...(body.third_party_instance_id !== undefined ? { third_party_instance_id: body.third_party_instance_id } : {})
+			}));
+		}
+
+		const filter = body.filter === undefined || body.filter === null ? undefined : Server.readObject(body.filter, "filter");
+		const searchTerm = typeof filter?.generic_search_term === "string" ? filter.generic_search_term : undefined;
+
+		return Response.json(Room.listPublic({
+			limit,
+			since,
+			searchTerm
+		}));
+	};
+
+	private static handleGetRoomAliases(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		return Response.json({
+			aliases: Room.aliases(room.roomIdentifier)
+		});
 	};
 
 	private static handleHierarchy(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
@@ -1399,19 +1454,22 @@ export class Server extends BaseComponent {
 	private static async handleJoinRoomByIdentifier(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
 		const client = Client.require(request);
 		const identifier = parameters.roomIdentifierOrAlias ?? "";
+		const url = new URL(request.url);
+		const viaServers = url.searchParams.getAll("server_name").map((entry) => entry.trim()).filter((entry) => entry !== "");
 		const alias = identifier.startsWith("#") ? Identifiers.parseAlias(identifier) : undefined;
 		const roomIdentifier = identifier.startsWith("!") ? Identifiers.parseRoomIdentifier(identifier) : undefined;
 		const remoteServer = alias?.serverName ?? roomIdentifier?.serverName;
+		const existingRoom = identifier.startsWith("!") ? Room.find(identifier) : undefined;
 
-		if (remoteServer !== undefined && !Identifiers.isLocalServer(remoteServer)) {
-			const result = await Federation.joinRemoteRoom(identifier, client.userIdentifier);
+		if ((remoteServer !== undefined && !Identifiers.isLocalServer(remoteServer)) || existingRoom?.isRemote || (roomIdentifier !== undefined && remoteServer === undefined && !existingRoom && viaServers.some((serverName) => !Identifiers.isLocalServer(serverName)))) {
+			const result = await Federation.joinRemoteRoom(identifier, client.userIdentifier, viaServers);
 
 			return Response.json({
 				room_id: result.roomIdentifier
 			});
 		}
 
-		const room = Room.resolve(identifier);
+		const room = existingRoom ?? Room.resolve(identifier);
 
 		if (!room) throw new ErrorResponse("Room not found.", {
 			errcode: ErrorCode.NotFound
@@ -1427,9 +1485,11 @@ export class Server extends BaseComponent {
 	private static async handleJoinRoom(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
 		const client = Client.require(request);
 		const room = Server.readRoom(parameters);
+		const url = new URL(request.url);
+		const viaServers = url.searchParams.getAll("server_name").map((entry) => entry.trim()).filter((entry) => entry !== "");
 
 		if (room.isRemote) {
-			const result = await Federation.joinRemoteRoom(room.roomIdentifier, client.userIdentifier);
+			const result = await Federation.joinRemoteRoom(room.roomIdentifier, client.userIdentifier, viaServers);
 
 			return Response.json({
 				room_id: result.roomIdentifier
@@ -1577,7 +1637,7 @@ export class Server extends BaseComponent {
 		const content: Record<string, unknown> = {};
 
 		if (reason !== undefined) content.reason = reason;
-		if (room.roomVersion === "11") content.redacts = targetEventIdentifier;
+		if (room.roomVersion === "11" || room.roomVersion === "12") content.redacts = targetEventIdentifier;
 
 		const result = await roomQueue.run(room.roomIdentifier, () => database.transaction(() => {
 			const existing = Transaction.find(client.userIdentifier, client.deviceIdentifier, transactionIdentifier);

@@ -41,7 +41,15 @@ export class Presence extends BaseComponent {
 		if (!configuration.presence.enabled) return Presence.defaultRow(userIdentifier);
 
 		const user = User.ensure(userIdentifier);
+		const previous = Presence.get(user.userIdentifier);
 		const now = Date.now();
+		const unchanged = previous !== undefined
+			&& previous.presence === presence
+			&& previous.status_msg === statusMessage
+			&& (previous.currently_active === 1) === currentlyActive;
+
+		if (unchanged && now - Number(previous.updated_at) < 30_000) return previous;
+
 		const streamOrdering = stream.next();
 
 		database.connection.prepare(`

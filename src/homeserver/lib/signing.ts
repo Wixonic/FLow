@@ -111,10 +111,13 @@ export class Signing {
 	};
 
 	static sign(object: Record<string, unknown>, serverName: string): Signatures {
+		return Signing.signPrecomputed(Signing.signableObject(object), object, serverName);
+	};
+
+	static signPrecomputed(signable: Record<string, unknown>, existingSource: Record<string, unknown>, serverName: string): Signatures {
 		const key = Signing.currentKey();
-		const signable = Signing.signableObject(object);
 		const signature = cryptoSign(null, Buffer.from(canonicalJson(signable), "utf8"), Signing.privateKey()).toString("base64").replace(/=+$/, "");
-		const existing = Signing.readSignatures(object);
+		const existing = Signing.readSignatures(existingSource);
 		const serverSignatures = existing[serverName] ?? {};
 
 		return {
@@ -127,14 +130,17 @@ export class Signing {
 	};
 
 	static verify(serverName: string, keyIdentifier: string, publicKey: string, object: Record<string, unknown>): boolean {
-		const signatures = Signing.readSignatures(object);
+		return Signing.verifyPrecomputed(serverName, keyIdentifier, publicKey, Signing.signableObject(object), object);
+	};
+
+	static verifyPrecomputed(serverName: string, keyIdentifier: string, publicKey: string, signable: Record<string, unknown>, signatureSource: Record<string, unknown>): boolean {
+		const signatures = Signing.readSignatures(signatureSource);
 		const signature = signatures[serverName]?.[keyIdentifier];
 
 		if (!signature) return false;
 
 		try {
 			const key = Signing.publicKey(publicKey);
-			const signable = Signing.signableObject(object);
 
 			return cryptoVerify(null, Buffer.from(canonicalJson(signable), "utf8"), key, Buffer.from(signature, "base64"));
 		} catch {

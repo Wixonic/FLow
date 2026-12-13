@@ -53,6 +53,7 @@ export interface RoomCreateOptions {
 export interface PublicRoomOptions {
 	limit: number;
 	since?: string;
+	searchTerm?: string;
 };
 
 export interface HierarchyOptions {
@@ -156,7 +157,7 @@ export class Room extends BaseComponent {
 			room_version: roomVersion
 		};
 
-		if (roomVersion !== "11") creationContent.creator = creator.userIdentifier;
+		if (roomVersion !== "11" && roomVersion !== "12") creationContent.creator = creator.userIdentifier;
 
 		database.transaction(() => {
 			database.connection.prepare(`
@@ -295,15 +296,23 @@ export class Room extends BaseComponent {
 		return Room.require(roomIdentifier);
 	};
 
-	static createRemote(roomIdentifier: string, creatorIdentifier: string, roomVersion: string, createdAt: number = Date.now()): Room {
+	static createRemote(roomIdentifier: string, creatorIdentifier: string, roomVersion: string, createdAt: number = Date.now(), fallbackServerName?: string): Room {
 		const parsed = Identifiers.parseRoomIdentifier(roomIdentifier);
 
 		if (!parsed) throw new ErrorResponse("Invalid room identifier.", {
 			errcode: ErrorCode.InvalidParameter
 		});
 
+		const rawServerName = parsed.serverName ?? fallbackServerName ?? Identifiers.parseUserIdentifier(creatorIdentifier)?.serverName;
+
+		if (!rawServerName) throw new ErrorResponse("Invalid room identifier.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		let serverName: string;
+
 		try {
-			Identifiers.validateServerName(parsed.serverName);
+			serverName = Identifiers.validateServerName(rawServerName);
 		} catch (error) {
 			throw new ErrorResponse("Invalid room identifier.", {
 				errcode: ErrorCode.InvalidParameter,
@@ -311,7 +320,7 @@ export class Room extends BaseComponent {
 			});
 		}
 
-		if (Identifiers.isLocalServer(parsed.serverName)) throw new ErrorResponse("This room belongs to the local server.", {
+		if (Identifiers.isLocalServer(serverName)) throw new ErrorResponse("This room belongs to the local server.", {
 			errcode: ErrorCode.Forbidden
 		});
 
@@ -325,7 +334,7 @@ export class Room extends BaseComponent {
 			INSERT INTO rooms (room_identifier, creator, room_version, created_at, server_name)
 			VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT (room_identifier) DO NOTHING
-		`).run(roomIdentifier, creator.userIdentifier, roomVersion, createdAt, parsed.serverName);
+		`).run(roomIdentifier, creator.userIdentifier, roomVersion, createdAt, serverName);
 
 		return Room.require(roomIdentifier);
 	};
@@ -635,16 +644,6 @@ export class Room extends BaseComponent {
 			errcode: ErrorCode.UnknownPosition
 		});
 
-		const totalRow = database.connection.prepare(`
-			SELECT COUNT(*) AS count
-			FROM rooms r
-			JOIN room_state s ON s.room_identifier = r.room_identifier AND s.type = 'm.room.join_rules' AND s.state_key = ''
-			JOIN events e ON e.event_identifier = s.event_identifier
-			WHERE json_extract(e.content, '$.join_rule') = 'public' AND r.server_name = ?
-		`).get(configuration.server.name) as unknown as PublicRoomCountRow | undefined;
-
-		const total = Number(totalRow?.count ?? 0);
-
 		const rows = database.connection.prepare(`
 			SELECT r.room_identifier, r.creator, r.room_version, r.created_at, r.server_name
 			FROM rooms r
@@ -652,11 +651,23 @@ export class Room extends BaseComponent {
 			JOIN events e ON e.event_identifier = s.event_identifier
 			WHERE json_extract(e.content, '$.join_rule') = 'public' AND r.server_name = ?
 			ORDER BY r.room_identifier
-			LIMIT ? OFFSET ?
-		`).all(configuration.server.name, options.limit, offset) as unknown as RoomRow[];
+		`).all(configuration.server.name) as unknown as RoomRow[];
 
-		const chunk = rows.map((row) => Room.publicInformation(Room.fromRow(row)));
-		const nextOffset = offset + rows.length;
+		const needle = options.searchTerm?.trim().toLowerCase();
+		const allRooms = rows.map((row) => Room.publicInformation(Room.fromRow(row)));
+		const filtered = needle && needle !== ""
+			? allRooms.filter((info) => {
+				const name = typeof info.name === "string" ? info.name.toLowerCase() : "";
+				const topic = typeof info.topic === "string" ? info.topic.toLowerCase() : "";
+				const alias = typeof info.canonical_alias === "string" ? info.canonical_alias.toLowerCase() : "";
+
+				return name.includes(needle) || topic.includes(needle) || alias.includes(needle);
+			})
+			: allRooms;
+
+		const total = filtered.length;
+		const chunk = filtered.slice(offset, offset + options.limit);
+		const nextOffset = offset + chunk.length;
 
 		const response: Record<string, unknown> = {
 			chunk,

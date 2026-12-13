@@ -133,6 +133,46 @@ export class FederationHandlers {
 		return Response.json(user.toProfile());
 	};
 
+	static async handlePublicRooms(logger: Logger, server: unknown, request: HomeserverRequest): Promise<Response> {
+		const { body } = await FederationHandlers.authenticate(request);
+		const url = new URL(request.url);
+
+		if (request.method === "GET") {
+			const limit = FederationHandlers.readInteger(url.searchParams.get("limit"), configuration.directory.defaultLimit, 1, configuration.directory.maximumLimit);
+			const since = url.searchParams.get("since") ?? undefined;
+
+			return Response.json(Room.listPublic({
+				limit,
+				since
+			}));
+		}
+
+		let limit: number = configuration.directory.defaultLimit;
+
+		if (body.limit !== undefined) {
+			if (typeof body.limit !== "number" || !Number.isSafeInteger(body.limit)) throw new ErrorResponse("The limit field must be an integer.", {
+				errcode: ErrorCode.InvalidParameter
+			});
+
+			limit = Math.min(Math.max(body.limit, 1), configuration.directory.maximumLimit);
+		}
+
+		const since = typeof body.since === "string" ? body.since : undefined;
+		let searchTerm: string | undefined;
+
+		if (body.filter !== undefined && body.filter !== null) {
+			const filter = FederationHandlers.requireObject(body.filter, "filter");
+
+			if (typeof filter.generic_search_term === "string") searchTerm = filter.generic_search_term;
+		}
+
+		return Response.json(Room.listPublic({
+			limit,
+			since,
+			searchTerm
+		}));
+	};
+
 	static async handleTransaction(logger: Logger, server: unknown, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
 		const { origin, body } = await FederationHandlers.authenticate(request);
 		const transactionIdentifier = parameters.transactionIdentifier ?? "";
@@ -379,13 +419,15 @@ export class FederationHandlers {
 		const latest = Event.getLatest(room.roomIdentifier);
 		const state = Event.state(room.roomIdentifier);
 		const authEvents = new Set<string>();
-
-		for (const [type, stateKey] of [
-			["m.room.create", ""],
+		const authTypes: Array<readonly [string, string]> = [
 			["m.room.power_levels", ""],
 			["m.room.join_rules", ""],
 			["m.room.member", userIdentifier]
-		] as const) {
+		];
+
+		if (room.roomVersion !== "12") authTypes.unshift(["m.room.create", ""]);
+
+		for (const [type, stateKey] of authTypes) {
 			const event = state.get(Event.stateIdentifier(type, stateKey));
 
 			if (event) authEvents.add(event.eventIdentifier);
@@ -429,7 +471,7 @@ export class FederationHandlers {
 			errcode: ErrorCode.BadJson
 		});
 
-		await Federation.verifyEvent(body, parameters.eventIdentifier ?? undefined, room.roomVersion);
+		await Federation.verifyEvent(body, parameters.eventIdentifier ?? undefined, room.roomVersion, room.roomIdentifier);
 
 		const sender = typeof body.sender === "string" ? Identifiers.parseUserIdentifier(body.sender) : undefined;
 
@@ -449,6 +491,8 @@ export class FederationHandlers {
 
 		const event = Event.ingest(body, {
 			eventIdentifier: parameters.eventIdentifier,
+			roomIdentifier: room.roomIdentifier,
+			roomVersion: room.roomVersion,
 			useAuthEvents: true,
 			origin,
 			relay: true
@@ -481,11 +525,11 @@ export class FederationHandlers {
 			errcode: ErrorCode.Forbidden
 		});
 
-		if (invite.room_id !== roomIdentifier) throw new ErrorResponse("The invite event belongs to another room.", {
+		if (invite.room_id !== roomIdentifier && !(roomVersion === "12" && invite.room_id === undefined)) throw new ErrorResponse("The invite event belongs to another room.", {
 			errcode: ErrorCode.BadJson
 		});
 
-		await Federation.verifyEvent(invite, eventIdentifier, roomVersion);
+		await Federation.verifyEvent(invite, eventIdentifier, roomVersion, roomIdentifier);
 
 		const sender = typeof invite.sender === "string" ? Identifiers.parseUserIdentifier(invite.sender) : undefined;
 		const target = typeof invite.state_key === "string" ? Identifiers.parseUserIdentifier(invite.state_key) : undefined;
@@ -520,17 +564,18 @@ export class FederationHandlers {
 			errcode: ErrorCode.NotFound
 		});
 
-		if (!existingRoom) Room.createRemote(roomIdentifier, invite.sender as string, roomVersion);
+		if (!existingRoom) Room.createRemote(roomIdentifier, invite.sender as string, roomVersion, Date.now(), origin);
 
 		const signedInvite: Record<string, unknown> = {
 			...invite,
-			signatures: Signing.sign(invite, configuration.server.name)
+			signatures: Event.sign(invite, configuration.server.name, roomVersion)
 		};
 
 		const hasRoomCreate = Event.state(roomIdentifier).has(Event.stateIdentifier("m.room.create", ""));
 
 		Event.ingest(signedInvite, {
 			eventIdentifier,
+			roomIdentifier,
 			roomVersion,
 			skipAuth: !hasRoomCreate,
 			useAuthEvents: hasRoomCreate,
@@ -948,7 +993,7 @@ export class FederationOutboxWorker {
 
 		await Promise.allSettled(invites.map(async (invite) => {
 			try {
-				await Federation.sendInvite(destination, invite.roomVersion, invite.event.toFederationEvent(), Federation.inviteRoomState(invite.event.roomIdentifier));
+				await Federation.sendInvite(destination, invite.roomVersion, invite.event.toFederationEvent(), Federation.inviteRoomState(invite.event.roomIdentifier), invite.event.roomIdentifier);
 				FederationOutbox.markSent([invite.row.outbox_identifier]);
 			} catch (error) {
 				FederationOutbox.markFailed(invite.row, error, Date.now());
