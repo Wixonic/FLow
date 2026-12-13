@@ -254,7 +254,7 @@ export class Federation {
 		return result;
 	};
 
-	static async verifyEvent(event: Record<string, unknown>, eventIdentifier?: string): Promise<void> {
+	static async verifyEvent(event: Record<string, unknown>, eventIdentifier?: string, roomVersion?: string): Promise<void> {
 		Federation.requireEnabled();
 
 		if (typeof event.sender !== "string") throw new ErrorResponse("The event has no sender.", {
@@ -275,7 +275,7 @@ export class Federation {
 			errcode: ErrorCode.Forbidden
 		});
 
-		const computed = Event.computeReferenceHash(event);
+		const computed = Event.computeReferenceHash(event, roomVersion);
 
 		if (eventIdentifier !== undefined && eventIdentifier !== computed) throw new ErrorResponse("The event identifier does not match the event.", {
 			errcode: ErrorCode.BadJson
@@ -924,9 +924,13 @@ export class Federation {
 		});
 
 		const existingRoom = Room.find(roomIdentifier);
-		const makeJoin = await Federation.request(parsed.serverName, "GET", `/_matrix/federation/v1/make_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(user.userIdentifier)}?ver=${encodeURIComponent(configuration.room.defaultVersion)}`);
+		const supportedVersionsQuery = Object.keys(configuration.room.availableVersions)
+			.map((version) => `ver=${encodeURIComponent(version)}`)
+			.join("&");
+		const makeJoin = await Federation.request(parsed.serverName, "GET", `/_matrix/federation/v1/make_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(user.userIdentifier)}?${supportedVersionsQuery}`);
+		const roomVersion = typeof makeJoin.room_version === "string" ? makeJoin.room_version : "1";
 
-		if (typeof makeJoin.room_version === "string" && makeJoin.room_version !== configuration.room.defaultVersion) throw new ErrorResponse("Unsupported remote room version.", {
+		if (!Event.isSupportedRoomVersion(roomVersion)) throw new ErrorResponse("Unsupported remote room version.", {
 			errcode: ErrorCode.Forbidden
 		});
 
@@ -936,13 +940,13 @@ export class Federation {
 			errcode: ErrorCode.Unknown
 		});
 
-		if (!existingRoom) Room.createRemote(roomIdentifier, user.userIdentifier, configuration.room.defaultVersion);
+		if (!existingRoom) Room.createRemote(roomIdentifier, user.userIdentifier, roomVersion);
 
 		const event = Federation.completeJoinEvent(template as Record<string, unknown>, roomIdentifier, user.userIdentifier);
-		const eventIdentifier = Event.computeReferenceHash(event);
+		const eventIdentifier = Event.computeReferenceHash(event, roomVersion);
 		const sendJoin = await Federation.request(parsed.serverName, "PUT", `/_matrix/federation/v2/send_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(eventIdentifier)}?omit_members=false`, event);
 
-		await Federation.ingestJoinResponse(parsed.serverName, roomIdentifier, sendJoin, event);
+		await Federation.ingestJoinResponse(parsed.serverName, roomIdentifier, sendJoin, event, roomVersion);
 		FederationOutbox.deleteInviteState(roomIdentifier, user.userIdentifier);
 
 		return {
@@ -1201,7 +1205,7 @@ export class Federation {
 		return event;
 	};
 
-	private static async ingestJoinResponse(serverName: string, roomIdentifier: string, response: Record<string, unknown>, joinEvent: Record<string, unknown>): Promise<void> {
+	private static async ingestJoinResponse(serverName: string, roomIdentifier: string, response: Record<string, unknown>, joinEvent: Record<string, unknown>, roomVersion: string): Promise<void> {
 		const authChain = Federation.readPduArray(response.auth_chain);
 		const state = Federation.readPduArray(response.state);
 		let returnedEvent = typeof response.event === "object" && response.event !== null && !Array.isArray(response.event) ? response.event as Record<string, unknown> : joinEvent;
@@ -1213,8 +1217,9 @@ export class Federation {
 				if (event.room_id !== roomIdentifier) continue;
 
 				try {
-					await Federation.verifyEvent(event, typeof event.event_id === "string" ? event.event_id : undefined);
+					await Federation.verifyEvent(event, typeof event.event_id === "string" ? event.event_id : undefined, roomVersion);
 					Event.ingest(event, {
+						roomVersion,
 						useAuthEvents: true,
 						allowMissingRedactionTarget: true,
 						relay: false,
@@ -1245,7 +1250,7 @@ export class Federation {
 		if (!validReturnedShape) returnedEvent = joinEvent;
 		else {
 			try {
-				await Federation.verifyEvent(returnedEvent, typeof returnedEvent.event_id === "string" ? returnedEvent.event_id : undefined);
+				await Federation.verifyEvent(returnedEvent, typeof returnedEvent.event_id === "string" ? returnedEvent.event_id : undefined, roomVersion);
 			} catch (error) {
 				federationLogger.debug("The remote join response event could not be verified, using the locally signed copy:", error);
 
@@ -1254,6 +1259,7 @@ export class Federation {
 		}
 
 		Event.ingest(returnedEvent, {
+			roomVersion,
 			useAuthEvents: true,
 			allowMissingRedactionTarget: true,
 			relay: false,

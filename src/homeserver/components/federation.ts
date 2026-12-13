@@ -429,7 +429,7 @@ export class FederationHandlers {
 			errcode: ErrorCode.BadJson
 		});
 
-		await Federation.verifyEvent(body, parameters.eventIdentifier ?? undefined);
+		await Federation.verifyEvent(body, parameters.eventIdentifier ?? undefined, room.roomVersion);
 
 		const sender = typeof body.sender === "string" ? Identifiers.parseUserIdentifier(body.sender) : undefined;
 
@@ -475,11 +475,17 @@ export class FederationHandlers {
 		const roomIdentifier = parameters.roomIdentifier ?? "";
 		const eventIdentifier = parameters.eventIdentifier ?? undefined;
 
+		const roomVersion = typeof body.room_version === "string" ? body.room_version : configuration.room.defaultVersion;
+
+		if (!Event.isSupportedRoomVersion(roomVersion)) throw new ErrorResponse("Unsupported room version.", {
+			errcode: ErrorCode.Forbidden
+		});
+
 		if (invite.room_id !== roomIdentifier) throw new ErrorResponse("The invite event belongs to another room.", {
 			errcode: ErrorCode.BadJson
 		});
 
-		await Federation.verifyEvent(invite, eventIdentifier);
+		await Federation.verifyEvent(invite, eventIdentifier, roomVersion);
 
 		const sender = typeof invite.sender === "string" ? Identifiers.parseUserIdentifier(invite.sender) : undefined;
 		const target = typeof invite.state_key === "string" ? Identifiers.parseUserIdentifier(invite.state_key) : undefined;
@@ -514,8 +520,6 @@ export class FederationHandlers {
 			errcode: ErrorCode.NotFound
 		});
 
-		const roomVersion = typeof body.room_version === "string" ? body.room_version : configuration.room.defaultVersion;
-
 		if (!existingRoom) Room.createRemote(roomIdentifier, invite.sender as string, roomVersion);
 
 		const signedInvite: Record<string, unknown> = {
@@ -527,6 +531,7 @@ export class FederationHandlers {
 
 		Event.ingest(signedInvite, {
 			eventIdentifier,
+			roomVersion,
 			skipAuth: !hasRoomCreate,
 			useAuthEvents: hasRoomCreate,
 			relay: false,

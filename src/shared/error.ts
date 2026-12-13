@@ -44,10 +44,6 @@ export const HTTPCode = Freezer.deepFreeze({
 	NotImplemented: {
 		Status: 501,
 		StatusText: "Not Implemented"
-	},
-	ServiceUnavailable: {
-		Status: 503,
-		StatusText: "Service Unavailable"
 	}
 } as const);
 export type HTTPCode = (typeof HTTPCode)[keyof typeof HTTPCode];

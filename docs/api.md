@@ -189,17 +189,3 @@ GET  /_matrix/federation/v1/media/download/:mediaIdentifier
 GET  /_matrix/federation/v1/media/download/:mediaIdentifier/:fileName
 GET  /_matrix/federation/v1/media/thumbnail/:mediaIdentifier
 ```
-
-## Internal API (trusted local processes only)
-
-Disabled unless an internal secret is configured (`internal.secret` in `src/secrets.json`, or `FLOW_INTERNAL_SECRET`). Every call is HMAC-SHA256 authenticated (see `src/shared/internal-auth.ts`) and audit-logged; the kill switch (`internal.killSwitch` in `src/secrets.json`, or `FLOW_INTERNAL_KILL_SWITCH=1`) freezes writes with `503`. Only ghost/bot users can be provisioned or impersonated — never humans. Used by the Discord bridge; see [Discord bridge](discord-bridge.md).
-
-```text
-GET  /_internal/health
-POST /_internal/users
-PUT  /_internal/users/:userIdentifier/profile
-POST /_internal/rooms
-POST /_internal/rooms/:roomIdentifier/join
-PUT  /_internal/rooms/:roomIdentifier/send/:eventType/:transactionIdentifier
-POST /_internal/deactivate
-```

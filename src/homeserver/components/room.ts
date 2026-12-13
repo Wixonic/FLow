@@ -37,6 +37,7 @@ export interface RoomInitialStateEvent {
 
 export interface RoomCreateOptions {
 	creatorIdentifier: string;
+	roomVersion?: string;
 	visibility: "public" | "private";
 	preset?: "private_chat" | "public_chat" | "trusted_private_chat";
 	aliasLocalpart?: string;
@@ -138,6 +139,7 @@ export class Room extends BaseComponent {
 
 	static create(options: RoomCreateOptions): Room {
 		const creator = User.require(options.creatorIdentifier);
+		const roomVersion = options.roomVersion ?? configuration.room.defaultVersion;
 		const roomIdentifier = Room.generateIdentifier();
 		const alias = options.aliasLocalpart === undefined ? undefined : Room.buildAlias(options.aliasLocalpart);
 		const preset = options.preset ?? (options.visibility === "public" ? "public_chat" : "private_chat");
@@ -151,15 +153,16 @@ export class Room extends BaseComponent {
 		const powerLevelContent = Room.buildPowerLevelContent(creator.userIdentifier, preset, invitedUsers.map((user) => user.userIdentifier), options.powerLevelContentOverride);
 		const creationContent: Record<string, unknown> = {
 			...options.creationContent,
-			creator: creator.userIdentifier,
-			room_version: configuration.room.defaultVersion
+			room_version: roomVersion
 		};
+
+		if (roomVersion !== "11") creationContent.creator = creator.userIdentifier;
 
 		database.transaction(() => {
 			database.connection.prepare(`
 				INSERT INTO rooms (room_identifier, creator, room_version, created_at, server_name)
 				VALUES (?, ?, ?, ?, ?)
-			`).run(roomIdentifier, creator.userIdentifier, configuration.room.defaultVersion, createdAt, configuration.server.name);
+			`).run(roomIdentifier, creator.userIdentifier, roomVersion, createdAt, configuration.server.name);
 
 			Event.create({
 				roomIdentifier,
@@ -312,7 +315,7 @@ export class Room extends BaseComponent {
 			errcode: ErrorCode.Forbidden
 		});
 
-		if (roomVersion !== configuration.room.defaultVersion) throw new ErrorResponse("Unsupported room version.", {
+		if (!(roomVersion in configuration.room.availableVersions)) throw new ErrorResponse("Unsupported room version.", {
 			errcode: ErrorCode.Forbidden
 		});
 

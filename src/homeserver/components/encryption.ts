@@ -161,7 +161,7 @@ export class Encryption extends BaseComponent {
 		return counts;
 	};
 
-	static queryDeviceKeys(requestedUsers: Record<string, unknown>): Record<string, unknown> {
+	static queryDeviceKeys(requestedUsers: Record<string, unknown>, requesterUserIdentifier?: string): Record<string, unknown> {
 		const deviceKeys: Record<string, Record<string, unknown>> = {};
 		const masterKeys: Record<string, unknown> = {};
 		const selfSigningKeys: Record<string, unknown> = {};
@@ -218,7 +218,7 @@ export class Encryption extends BaseComponent {
 
 				if (row.key_type === "master") masterKeys[userIdentifier] = content;
 				else if (row.key_type === "self_signing") selfSigningKeys[userIdentifier] = content;
-				else if (row.key_type === "user_signing") userSigningKeys[userIdentifier] = content;
+				else if (row.key_type === "user_signing" && requesterUserIdentifier === userIdentifier) userSigningKeys[userIdentifier] = content;
 			}
 		}
 

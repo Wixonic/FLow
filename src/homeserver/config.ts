@@ -27,7 +27,7 @@ export const configuration = Freezer.deepFreeze({
 	},
 
 	registration: {
-		enabled: true,
+		enabled: process.env.FLOW_REGISTRATION_ENABLED === "true" || process.env.CLIENT === "dev",
 		sessionLifetimeMilliseconds: 10 * 60_000
 	},
 
@@ -73,7 +73,12 @@ export const configuration = Freezer.deepFreeze({
 	room: {
 		defaultVersion: "10",
 		availableVersions: {
-			"10": "stable"
+			"6": "stable",
+			"7": "stable",
+			"8": "stable",
+			"9": "stable",
+			"10": "stable",
+			"11": "stable"
 		},
 		identifierBytes: 16,
 		aliasPattern: Object.freeze(/^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/),

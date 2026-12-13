@@ -22,7 +22,6 @@ import { Device } from "./device.ts";
 import { Encryption } from "./encryption.ts";
 import { Event } from "./event.ts";
 import { FederationHandlers } from "./federation.ts";
-import { InternalHandlers } from "./internal.ts";
 import { Filter } from "./filter.ts";
 import { Media } from "./media.ts";
 import { Presence } from "./presence.ts";
@@ -64,6 +63,7 @@ export class Server extends BaseComponent {
 		Route.get("/_matrix/client/v3/user/:userIdentifier/account_data/:type", Server.handleGetAccountData),
 		Route.put("/_matrix/client/v3/user/:userIdentifier/account_data/:type", Server.handleSetAccountData),
 		Route.get("/_matrix/client/v3/devices", Server.handleGetDevices),
+		Route.post("/_matrix/client/v3/delete_devices", Server.handleDeleteDevices),
 		Route.get("/_matrix/client/v3/devices/:deviceIdentifier", Server.handleGetDevice),
 		Route.put("/_matrix/client/v3/devices/:deviceIdentifier", Server.handleUpdateDevice),
 		Route.delete("/_matrix/client/v3/devices/:deviceIdentifier", Server.handleDeleteDevice),
@@ -161,18 +161,7 @@ export class Server extends BaseComponent {
 		Route.delete("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/tags/:tag", Server.handleDeleteTag),
 		Route.get("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/account_data/:type", Server.handleGetRoomAccountData),
 		Route.put("/_matrix/client/v3/user/:userIdentifier/rooms/:roomIdentifier/account_data/:type", Server.handleSetRoomAccountData),
-		Route.post("/_matrix/client/v3/user_directory/search", Server.handleUserDirectorySearch),
-
-		// Internal API (trusted local processes only). Disabled unless
-		// FLOW_INTERNAL_SECRET is set; every call is HMAC-authenticated by
-		// the handler itself, hence no Matrix auth and no rate limiting.
-		Route.get("/_internal/health", InternalHandlers.handleHealth, false, false),
-		Route.post("/_internal/users", InternalHandlers.handleCreateUser, false, false),
-		Route.put("/_internal/users/:userIdentifier/profile", InternalHandlers.handleUpdateProfile, false, false),
-		Route.post("/_internal/rooms", InternalHandlers.handleCreateRoom, false, false),
-		Route.post("/_internal/rooms/:roomIdentifier/join", InternalHandlers.handleJoinRoom, false, false),
-		Route.put("/_internal/rooms/:roomIdentifier/send/:eventType/:transactionIdentifier", InternalHandlers.handleSendEvent, false, false),
-		Route.post("/_internal/deactivate", InternalHandlers.handleDeactivate, false, false)
+		Route.post("/_matrix/client/v3/user_directory/search", Server.handleUserDirectorySearch)
 	]);
 
 	readonly versions = configuration.server.versions;
@@ -869,6 +858,36 @@ export class Server extends BaseComponent {
 		return Response.json({});
 	};
 
+	private static async handleDeleteDevices(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+		const body = await readJsonObject(request);
+		const devices = Server.readStringArray(body.devices, "devices");
+
+		if (body.devices === undefined) throw new ErrorResponse("Missing devices.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		await Server.verifyAccountPassword(body, client);
+
+		const deletedDevices: string[] = [];
+
+		database.transaction(() => {
+			for (const rawDeviceIdentifier of devices) {
+				const deviceIdentifier = Device.validateIdentifier(rawDeviceIdentifier);
+
+				if (!Device.find(client.userIdentifier, deviceIdentifier)) continue;
+
+				Client.revokeDevice(client.userIdentifier, deviceIdentifier);
+				Device.delete(client.userIdentifier, deviceIdentifier);
+				deletedDevices.push(deviceIdentifier);
+			}
+		});
+
+		for (const deviceIdentifier of deletedDevices) Encryption.notifyDeviceListChange(client.userIdentifier, deviceIdentifier, true);
+
+		return Response.json({});
+	};
+
 	private static handleDeleteDevice(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
 		const client = Client.require(request);
 		const deviceIdentifier = parameters.deviceIdentifier ?? "";
@@ -917,12 +936,12 @@ export class Server extends BaseComponent {
 	};
 
 	private static async handleKeysQuery(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
-		Client.require(request);
+		const client = Client.require(request);
 
 		const body = await readJsonObject(request);
 		const requested = Encryption.requireObject(body.device_keys, "The device_keys field");
 		const { local, remote } = Server.splitUsersByServer(requested);
-		const localResponse = Encryption.queryDeviceKeys(local);
+		const localResponse = Encryption.queryDeviceKeys(local, client.userIdentifier);
 		const remoteResponse = Object.keys(remote).length === 0 ? {} : await Federation.queryKeys(remote);
 
 		return Response.json(Server.mergeKeyResponses(localResponse, remoteResponse));
@@ -1130,9 +1149,15 @@ export class Server extends BaseComponent {
 		const client = Client.require(request);
 		const body = await readJsonObject(request);
 
-		if (body.room_version !== undefined && body.room_version !== configuration.room.defaultVersion) throw new ErrorResponse("Unsupported room version.", {
-			errcode: ErrorCode.Forbidden
-		});
+		let roomVersion: string | undefined;
+
+		if (body.room_version !== undefined) {
+			if (typeof body.room_version !== "string" || !Event.isSupportedRoomVersion(body.room_version)) throw new ErrorResponse("Unsupported room version.", {
+				errcode: ErrorCode.Forbidden
+			});
+
+			roomVersion = body.room_version;
+		}
 
 		const visibility = body.visibility === undefined
 			? "private"
@@ -1170,6 +1195,7 @@ export class Server extends BaseComponent {
 
 		const room = Room.create({
 			creatorIdentifier: client.userIdentifier,
+			roomVersion,
 			visibility,
 			preset,
 			aliasLocalpart,
@@ -1551,6 +1577,7 @@ export class Server extends BaseComponent {
 		const content: Record<string, unknown> = {};
 
 		if (reason !== undefined) content.reason = reason;
+		if (room.roomVersion === "11") content.redacts = targetEventIdentifier;
 
 		const result = await roomQueue.run(room.roomIdentifier, () => database.transaction(() => {
 			const existing = Transaction.find(client.userIdentifier, client.deviceIdentifier, transactionIdentifier);
