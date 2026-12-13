@@ -51,9 +51,17 @@ const element = (tag, className, text) => {
 	return node;
 };
 
-const showDialog = (dialog) => {
+export const showDialog = (dialog) => {
 	document.querySelector("dialog.media-cache-dialog")?.remove();
-	document.body.append(dialog);
+	// Inside .flow-app when available: the dialog styles rely on the
+	// CSS variables (--background, --text, …) defined there; appending
+	// to <body> left them undefined and the dialog transparent.
+	(document.querySelector(".flow-app") ?? document.body).append(dialog);
+	// Clicking the backdrop (target is the dialog itself) dismisses it,
+	// like the Close button / Escape.
+	dialog.addEventListener("click", (event) => {
+		if (event.target === dialog) dialog.close();
+	});
 	if (typeof dialog.showModal === "function") dialog.showModal();
 	else dialog.setAttribute("open", "");
 	return dialog;
@@ -158,7 +166,7 @@ export const maybeShowEncryptionPopup = async (cache) => {
 	return true;
 };
 
-export const openStorageSettings = async (cache) => {
+export const openStorageSettings = async (cache, { onLogout } = {}) => {
 	if (typeof document === "undefined") return null;
 	await cache.init();
 
@@ -240,10 +248,23 @@ export const openStorageSettings = async (cache) => {
 		purgeButton("Purge everything", { mode: "all" })
 	);
 
+	const sections = [statsLine, note, controls, purgeActions];
+
+	if (onLogout) {
+		const accountActions = element("div", "media-cache-account");
+		const logout = element("button", "button media-cache-danger", "Log out");
+		logout.addEventListener("click", () => {
+			dialog.close();
+			onLogout();
+		});
+		accountActions.append(logout);
+		sections.push(accountActions);
+	}
+
 	const close = element("button", "button media-cache-primary", "Close");
 	close.addEventListener("click", () => dialog.close());
 
-	dialog.append(statsLine, note, controls, purgeActions, close);
+	dialog.append(...sections, close);
 	renderStats();
 	showDialog(dialog);
 	return dialog;

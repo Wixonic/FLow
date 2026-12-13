@@ -441,7 +441,6 @@ export class FederationHandlers {
 
 		const template: Record<string, unknown> = {
 			type: "m.room.member",
-			room_id: room.roomIdentifier,
 			sender: userIdentifier,
 			state_key: userIdentifier,
 			content,
@@ -452,6 +451,8 @@ export class FederationHandlers {
 			unsigned: {},
 			signatures: {}
 		};
+
+		if (room.roomVersion !== "12") template.room_id = room.roomIdentifier;
 
 		return Response.json({
 			room_version: room.roomVersion,
@@ -467,7 +468,11 @@ export class FederationHandlers {
 			errcode: ErrorCode.NotFound
 		});
 
-		if (body.room_id !== room.roomIdentifier) throw new ErrorResponse("The join event belongs to another room.", {
+		if (room.roomVersion === "12") {
+			if (body.room_id !== undefined && body.room_id !== room.roomIdentifier) throw new ErrorResponse("The join event belongs to another room.", {
+				errcode: ErrorCode.BadJson
+			});
+		} else if (body.room_id !== room.roomIdentifier) throw new ErrorResponse("The join event belongs to another room.", {
 			errcode: ErrorCode.BadJson
 		});
 
@@ -606,6 +611,33 @@ export class FederationHandlers {
 		return Response.json(Encryption.claimOneTimeKeys(FederationHandlers.filterLocalUsers(requested)));
 	};
 
+	static async handleUserDevices(logger: Logger, server: unknown, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		await FederationHandlers.authenticate(request);
+
+		const userIdentifier = parameters.userIdentifier ?? "";
+		const parsed = Identifiers.parseUserIdentifier(userIdentifier);
+
+		if (!parsed || !Identifiers.isLocalServer(parsed.serverName)) throw new ErrorResponse("User is not hosted on this homeserver.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		return Response.json(Encryption.queryUserDevices(userIdentifier));
+	};
+
+	static async handleHierarchy(logger: Logger, server: unknown, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const { origin } = await FederationHandlers.authenticate(request);
+
+		const roomIdentifier = parameters.roomIdentifier ?? "";
+		const suggestedOnly = new URL(request.url).searchParams.get("suggested_only") === "true";
+		const hierarchy = Room.federationHierarchy(roomIdentifier, origin, suggestedOnly);
+
+		if (!hierarchy) throw new ErrorResponse("Unknown room.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return Response.json(hierarchy);
+	};
+
 	static async handleMediaDownload(logger: Logger, server: unknown, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
 		await FederationHandlers.authenticate(request);
 
@@ -691,38 +723,65 @@ export class FederationHandlers {
 				}
 
 				case "m.receipt": {
-					for (const [roomIdentifier, eventReceipts] of Object.entries(record)) {
-						if (typeof eventReceipts !== "object" || eventReceipts === null || Array.isArray(eventReceipts)) continue;
+					const applyReceipt = (roomIdentifier: string, userIdentifier: string, eventIdentifier: string, threadIdentifier: unknown): void => {
+						const parsed = Identifiers.parseUserIdentifier(userIdentifier);
 
-						for (const [eventIdentifier, receiptTypes] of Object.entries(eventReceipts as Record<string, unknown>)) {
-							if (typeof receiptTypes !== "object" || receiptTypes === null || Array.isArray(receiptTypes)) continue;
+						if (!parsed || parsed.serverName !== origin) return;
+						if (typeof threadIdentifier === "string" && threadIdentifier !== "main_room") return;
+						if (!Event.find(roomIdentifier, eventIdentifier)) return;
+						if (Room.membership(roomIdentifier, userIdentifier)?.membership !== "join") return;
 
-							for (const [receiptType, users] of Object.entries(receiptTypes as Record<string, unknown>)) {
-								// Only public read receipts travel over federation; private
-								// receipts (and any unknown/threaded types) are dropped.
+						User.ensureRemote(userIdentifier);
+
+						try {
+							Receipt.set(roomIdentifier, userIdentifier, "m.read", eventIdentifier);
+						} catch {
+							// The event may have been redacted or removed since the receipt was sent.
+						}
+					};
+
+					for (const [roomIdentifier, roomReceipts] of Object.entries(record)) {
+						if (typeof roomReceipts !== "object" || roomReceipts === null || Array.isArray(roomReceipts)) continue;
+
+						for (const [key, value] of Object.entries(roomReceipts as Record<string, unknown>)) {
+							if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+
+							// Current format: room -> receipt type -> user -> {event_ids, data}.
+							// Only public read receipts travel over federation; private
+							// receipts (and any unknown types) are dropped.
+							if (key === "m.read" || key === "m.read.private") {
+								if (key !== "m.read") continue;
+
+								for (const [userIdentifier, receipt] of Object.entries(value as Record<string, unknown>)) {
+									if (typeof receipt !== "object" || receipt === null || Array.isArray(receipt)) continue;
+
+									const receiptRecord = receipt as Record<string, unknown>;
+									const eventIdentifiers = receiptRecord.event_ids;
+									const data = typeof receiptRecord.data === "object" && receiptRecord.data !== null && !Array.isArray(receiptRecord.data)
+										? receiptRecord.data as Record<string, unknown>
+										: {};
+
+									if (!Array.isArray(eventIdentifiers)) continue;
+
+									for (const eventIdentifier of eventIdentifiers) {
+										if (typeof eventIdentifier === "string") applyReceipt(roomIdentifier, userIdentifier, eventIdentifier, data.thread_id);
+									}
+								}
+
+								continue;
+							}
+
+							// Legacy format: room -> event -> receipt type -> user -> {ts}.
+							for (const [receiptType, users] of Object.entries(value as Record<string, unknown>)) {
 								if (receiptType !== "m.read") continue;
 								if (typeof users !== "object" || users === null || Array.isArray(users)) continue;
 
 								for (const [userIdentifier, receiptContent] of Object.entries(users as Record<string, unknown>)) {
-									const parsed = Identifiers.parseUserIdentifier(userIdentifier);
+									const threadIdentifier = typeof receiptContent === "object" && receiptContent !== null && !Array.isArray(receiptContent)
+										? (receiptContent as Record<string, unknown>).thread_id
+										: undefined;
 
-									if (!parsed || parsed.serverName !== origin) continue;
-									if (!Event.find(roomIdentifier, eventIdentifier)) continue;
-									if (Room.membership(roomIdentifier, userIdentifier)?.membership !== "join") continue;
-
-									if (typeof receiptContent === "object" && receiptContent !== null && !Array.isArray(receiptContent)) {
-										const threadIdentifier = (receiptContent as Record<string, unknown>).thread_id;
-
-										if (typeof threadIdentifier === "string" && threadIdentifier !== "main_room") continue;
-									}
-
-									User.ensureRemote(userIdentifier);
-
-									try {
-										Receipt.set(roomIdentifier, userIdentifier, receiptType, eventIdentifier);
-									} catch {
-										// The event may have been redacted or removed since the receipt was sent.
-									}
+									applyReceipt(roomIdentifier, userIdentifier, key, threadIdentifier);
 								}
 							}
 						}

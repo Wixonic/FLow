@@ -740,6 +740,71 @@ export class Room extends BaseComponent {
 		return response;
 	};
 
+	static federationHierarchy(roomIdentifier: string, originServerName: string, suggestedOnly: boolean): Record<string, unknown> | null {
+		const rootInformation = Room.federationHierarchyInformation(roomIdentifier, originServerName);
+
+		if (!rootInformation) return null;
+
+		const state = Event.state(roomIdentifier);
+		const children: Array<Record<string, unknown>> = [];
+		const inaccessibleChildren: string[] = [];
+
+		for (const childIdentifier of Room.hierarchyChildIdentifiers(roomIdentifier, suggestedOnly)) {
+			const childInformation = Room.federationHierarchyInformation(childIdentifier, originServerName);
+
+			if (childInformation) children.push(childInformation);
+			else inaccessibleChildren.push(childIdentifier);
+		}
+
+		return {
+			room: {
+				...rootInformation,
+				children_state: Room.hierarchyChildrenState(state, suggestedOnly)
+			},
+			children,
+			inaccessible_children: inaccessibleChildren
+		};
+	};
+
+	private static federationHierarchyInformation(roomIdentifier: string, originServerName: string): Record<string, unknown> | null {
+		const room = Room.find(roomIdentifier);
+
+		if (!room) return null;
+
+		const state = Event.state(roomIdentifier);
+		const joinRulesEvent = state.get(Event.stateIdentifier("m.room.join_rules", ""));
+		const joinRule = typeof joinRulesEvent?.content.join_rule === "string" ? joinRulesEvent.content.join_rule : "invite";
+		const allowedRoomIdentifiers = Room.allowedRoomIdentifiers(joinRulesEvent);
+		const historyVisibility = state.get(Event.stateIdentifier("m.room.history_visibility", ""))?.content.history_visibility;
+		const hasOriginMember = (candidateRoomIdentifier: string): boolean => (
+			[...Room.members(candidateRoomIdentifier, "join"), ...Room.members(candidateRoomIdentifier, "invite")]
+				.some((event) => event.stateKey !== null && Identifiers.parseUserIdentifier(event.stateKey)?.serverName === originServerName)
+		);
+
+		const visible = hasOriginMember(roomIdentifier)
+			|| joinRule === "public"
+			|| joinRule === "knock"
+			|| joinRule === "knock_restricted"
+			|| historyVisibility === "world_readable"
+			|| allowedRoomIdentifiers.some((allowedRoomIdentifier) => hasOriginMember(allowedRoomIdentifier));
+
+		if (!visible) return null;
+
+		const information = Room.publicInformation(room);
+		const createEvent = state.get(Event.stateIdentifier("m.room.create", ""));
+		const encryptionEvent = state.get(Event.stateIdentifier("m.room.encryption", ""));
+		const roomType = createEvent?.content.type;
+		const encryption = encryptionEvent?.content.algorithm;
+
+		information.join_rule = joinRule;
+
+		if (typeof roomType === "string") information.room_type = roomType;
+		if (typeof encryption === "string") information.encryption = encryption;
+		if (allowedRoomIdentifiers.length > 0) information.allowed_room_ids = allowedRoomIdentifiers;
+
+		return information;
+	};
+
 	static hierarchyChildIdentifiers(roomIdentifier: string, suggestedOnly: boolean): string[] {
 		const children: Array<{ roomIdentifier: string; order: string }> = [];
 
@@ -809,7 +874,7 @@ export class Room extends BaseComponent {
 		return information;
 	};
 
-	private static hierarchyChildrenState(state: Map<string, Event>): Array<Record<string, unknown>> {
+	private static hierarchyChildrenState(state: Map<string, Event>, suggestedOnly: boolean = false): Array<Record<string, unknown>> {
 		const children: Array<Record<string, unknown>> = [];
 
 		for (const event of state.values()) {
@@ -818,6 +883,7 @@ export class Room extends BaseComponent {
 			const via = event.content.via;
 
 			if (!Array.isArray(via) || via.length === 0) continue;
+			if (suggestedOnly && event.content.suggested !== true) continue;
 
 			children.push({
 				type: event.type,

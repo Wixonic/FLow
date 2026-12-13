@@ -65,6 +65,25 @@ export const sortSpaceChildren = (children) => [...children].sort((a, b) => {
 	return compareStrings(a.roomId, b.roomId);
 }).map((child) => child.roomId);
 
+// Bump when server-side thumbnail generation changes: thumbnail
+// responses are cached for a year as immutable (HTTP cache), and the
+// media cache keys entries on the full URL, so without a versioned URL
+// clients would keep serving previously generated (e.g. garbled
+// animated) thumbnails indefinitely. Media endpoints ignore the extra
+// query parameter.
+export const THUMBNAIL_URL_VERSION = "2";
+
+export const versionedThumbnailUrl = (url) => {
+	if (!url) return null;
+	try {
+		const parsed = new URL(url);
+		parsed.searchParams.set("v", THUMBNAIL_URL_VERSION);
+		return parsed.href;
+	} catch {
+		return url;
+	}
+};
+
 const mxcToHttp = (client, mxcUrl, width = 64, height = 64) => {
 	if (!mxcUrl) return null;
 	if (!String(mxcUrl).startsWith("mxc://")) return String(mxcUrl);
@@ -73,7 +92,7 @@ const mxcToHttp = (client, mxcUrl, width = 64, height = 64) => {
 		// URLs answer 404 on current servers (e.g. matrix.org), while
 		// /_matrix/client/v1/media/* works. Media is loaded through the
 		// media cache, which sends the access token.
-		return client?.mxcUrlToHttp?.(mxcUrl, width, height, "crop", false, false, true) ?? null;
+		return versionedThumbnailUrl(client?.mxcUrlToHttp?.(mxcUrl, width, height, "crop", false, false, true) ?? null);
 	} catch {
 		return null;
 	}

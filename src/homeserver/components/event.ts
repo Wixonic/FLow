@@ -199,6 +199,8 @@ export class Event extends BaseComponent {
 	readonly hashes: Record<string, unknown>;
 	readonly signatures: Record<string, unknown>;
 
+	private static readonly roomVersionCache = new Map<string, string>();
+
 	private constructor(row: EventRow) {
 		super();
 
@@ -657,9 +659,16 @@ export class Event extends BaseComponent {
 	};
 
 	static roomVersionOf(roomIdentifier: string): string {
-		const row = database.connection.prepare("SELECT room_version FROM rooms WHERE room_identifier = ?").get(roomIdentifier) as unknown as { room_version: string } | undefined;
+		const cached = Event.roomVersionCache.get(roomIdentifier);
 
-		return row?.room_version ?? configuration.room.defaultVersion;
+		if (cached !== undefined) return cached;
+
+		const row = database.connection.prepare("SELECT room_version FROM rooms WHERE room_identifier = ?").get(roomIdentifier) as unknown as { room_version: string } | undefined;
+		const version = row?.room_version ?? configuration.room.defaultVersion;
+
+		if (row) Event.roomVersionCache.set(roomIdentifier, version);
+
+		return version;
 	};
 
 	static computeContentHash(event: Record<string, unknown>): string {
@@ -969,9 +978,9 @@ export class Event extends BaseComponent {
 	};
 
 	toFederationEvent(options: { includeEventIdentifier?: boolean } = {}): Record<string, unknown> {
-		const omitRoomIdentifier = this.type === "m.room.create"
-			&& this.content.room_version === "12"
-			&& this.eventIdentifier === `$${this.roomIdentifier.slice(1)}`;
+		// Room version 12 PDUs never carry room_id; peers derive it from the
+		// create event reference hash.
+		const omitRoomIdentifier = Event.roomVersionOf(this.roomIdentifier) === "12";
 		const event: Record<string, unknown> = {
 			type: this.type,
 			sender: this.sender,

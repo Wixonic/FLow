@@ -125,7 +125,10 @@ const extensionByContentType: Readonly<Record<string, string>> = Object.freeze({
 const thumbnailExtensionByContentType: Readonly<Record<string, string>> = Object.freeze({
 	"image/avif": "jpg",
 	"image/bmp": "jpg",
-	"image/gif": "png",
+	// Animated formats keep their format so the animation survives
+	// thumbnailing (composited via -coalesce, see generateThumbnail);
+	// every other format collapses to a single still frame.
+	"image/gif": "gif",
 	"image/heic": "jpg",
 	"image/heif": "jpg",
 	"image/jpeg": "jpg",
@@ -135,6 +138,7 @@ const thumbnailExtensionByContentType: Readonly<Record<string, string>> = Object
 });
 
 const thumbnailContentTypeByExtension: Readonly<Record<string, string>> = Object.freeze({
+	"gif": "image/gif",
 	"jpg": "image/jpeg",
 	"png": "image/png",
 	"webp": "image/webp"
@@ -468,7 +472,12 @@ export class Media {
 
 		const relativePath = path.join(media.media_identifier.slice(0, 2), `${media.media_identifier}_${width}x${height}_${method}.${extension}`);
 		const absolutePath = Media.thumbnailAbsolutePath(relativePath);
-		const temporaryPath = `${absolutePath}.tmp-${Media.randomIdentifier()}`;
+		// The temporary name keeps the target extension: ImageMagick picks
+		// the output coder from the extension, so a suffix after it made
+		// e.g. GIF thumbnails come out as GIF bytes served as image/png
+		// (and AVIF/BMP/TIFF/HEIC thumbnails as their source format
+		// served as image/jpeg).
+		const temporaryPath = path.join(path.dirname(absolutePath), `${Media.randomIdentifier()}.tmp.${extension}`);
 		let framePath: string | undefined;
 
 		try {
@@ -484,16 +493,33 @@ export class Media {
 				sourcePath = framePath;
 			}
 
+			// Animated images store per-frame deltas (sub-rectangles with
+			// offsets/disposal), so resizing an un-coalesced frame scales
+			// and crops the delta itself instead of the composited frame
+			// and the animation is torn apart. Coalesce first; formats
+			// that can only hold one frame (png/jpeg output) then keep
+			// the first composited frame, animated formats (gif/webp)
+			// are re-optimised back into delta frames after resizing.
+			const preservesAnimation = extension === "gif" || extension === "webp";
+
 			const argumentsList = Media.imagemagickArguments()
 				.concat([
 					sourcePath,
-					"-auto-orient",
-					"-strip",
-					"-thumbnail",
-					method === "crop" ? `${width}x${height}^` : `${width}x${height}`
+					"-coalesce"
 				]);
 
+			if (!preservesAnimation) argumentsList.push("-delete", "1--1");
+
+			argumentsList.push(
+				"-auto-orient",
+				"-strip",
+				"-thumbnail",
+				method === "crop" ? `${width}x${height}^` : `${width}x${height}`
+			);
+
 			if (method === "crop") argumentsList.push("-gravity", "center", "-extent", `${width}x${height}`);
+
+			if (preservesAnimation) argumentsList.push("-layers", "Optimize");
 
 			argumentsList.push(
 				"-quality", String(configuration.media.imageQuality),
@@ -1154,13 +1180,17 @@ export class Media {
 
 	private static async identify(filePath: string): Promise<MediaDimensions | undefined> {
 		try {
+			// Only the first frame: for animated images `-format` prints
+			// one "%w %h" per (delta) frame with no separator, so parsing
+			// the whole output yields nonsense dimensions (and can trip
+			// the pixel limit on legitimate animated uploads).
 			const result = await Media.runImageMagick([
 				"identify",
 				"-ping",
 				...Media.imagemagickArguments(),
 				"-format",
 				"%w %h",
-				filePath
+				`${filePath}[0]`
 			]);
 
 			const [widthText, heightText] = result.stdout.trim().split(/\s+/);
@@ -1185,8 +1215,13 @@ export class Media {
 		if (!extension) return undefined;
 
 		const outputPath = path.join(Media.temporaryDirectory, `${Media.randomIdentifier()}.${extension}`);
+		// Coalesce so animated deltas are resized as composited frames
+		// (see generateThumbnail); max-dimension resizing is a no-op for
+		// most images, but an un-coalesced shrink garbles every frame
+		// after the first.
 		const argumentsList = Media.imagemagickArguments().concat([
 			filePath,
+			"-coalesce",
 			"-auto-orient",
 			"-strip"
 		]);
@@ -1194,7 +1229,12 @@ export class Media {
 		if (contentType === "image/png" || contentType === "image/gif") argumentsList.push("-define", "png:compression-level=9");
 
 		argumentsList.push(
-			"-resize", `${configuration.media.maximumImageDimension}x${configuration.media.maximumImageDimension}>`,
+			"-resize", `${configuration.media.maximumImageDimension}x${configuration.media.maximumImageDimension}>`
+		);
+
+		if (contentType === "image/gif" || contentType === "image/webp") argumentsList.push("-layers", "Optimize");
+
+		argumentsList.push(
 			"-quality", String(configuration.media.imageQuality),
 			outputPath
 		);

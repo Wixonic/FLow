@@ -29,6 +29,14 @@ This starts the surrounding `Server` process in development mode:
 | `3073` | Matrix homeserver, `/.well-known/matrix/client`, and `/.well-known/matrix/server` (`http://localhost:3073`) |
 | `1200` | `Server` host router |
 
+To serve the website/client locally, from the same `src/` directory:
+
+```sh
+npm run website
+```
+
+This delegates to the sibling `Website` repository (checked out next to FLow, with `firebase` on `PATH`): Eleventy builds every site and the Firebase Hosting emulator serves them. The FLow site (landing page and `/app` client) is the `flow` target on `http://127.0.0.1:2011`. A locally served page talks to the homeserver selected in the sign-in form — by default `flow.wixonic.fr`, resolved through `/.well-known/matrix/client` to the production API. Run `npm run dev:homeserver` alongside and pick Custom `localhost:3073` in the form for a fully local stack.
+
 In production the same process listens on `443` with the wildcard certificate and routes by `Host` header:
 
 - `api.flow.wixonic.fr` → homeserver (`/_matrix/*`)

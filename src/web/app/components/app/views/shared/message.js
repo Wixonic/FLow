@@ -1,4 +1,5 @@
 import { mediaCache } from "../../../../scripts/lib/media-cache.js";
+import { versionedThumbnailUrl } from "../../../../scripts/matrix/mapping.js";
 import { store } from "../../../../scripts/matrix/store.js";
 
 import { avatarFallback, hueOf, initialsOf } from "./user.js";
@@ -119,7 +120,7 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 		const client = store.client;
 		let thumbnailUrl = null;
 		try {
-			thumbnailUrl = client?.mxcUrlToHttp?.(message.file.mxcUrl, 640, 480, "scale", false, false, true) ?? null;
+			thumbnailUrl = versionedThumbnailUrl(client?.mxcUrlToHttp?.(message.file.mxcUrl, 640, 480, "scale", false, false, true) ?? null);
 		} catch {
 			thumbnailUrl = null;
 		}

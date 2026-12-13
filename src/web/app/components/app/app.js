@@ -25,7 +25,6 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	const main = container.querySelector("main");
 	const spacesContainer = container.querySelector(".sidebar .spaces");
 	const directMessagesButton = container.querySelector("#direct-messages");
-	const logoutButton = container.querySelector("#logout");
 	const settingsButton = container.querySelector("#settings");
 
 	container.querySelectorAll("[data-icon]").forEach((element) => {
@@ -133,7 +132,7 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	};
 	directMessagesButton?.addEventListener("click", handleDirectMessagesClick);
 
-	// Create Space / Explore Rooms have no views yet (same dead ends Mercury shipped) — tooltips only, deliberately unwired. Settings opens the media-cache storage panel.
+	// Create Space / Explore Rooms have no views yet (same dead ends Mercury shipped) — tooltips only, deliberately unwired. Settings opens the media-cache storage panel (log out included).
 
 	const selectionValid = () => {
 		if (!store.ready) return true;
@@ -171,9 +170,9 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	});
 
 	const handleLogoutClick = () => onLogout?.(client);
-	logoutButton?.addEventListener("click", handleLogoutClick);
 
-	const handleSettingsClick = () => void openStorageSettings(mediaCache);
+	// Log out lives in the settings panel, not the you-bar toolbar.
+	const handleSettingsClick = () => void openStorageSettings(mediaCache, { onLogout: handleLogoutClick });
 	settingsButton?.addEventListener("click", handleSettingsClick);
 
 	updateSelfBar();
@@ -184,7 +183,6 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	return () => {
 		unsubscribe();
 		directMessagesButton?.removeEventListener("click", handleDirectMessagesClick);
-		logoutButton?.removeEventListener("click", handleLogoutClick);
 		settingsButton?.removeEventListener("click", handleSettingsClick);
 		currentCleanup?.();
 		currentCleanup = null;

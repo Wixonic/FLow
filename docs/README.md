@@ -53,6 +53,7 @@ The development server listens on:
 
 - `http://localhost:3073` — Matrix homeserver, `/.well-known/matrix/client`, `/.well-known/matrix/server`.
 - `http://localhost:1200` — the surrounding `Server` host router.
+- `http://127.0.0.1:2011` — website/client (`npm run website`, which delegates to the sibling `Website` repository).
 
 To connect Element:
 

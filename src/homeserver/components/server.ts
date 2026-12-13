@@ -77,6 +77,7 @@ export class Server extends BaseComponent {
 		Route.post("/_matrix/client/v3/keys/device_signing/upload", Server.handleDeviceSigningUpload),
 		Route.post("/_matrix/client/v3/keys/signatures/upload", Server.handleSignaturesUpload),
 		Route.get("/_matrix/client/v3/room_keys/version", Server.handleGetRoomKeysVersion),
+		Route.get("/_matrix/client/v3/room_keys/version/:version", Server.handleGetRoomKeysVersion),
 		Route.post("/_matrix/client/v3/room_keys/version", Server.handleCreateRoomKeysVersion),
 		Route.put("/_matrix/client/v3/room_keys/version/:version", Server.handleUpdateRoomKeysVersion),
 		Route.delete("/_matrix/client/v3/room_keys/version/:version", Server.handleDeleteRoomKeysVersion),
@@ -109,6 +110,9 @@ export class Server extends BaseComponent {
 		Route.put("/_matrix/federation/v2/invite/:roomIdentifier/:eventIdentifier", FederationHandlers.handleInvite, true, false),
 		Route.post("/_matrix/federation/v1/user/keys/query", FederationHandlers.handleKeysQuery, true, false),
 		Route.post("/_matrix/federation/v1/user/keys/claim", FederationHandlers.handleKeysClaim, true, false),
+		Route.get("/_matrix/federation/v1/user/devices/:userIdentifier", FederationHandlers.handleUserDevices, true, false),
+		Route.get("/_matrix/federation/v1/hierarchy/:roomIdentifier", FederationHandlers.handleHierarchy, true, false),
+		Route.get("/_matrix/federation/unstable/org.matrix.msc2946/hierarchy/:roomIdentifier", FederationHandlers.handleHierarchy, true, false),
 		Route.get("/_matrix/federation/v1/media/download/:mediaIdentifier", FederationHandlers.handleMediaDownload, true, false),
 		Route.get("/_matrix/federation/v1/media/download/:mediaIdentifier/:fileName", FederationHandlers.handleMediaDownload, true, false),
 		Route.get("/_matrix/federation/v1/media/thumbnail/:mediaIdentifier", FederationHandlers.handleMediaThumbnail, true, false),
@@ -1001,10 +1005,10 @@ export class Server extends BaseComponent {
 		return Response.json({});
 	};
 
-	private static handleGetRoomKeysVersion(logger: Logger, server: Server, request: HomeserverRequest): Response {
+	private static handleGetRoomKeysVersion(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
 		const client = Client.require(request);
 		const url = new URL(request.url);
-		const version = url.searchParams.get("version") || undefined;
+		const version = parameters.version || url.searchParams.get("version") || undefined;
 
 		return Response.json(Encryption.readRoomKeyVersion(client.userIdentifier, version));
 	};
@@ -1992,11 +1996,15 @@ export class Server extends BaseComponent {
 	};
 
 	private static broadcastReceipt(logger: Logger, roomIdentifier: string, userIdentifier: string, receiptType: string, eventIdentifier: string): void {
+		// The federation receipt EDU format is room -> receipt type -> user ->
+		// {event_ids, data}; the room -> event -> type -> user shape is only
+		// used in client /sync responses and is rejected by peer servers.
 		void Federation.broadcastEdu(roomIdentifier, "m.receipt", {
 			[roomIdentifier]: {
-				[eventIdentifier]: {
-					[receiptType]: {
-						[userIdentifier]: {
+				[receiptType]: {
+					[userIdentifier]: {
+						event_ids: [eventIdentifier],
+						data: {
 							ts: Date.now()
 						}
 					}

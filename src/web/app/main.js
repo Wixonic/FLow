@@ -4,6 +4,7 @@ import { renderApp } from "./components/app/app.js";
 import { renderAuth } from "./components/auth/auth.js";
 import { configureMediaCache, createFetchBytes, createLocalKeyProvider, mediaCache } from "./scripts/lib/media-cache.js";
 import { maybeShowEncryptionPopup, maybeShowQuotaPopup } from "./scripts/lib/media-cache-ui.js";
+import { maybeShowRecoveryUnlock } from "./scripts/lib/recovery-ui.js";
 import { clearSession, loadSession, logout, restoreSession } from "./scripts/matrix/client.js";
 import { store } from "./scripts/matrix/store.js";
 
@@ -28,6 +29,7 @@ addEventListener("DOMContentLoaded", async () => {
 			onSuccess: async ({ client, session: nextSession }) => {
 				await configureCacheForSession(nextSession);
 				renderApp(container, { client, session: nextSession, onLogout: handleLogout });
+				void maybeShowRecoveryUnlock(client);
 			}
 		});
 	};
@@ -43,6 +45,7 @@ addEventListener("DOMContentLoaded", async () => {
 		await configureCacheForSession(session);
 		container.querySelector(".auth")?.remove();
 		renderApp(container, { client, session, onLogout: handleLogout });
+		void maybeShowRecoveryUnlock(client);
 	} catch (error) {
 		console.error("flow: session restore failed", error);
 		if (error?.httpStatus === 401 || error?.status === 401) clearSession();

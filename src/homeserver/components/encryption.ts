@@ -231,6 +231,48 @@ export class Encryption extends BaseComponent {
 		};
 	};
 
+	static queryUserDevices(userIdentifier: string): Record<string, unknown> {
+		const rows = database.connection.prepare(`
+			SELECT k.device_identifier, k.content, d.display_name
+			FROM e2ee_device_keys k
+			LEFT JOIN devices d ON d.user_identifier = k.user_identifier AND d.device_identifier = k.device_identifier
+			WHERE k.user_identifier = ?
+			ORDER BY k.device_identifier
+		`).all(userIdentifier) as unknown as DeviceKeyRow[];
+
+		const devices = rows.map((row) => {
+			const device: Record<string, unknown> = {
+				device_id: row.device_identifier,
+				keys: parseStoredJsonObject(row.content)
+			};
+
+			if (row.display_name !== null) device.device_display_name = row.display_name;
+
+			return device;
+		});
+
+		const crossSigningRows = database.connection.prepare(`
+			SELECT key_type, content
+			FROM e2ee_cross_signing
+			WHERE user_identifier = ?
+		`).all(userIdentifier) as unknown as CrossSigningRow[];
+		let masterKey: Record<string, unknown> | null = null;
+		let selfSigningKey: Record<string, unknown> | null = null;
+
+		for (const row of crossSigningRows) {
+			if (row.key_type === "master") masterKey = parseStoredJsonObject(row.content);
+			else if (row.key_type === "self_signing") selfSigningKey = parseStoredJsonObject(row.content);
+		}
+
+		return {
+			user_id: userIdentifier,
+			stream_id: stream.current(),
+			devices,
+			master_key: masterKey,
+			self_signing_key: selfSigningKey
+		};
+	};
+
 	static claimOneTimeKeys(requestedKeys: Record<string, unknown>): Record<string, unknown> {
 		const claimedKeys: Record<string, Record<string, unknown>> = {};
 

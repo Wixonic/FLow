@@ -1,14 +1,111 @@
 dialog.media-cache-dialog {
-	border: 1px solid hsla(var(--text), 15%);
+	/* Fallbacks mirror .flow-app's variables (main.css) so the dialog
+	   stays opaque even when mounted outside .flow-app. */
+	border: 1px solid hsla(var(--text, 0, 0%, 100%), 15%);
 	border-radius: 0.75rem;
 	padding: 1.25rem 1.5rem;
-	max-width: 26rem;
-	background: hsl(var(--background-front));
-	color: hsl(var(--text));
+	width: min(26rem, calc(100vw - 2rem));
+	max-height: calc(100vh - 2rem);
+	overflow: auto;
+	background: hsl(var(--background-front, 225, 6%, 13%));
+	color: hsl(var(--text, 0, 0%, 100%));
+
+	font-family: inherit;
 }
 
 dialog.media-cache-dialog::backdrop {
-	background: hsla(var(--background), 70%);
+	background: hsla(var(--background, 225, 0%, 0%), 70%);
+}
+
+.media-cache-dialog button {
+	padding: 0.45rem 0.95rem;
+
+	background: hsla(var(--text, 0, 0%, 100%), 8%);
+	color: inherit;
+
+	border: 1px solid hsla(var(--text, 0, 0%, 100%), 25%);
+	border-radius: 999px;
+
+	cursor: pointer;
+}
+
+.media-cache-dialog button:hover {
+	background: hsla(var(--text, 0, 0%, 100%), 16%);
+}
+
+.media-cache-dialog .media-cache-primary {
+	background: hsl(var(--text, 0, 0%, 100%));
+	color: hsl(var(--background, 225, 0%, 0%));
+}
+
+.media-cache-dialog .media-cache-danger {
+	color: hsl(10, 100%, 74%);
+	border-color: hsla(10, 100%, 65%, 45%);
+}
+
+.media-cache-dialog .media-cache-account {
+	margin-top: 0.5rem;
+	padding-top: 1rem;
+
+	border-top: 1px solid hsla(var(--text, 0, 0%, 100%), 15%);
+}
+
+.media-cache-controls label {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 1rem;
+}
+
+/* Recovery label wraps only its input: stack text above the field
+   instead of squeezing it beside a full-width input. */
+.recovery-dialog .media-cache-controls label {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 0.4rem;
+}
+
+.media-cache-dialog input[type="password"] {
+	width: 100%;
+	padding: 0.45rem 0.6rem;
+
+	background: hsl(var(--background, 225, 0%, 0%));
+	color: inherit;
+
+	border: 1px solid hsla(var(--text, 0, 0%, 100%), 25%);
+	border-radius: 0.4rem;
+
+	font: inherit;
+
+	appearance: auto;
+}
+
+.media-cache-dialog .media-cache-error {
+	color: hsl(10, 100%, 74%);
+	font-size: 0.9rem;
+}
+
+.media-cache-dialog select {
+	padding: 0.3rem 0.5rem;
+
+	background: hsl(var(--background, 225, 0%, 0%));
+	color: inherit;
+
+	border: 1px solid hsla(var(--text, 0, 0%, 100%), 25%);
+	border-radius: 0.4rem;
+
+	/* .flow-app * strips native appearance; restore the dropdown. */
+	appearance: auto;
+}
+
+.media-cache-dialog input[type="checkbox"] {
+	width: 1rem;
+	height: 1rem;
+
+	accent-color: hsl(var(--text, 0, 0%, 100%));
+
+	/* See select above: keep the native checkbox visible. */
+	appearance: auto;
 }
 
 .media-cache-dialog h2 {

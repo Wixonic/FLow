@@ -198,6 +198,9 @@ PUT  /_matrix/federation/v2/send_join/:roomIdentifier/:eventIdentifier
 PUT  /_matrix/federation/v2/invite/:roomIdentifier/:eventIdentifier
 POST /_matrix/federation/v1/user/keys/query
 POST /_matrix/federation/v1/user/keys/claim
+GET  /_matrix/federation/v1/user/devices/:userIdentifier
+GET  /_matrix/federation/v1/hierarchy/:roomIdentifier
+GET  /_matrix/federation/unstable/org.matrix.msc2946/hierarchy/:roomIdentifier
 GET  /_matrix/federation/v1/media/download/:mediaIdentifier
 GET  /_matrix/federation/v1/media/download/:mediaIdentifier/:fileName
 GET  /_matrix/federation/v1/media/thumbnail/:mediaIdentifier

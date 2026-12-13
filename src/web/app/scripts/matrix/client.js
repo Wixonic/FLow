@@ -1,5 +1,9 @@
 import { createClient, IndexedDBStore, preloadRustCrypto } from "matrix-js-sdk";
 import { initAsync } from "@matrix-org/matrix-sdk-crypto-wasm";
+// Not re-exported from the SDK entry point in this version; deep imports
+// (the package has no "exports" map) keep recovery-key decoding exact.
+import { deriveRecoveryKeyFromPassphrase } from "matrix-js-sdk/lib/crypto-api/key-passphrase.js";
+import { decodeRecoveryKey } from "matrix-js-sdk/lib/crypto-api/recovery-key.js";
 
 // The WASM is copied to /app/pkg/ at Website build time (see .eleventy.js
 // eleventy.after). Pass its URL explicitly: once bundled, the SDK's default
@@ -43,19 +47,158 @@ export const clearSession = () => {
 	}
 };
 
-const isLocalPage = ["localhost", "127.0.0.1"].includes(globalThis.location.hostname);
+// -- Secret storage (recovery key) --------------------------------------
+//
+// The account's megolm key backup is encrypted with a backup key kept
+// in server-side secret storage under the default recovery key. The
+// SDK asks for that key through the cryptoCallbacks below; we cache it
+// in sessionStorage (tab-scoped: survives reloads, gone when the tab
+// closes) so the user only has to unlock once per tab session. The
+// restored room keys themselves live in the crypto IndexedDB store.
+
+const SECRET_KEY_STORAGE_KEY = "flow.secretStorageKey.v1";
+
+let cachedSecretStorageKey = null; // { keyId, key: Uint8Array } | null
+
+const readStoredSecretStorageKey = () => {
+	try {
+		const raw = globalThis.sessionStorage?.getItem(SECRET_KEY_STORAGE_KEY);
+		if (!raw) return null;
+		const { keyId, key } = JSON.parse(raw);
+		if (typeof keyId !== "string" || typeof key !== "string") return null;
+		return { keyId, key: Uint8Array.from(atob(key), (char) => char.charCodeAt(0)) };
+	} catch {
+		return null;
+	}
+};
+
+const cacheSecretStorageKeyBytes = (keyId, key) => {
+	cachedSecretStorageKey = { keyId, key };
+	try {
+		globalThis.sessionStorage?.setItem(SECRET_KEY_STORAGE_KEY, JSON.stringify({
+			keyId,
+			key: btoa(String.fromCharCode(...key))
+		}));
+	} catch {
+		// In-memory cache above still serves this page load.
+	}
+};
+
+const clearSecretStorageKey = () => {
+	cachedSecretStorageKey = null;
+	try {
+		globalThis.sessionStorage?.removeItem(SECRET_KEY_STORAGE_KEY);
+	} catch {
+		// Ignore.
+	}
+};
+
+const cryptoCallbacks = {
+	getSecretStorageKey: async ({ keys }) => {
+		cachedSecretStorageKey ??= readStoredSecretStorageKey();
+		if (cachedSecretStorageKey && keys[cachedSecretStorageKey.keyId]) {
+			return [cachedSecretStorageKey.keyId, cachedSecretStorageKey.key];
+		}
+		return null;
+	},
+	cacheSecretStorageKey: (keyId, _keyInfo, key) => {
+		cacheSecretStorageKeyBytes(keyId, key);
+	}
+};
+
+// E2EE unlock state: whether secret storage can be used right now, and
+// whether a key backup exists to restore. Null when crypto is absent.
+export const getSecretStorageState = async (client) => {
+	const crypto = client?.getCrypto?.();
+	if (!crypto) return null;
+	const [status, check] = await Promise.all([
+		crypto.getSecretStorageStatus(),
+		crypto.checkKeyBackupAndEnable().catch(() => null)
+	]);
+	return {
+		ready: status.ready,
+		defaultKeyId: status.defaultKeyId,
+		backupVersion: check?.backupInfo?.version ?? null,
+		// True once the backup decryption key is in the local crypto
+		// store (unlocked in a previous session): secret-storage
+		// "ready" above only means the secrets exist server-side.
+		hasBackupKey: check?.trustInfo?.matchesDecryptionKey ?? false
+	};
+};
+
+// Accept either a recovery key (Matrix key representation, detected by
+// a successful decode incl. checksum) or a passphrase to derive from
+// the default key's PBKDF2 parameters.
+const secretStorageKeyFromInput = async (client, input) => {
+	const trimmed = input.trim();
+	try {
+		return decodeRecoveryKey(trimmed);
+	} catch {
+		// Not a recovery key: treat as passphrase.
+	}
+	const crypto = client.getCrypto();
+	const defaultKeyId = await client.secretStorage.getDefaultKeyId();
+	const tuple = defaultKeyId ? await client.secretStorage.getKey(defaultKeyId) : null;
+	const passphraseInfo = tuple?.[1]?.passphrase;
+	if (!crypto || !passphraseInfo) {
+		throw new Error("This account has no passphrase-based recovery set up. Enter the recovery key instead.");
+	}
+	return deriveRecoveryKeyFromPassphrase(trimmed, passphraseInfo.salt, passphraseInfo.iterations, passphraseInfo.bits ?? 256);
+};
+
+// Validate the key against the default secret-storage key description,
+// cache it for the SDK callbacks, load the backup decryption key from
+// secret storage, then download and import the backed-up room keys so
+// previously undecryptable timeline events become readable.
+export const unlockSecretStorage = async (client, input, { onProgress } = {}) => {
+	const crypto = client?.getCrypto?.();
+	if (!crypto) throw new Error("Encryption is not available on this client.");
+
+	const defaultKeyId = await client.secretStorage.getDefaultKeyId();
+	if (!defaultKeyId) throw new Error("No recovery key is set up for this account.");
+
+	const keyBytes = await secretStorageKeyFromInput(client, input);
+
+	const tuple = await client.secretStorage.getKey(defaultKeyId);
+	if (tuple?.[1] && !(await client.secretStorage.checkKey(keyBytes, tuple[1]))) {
+		throw new Error("Incorrect recovery key or passphrase.");
+	}
+
+	cacheSecretStorageKeyBytes(defaultKeyId, keyBytes);
+	try {
+		await crypto.loadSessionBackupPrivateKeyFromSecretStorage();
+	} catch (error) {
+		clearSecretStorageKey();
+		throw error;
+	}
+
+	return crypto.restoreKeyBackup({
+		progressCallback: (stage) => onProgress?.(stage?.total ?? stage?.numKeys ?? null)
+	});
+};
+
+// Silent path on later loads in the same tab: a cached key from
+// sessionStorage is loaded into the crypto store (which then enables
+// automatic per-key backup restore on decryption failures) without
+// prompting. Returns false when no usable key is cached.
+export const tryUnlockSecretStorageFromCache = async (client) => {
+	const crypto = client?.getCrypto?.();
+	if (!crypto) return false;
+	cachedSecretStorageKey ??= readStoredSecretStorageKey();
+	if (!cachedSecretStorageKey) return false;
+	try {
+		await crypto.loadSessionBackupPrivateKeyFromSecretStorage();
+		return true;
+	} catch {
+		clearSecretStorageKey();
+		return false;
+	}
+};
 
 // Resolve a preset/server name/URL to a client base URL, following
 // .well-known/matrix/client where possible.
 const resolveBaseUrl = async (rawValue) => {
 	const value = rawValue.trim().replace(/\/+$/, "");
-
-	if (value === "flow.wixonic.fr") {
-		// In production flow.wixonic.fr is fronted by Firebase and does not
-		// serve .well-known yet; the API lives on api.flow.wixonic.fr. When
-		// developing locally the FLow homeserver runs on localhost:3073.
-		return isLocalPage ? "http://localhost:3073" : "https://api.flow.wixonic.fr";
-	}
 
 	let base = value;
 	if (!/^https?:\/\//.test(base)) {
@@ -109,7 +252,8 @@ const createAuthedClient = async ({ baseUrl, accessToken, userId, deviceId }) =>
 		accessToken,
 		userId,
 		deviceId,
-		store
+		store,
+		cryptoCallbacks
 	});
 	await store.startup();
 	await preloadCrypto();
@@ -155,6 +299,7 @@ export const restoreSession = async (session) => {
 };
 
 export const logout = async (client) => {
+	clearSecretStorageKey();
 	try {
 		// Stop polling first so a revoked token does not spin /sync.
 		client?.stopClient();

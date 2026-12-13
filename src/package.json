@@ -19,6 +19,7 @@
 	"scripts": {
 		"homeserver": "npm run start --workspace=homeserver",
 		"dev:homeserver": "npm run dev:start --workspace=homeserver",
+		"website": "npm run start --workspace=web",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {},
