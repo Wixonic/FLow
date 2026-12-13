@@ -26,7 +26,16 @@ interface LastReadRow {
 
 export class Receipt {
 	static set(roomIdentifier: string, userIdentifier: string, receiptType: string, eventIdentifier: string): void {
-		Event.require(roomIdentifier, eventIdentifier);
+		const event = Event.require(roomIdentifier, eventIdentifier);
+		const existing = database.connection.prepare(`
+			SELECT r.event_identifier AS event_identifier, e.stream_ordering AS stream_ordering
+			FROM receipts r
+			LEFT JOIN events e ON e.event_identifier = r.event_identifier
+			WHERE r.room_identifier = ? AND r.user_identifier = ? AND r.receipt_type = ?
+		`).get(roomIdentifier, userIdentifier, receiptType) as unknown as { event_identifier: string; stream_ordering: number | null } | undefined;
+
+		// Duplicate or regressing receipts must not churn sync streams.
+		if (existing && (existing.event_identifier === eventIdentifier || (existing.stream_ordering !== null && Number(existing.stream_ordering) >= event.streamOrdering))) return;
 
 		database.transaction(() => {
 			const streamOrdering = stream.next();
@@ -43,24 +52,29 @@ export class Receipt {
 		changeNotifier.notify();
 	};
 
-	static list(roomIdentifier: string, sinceExclusive: number | undefined, untilInclusive: number): ReceiptInformation[] {
-		const rows = sinceExclusive === undefined
-			? database.connection.prepare(`
-				SELECT r.user_identifier, r.receipt_type, r.event_identifier, r.stream_ordering, e.origin_server_ts
-				FROM receipts r
-				JOIN events e ON e.event_identifier = r.event_identifier
-				WHERE r.room_identifier = ? AND r.stream_ordering <= ?
-				ORDER BY r.stream_ordering
-			`).all(roomIdentifier, untilInclusive) as unknown as ReceiptInformation[]
-			: database.connection.prepare(`
-				SELECT r.user_identifier, r.receipt_type, r.event_identifier, r.stream_ordering, e.origin_server_ts
-				FROM receipts r
-				JOIN events e ON e.event_identifier = r.event_identifier
-				WHERE r.room_identifier = ? AND r.stream_ordering > ? AND r.stream_ordering <= ?
-				ORDER BY r.stream_ordering
-			`).all(roomIdentifier, sinceExclusive, untilInclusive) as unknown as ReceiptInformation[];
+	static list(roomIdentifier: string, sinceExclusive: number | undefined, untilInclusive: number, viewerIdentifier?: string): ReceiptInformation[] {
+		// Private receipts are only visible to their owner; public receipts to everyone in the room.
+		const conditions: string[] = [
+			"r.room_identifier = ?",
+			"(r.receipt_type = 'm.read' OR (r.receipt_type = 'm.read.private' AND r.user_identifier = ?))"
+		];
+		const parameters: Array<string | number> = [roomIdentifier, viewerIdentifier ?? ""];
 
-		return rows;
+		if (sinceExclusive !== undefined) {
+			conditions.push("r.stream_ordering > ?");
+			parameters.push(sinceExclusive);
+		}
+
+		conditions.push("r.stream_ordering <= ?");
+		parameters.push(untilInclusive);
+
+		return database.connection.prepare(`
+			SELECT r.user_identifier, r.receipt_type, r.event_identifier, r.stream_ordering, e.origin_server_ts
+			FROM receipts r
+			JOIN events e ON e.event_identifier = r.event_identifier
+			WHERE ${conditions.join(" AND ")}
+			ORDER BY r.stream_ordering
+		`).all(...parameters) as unknown as ReceiptInformation[];
 	};
 
 	static lastRead(roomIdentifier: string, userIdentifier: string): number {

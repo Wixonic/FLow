@@ -109,7 +109,6 @@ export class Server extends BaseComponent {
 		Route.put("/_matrix/federation/v2/invite/:roomIdentifier/:eventIdentifier", FederationHandlers.handleInvite, true, false),
 		Route.post("/_matrix/federation/v1/user/keys/query", FederationHandlers.handleKeysQuery, true, false),
 		Route.post("/_matrix/federation/v1/user/keys/claim", FederationHandlers.handleKeysClaim, true, false),
-		Route.put("/_matrix/federation/v1/sendToDevice/:eventType/:transactionIdentifier", FederationHandlers.handleSendToDevice, true, false),
 		Route.get("/_matrix/federation/v1/media/download/:mediaIdentifier", FederationHandlers.handleMediaDownload, true, false),
 		Route.get("/_matrix/federation/v1/media/download/:mediaIdentifier/:fileName", FederationHandlers.handleMediaDownload, true, false),
 		Route.get("/_matrix/federation/v1/media/thumbnail/:mediaIdentifier", FederationHandlers.handleMediaThumbnail, true, false),
@@ -948,7 +947,7 @@ export class Server extends BaseComponent {
 		const localResponse = Encryption.queryDeviceKeys(local, client.userIdentifier);
 		const remoteResponse = Object.keys(remote).length === 0 ? {} : await Federation.queryKeys(remote);
 
-		return Response.json(Server.mergeKeyResponses(localResponse, remoteResponse));
+		return Response.json(Server.mergeKeyResponses(localResponse, remoteResponse, ["device_keys", "master_keys", "self_signing_keys", "user_signing_keys"]));
 	};
 
 	private static async handleKeysClaim(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
@@ -960,7 +959,7 @@ export class Server extends BaseComponent {
 		const localResponse = Encryption.claimOneTimeKeys(local);
 		const remoteResponse = Object.keys(remote).length === 0 ? {} : await Federation.claimKeys(remote);
 
-		return Response.json(Server.mergeKeyResponses(localResponse, remoteResponse));
+		return Response.json(Server.mergeKeyResponses(localResponse, remoteResponse, ["one_time_keys"]));
 	};
 
 	private static async handleSendToDevice(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
@@ -1957,22 +1956,37 @@ export class Server extends BaseComponent {
 		};
 	};
 
-	private static mergeKeyResponses(local: Record<string, unknown>, remote: Record<string, unknown>): Record<string, unknown> {
-		const merged: Record<string, unknown> = {
-			...local
-		};
+	private static mergeKeyResponses(local: Record<string, unknown>, remote: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
+		const readObjectField = (source: Record<string, unknown>, field: string): Record<string, unknown> => (
+			typeof source[field] === "object" && source[field] !== null && !Array.isArray(source[field]) ? source[field] as Record<string, unknown> : {}
+		);
+		const merged: Record<string, unknown> = {};
 
-		for (const field of ["device_keys", "master_keys", "self_signing_keys", "user_signing_keys", "one_time_keys"]) {
-			const localValue = typeof local[field] === "object" && local[field] !== null && !Array.isArray(local[field]) ? local[field] as Record<string, unknown> : {};
-			const remoteValue = typeof remote[field] === "object" && remote[field] !== null && !Array.isArray(remote[field]) ? remote[field] as Record<string, unknown> : {};
-
+		// Only the fields belonging to the operation are returned, so a claim
+		// response does not gain empty device-key maps (and vice versa).
+		for (const field of fields) {
 			merged[field] = {
-				...localValue,
-				...remoteValue
+				...readObjectField(local, field),
+				...readObjectField(remote, field)
 			};
 		}
 
-		merged.failures = {};
+		if ("one_time_key_counts" in local || "one_time_key_counts" in remote) {
+			const counts: Record<string, number> = {};
+
+			for (const source of [local, remote]) {
+				for (const [algorithm, count] of Object.entries(readObjectField(source, "one_time_key_counts"))) {
+					if (typeof count === "number" && Number.isFinite(count)) counts[algorithm] = (counts[algorithm] ?? 0) + count;
+				}
+			}
+
+			merged.one_time_key_counts = counts;
+		}
+
+		merged.failures = {
+			...readObjectField(local, "failures"),
+			...readObjectField(remote, "failures")
+		};
 
 		return merged;
 	};

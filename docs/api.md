@@ -198,7 +198,6 @@ PUT  /_matrix/federation/v2/send_join/:roomIdentifier/:eventIdentifier
 PUT  /_matrix/federation/v2/invite/:roomIdentifier/:eventIdentifier
 POST /_matrix/federation/v1/user/keys/query
 POST /_matrix/federation/v1/user/keys/claim
-PUT  /_matrix/federation/v1/sendToDevice/:eventType/:transactionIdentifier
 GET  /_matrix/federation/v1/media/download/:mediaIdentifier
 GET  /_matrix/federation/v1/media/download/:mediaIdentifier/:fileName
 GET  /_matrix/federation/v1/media/thumbnail/:mediaIdentifier

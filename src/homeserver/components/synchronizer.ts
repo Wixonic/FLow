@@ -318,7 +318,7 @@ export class Synchronizer extends BaseComponent {
 			}
 		});
 
-		const receipts = Receipt.list(roomIdentifier, options.since, nextBatch);
+		const receipts = Receipt.list(roomIdentifier, options.since, nextBatch, options.userIdentifier);
 
 		if (receipts.length > 0) {
 			const content: Record<string, Record<string, Record<string, unknown>>> = {};

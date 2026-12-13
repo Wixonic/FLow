@@ -87,21 +87,30 @@ export class FederationOutbox {
 		}
 	};
 
-	static destinations(roomIdentifier: string): string[] {
+	static destinations(roomIdentifier: string, joinedOnly: boolean = false): string[] {
+		// Ephemeral EDUs (receipts, typing) must only go to servers with a joined
+		// member; sending them to invite-only or departed host servers is rejected
+		// by strict receivers such as Synapse. PDUs keep the broader audience.
+		const membershipClause = joinedOnly ? "membership = 'join'" : "membership IN ('join', 'invite')";
+		const hostUnion = joinedOnly ? "" : `
+				UNION
+				SELECT server_name
+				FROM rooms
+				WHERE room_identifier = ?`;
+		const parameters: Array<string | number> = joinedOnly
+			? [roomIdentifier, configuration.server.name]
+			: [roomIdentifier, roomIdentifier, configuration.server.name];
+
 		const rows = database.connection.prepare(`
 			SELECT DISTINCT server_name
 			FROM (
 				SELECT substr(user_identifier, instr(user_identifier, ':') + 1) AS server_name
 				FROM room_members
-				WHERE room_identifier = ? AND membership IN ('join', 'invite')
-				UNION
-				SELECT server_name
-				FROM rooms
-				WHERE room_identifier = ?
+				WHERE room_identifier = ? AND ${membershipClause}${hostUnion}
 			)
 			WHERE server_name != '' AND server_name != ?
 			ORDER BY server_name
-		`).all(roomIdentifier, roomIdentifier, configuration.server.name) as unknown as DestinationRow[];
+		`).all(...parameters) as unknown as DestinationRow[];
 
 		return rows.map((row) => row.server_name);
 	};

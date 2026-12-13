@@ -317,6 +317,7 @@ export class Encryption extends BaseComponent {
 
 	static storeSignatures(userIdentifier: string, body: Record<string, unknown>): void {
 		const changedUsers = new Set<string>();
+		const updatedDevices: Array<{ userIdentifier: string; deviceIdentifier: string; streamOrdering: number; keys: Record<string, unknown> }> = [];
 
 		database.transaction(() => {
 			for (const [targetUserIdentifier, targetKeys] of Object.entries(body)) {
@@ -337,13 +338,22 @@ export class Encryption extends BaseComponent {
 					`).get(targetUserIdentifier, targetKeyIdentifier) as unknown as { content: string } | undefined;
 
 					if (deviceRow) {
+						const merged = Encryption.mergeSignatures(deviceRow.content, userIdentifier, ownSignatures);
+						const streamOrdering = stream.next();
+
 						database.connection.prepare(`
 							UPDATE e2ee_device_keys
 							SET content = ?, stream_ordering = ?
 							WHERE user_identifier = ? AND device_identifier = ?
-						`).run(Encryption.mergeSignatures(deviceRow.content, userIdentifier, ownSignatures), stream.next(), targetUserIdentifier, targetKeyIdentifier);
+						`).run(merged, streamOrdering, targetUserIdentifier, targetKeyIdentifier);
 
 						changedUsers.add(targetUserIdentifier);
+						updatedDevices.push({
+							userIdentifier: targetUserIdentifier,
+							deviceIdentifier: targetKeyIdentifier,
+							streamOrdering,
+							keys: parseStoredJsonObject(merged)
+						});
 						continue;
 					}
 
@@ -370,6 +380,8 @@ export class Encryption extends BaseComponent {
 
 			for (const changedUser of changedUsers) insertChange.run(changedUser, stream.next());
 		});
+
+		for (const device of updatedDevices) void Federation.broadcastDeviceListUpdate(device.userIdentifier, device.deviceIdentifier, device.streamOrdering, device.keys).catch((error) => logger.clone("[Federation]").debug(`Could not broadcast device signature update for "${device.userIdentifier}":`, error));
 
 		if (changedUsers.size > 0) changeNotifier.notify();
 	};
@@ -418,7 +430,7 @@ export class Encryption extends BaseComponent {
 			}
 		});
 
-		for (const [destination, serverMessages] of remoteMessages) void Federation.sendToDevice(destination, eventType, serverMessages).catch((error) => {
+		for (const [destination, serverMessages] of remoteMessages) void Federation.sendToDevice(destination, sender, eventType, serverMessages).catch((error) => {
 			logger.clone("[Federation]").debug(`Could not deliver to-device messages to "${destination}":`, error);
 		});
 
@@ -435,7 +447,9 @@ export class Encryption extends BaseComponent {
 			const devices = database.connection.prepare("SELECT device_identifier FROM devices WHERE user_identifier = ?");
 
 			for (const [userIdentifier, targetDevices] of Object.entries(messages)) {
-				const deviceMap = Encryption.requireObject(targetDevices, "The target device map");
+				if (typeof targetDevices !== "object" || targetDevices === null || Array.isArray(targetDevices)) continue;
+
+				const deviceMap = targetDevices as Record<string, unknown>;
 				const parsed = Identifiers.parseUserIdentifier(userIdentifier);
 
 				if (!parsed || !Identifiers.isLocalServer(parsed.serverName)) continue;
@@ -444,7 +458,9 @@ export class Encryption extends BaseComponent {
 				const knownDevices = new Set(rows.map((row) => row.device_identifier));
 
 				for (const [deviceIdentifier, content] of Object.entries(deviceMap)) {
-					const payload = Encryption.requireObject(content, "The to-device content");
+					if (typeof content !== "object" || content === null || Array.isArray(content)) continue;
+
+					const payload = content as Record<string, unknown>;
 
 					if (deviceIdentifier === "*") {
 						for (const row of rows) insert.run(stream.next(), userIdentifier, row.device_identifier, eventType, sender, JSON.stringify(payload));

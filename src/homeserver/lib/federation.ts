@@ -324,7 +324,7 @@ export class Federation {
 		const content: Record<string, unknown> = {
 			user_id: userIdentifier,
 			device_id: deviceIdentifier,
-			stream_id: String(streamIdentifier),
+			stream_id: streamIdentifier,
 			prev_id: [],
 			deleted
 		};
@@ -340,7 +340,7 @@ export class Federation {
 
 		await Promise.allSettled(destinations.map(async (destination) => {
 			try {
-				await Federation.sendTransaction(destination, [], [edu]);
+				await Federation.sendEduWithRetry(destination, [edu], 2);
 			} catch (error) {
 				federationLogger.debug(`Could not deliver a device list update to "${destination}":`, error);
 			}
@@ -834,6 +834,24 @@ export class Federation {
 		}
 	};
 
+	private static async sendEduWithRetry(destination: string, edus: readonly Record<string, unknown>[], maximumAttempts: number): Promise<void> {
+		let lastError: unknown;
+
+		for (let attempt = 0; attempt < Math.max(1, maximumAttempts); attempt++) {
+			try {
+				await Federation.sendTransaction(destination, [], edus);
+
+				return;
+			} catch (error) {
+				lastError = error;
+
+				if (attempt + 1 < maximumAttempts) await new Promise((resolve) => setTimeout(resolve, 1_000 * (attempt + 1)));
+			}
+		}
+
+		throw lastError instanceof Error ? lastError : new Error("Federation EDU delivery failed.");
+	};
+
 	static async sendInvite(destination: string, roomVersion: string, event: Record<string, unknown>, inviteRoomState: readonly Record<string, unknown>[], explicitRoomIdentifier?: string): Promise<void> {
 		const roomIdentifier = typeof event.room_id === "string" ? event.room_id : explicitRoomIdentifier;
 		const eventIdentifier = Event.computeReferenceHash(event, roomVersion);
@@ -856,23 +874,37 @@ export class Federation {
 			content
 		};
 
-		const destinations = FederationOutbox.destinations(roomIdentifier).filter((destination) => !excluded.has(destination));
+		const destinations = FederationOutbox.destinations(roomIdentifier, true).filter((destination) => !excluded.has(destination) && FederationOutbox.isDestinationAllowed(roomIdentifier, destination));
+
+		// Receipts reference PDUs that may still be queued in the outbox; retry so
+		// a receipt sent before its PDU lands is not rejected and lost by the peer.
+		const attempts = eventType === "m.receipt" ? 3 : 1;
 
 		await Promise.allSettled(destinations.map(async (destination) => {
 			try {
-				await Federation.sendTransaction(destination, [], [edu]);
+				await Federation.sendEduWithRetry(destination, [edu], attempts);
 			} catch (error) {
 				federationLogger.debug(`Could not deliver "${eventType}" EDU to "${destination}":`, error);
 			}
 		}));
 	};
 
-	static async sendToDevice(destination: string, eventType: string, messages: Record<string, unknown>): Promise<void> {
-		const transactionIdentifier = `${Date.now()}-${randomBytes(8).toString("hex")}`;
+	static async sendToDevice(destination: string, sender: string, eventType: string, messages: Record<string, unknown>): Promise<void> {
+		const messageIdentifier = `${Date.now()}-${randomBytes(8).toString("hex")}`;
 
-		await Federation.request(destination, "PUT", `/_matrix/federation/v1/sendToDevice/${encodeURIComponent(eventType)}/${transactionIdentifier}`, {
-			messages
-		});
+		// Room keys and other to-device material are single-shot by nature; retry
+		// transient failures reusing the same message_id so peers can deduplicate.
+		await Federation.sendEduWithRetry(destination, [
+			{
+				edu_type: "m.direct_to_device",
+				content: {
+					sender,
+					type: eventType,
+					message_id: messageIdentifier,
+					messages
+				}
+			}
+		], 3);
 	};
 
 	static async queryKeys(requestedUsers: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -1031,14 +1063,11 @@ export class Federation {
 		}
 
 		const basePath = thumbnail === undefined
-			? `/_matrix/federation/v1/media/download/${encodeURIComponent(mediaIdentifier)}${fileName === undefined ? "" : `/${encodeURIComponent(fileName)}`}`
+			? `/_matrix/federation/v1/media/download/${encodeURIComponent(mediaIdentifier)}`
 			: `/_matrix/federation/v1/media/thumbnail/${encodeURIComponent(mediaIdentifier)}?width=${thumbnail.width}&height=${thumbnail.height}&method=${encodeURIComponent(thumbnail.method)}`;
 
 		const response = await Federation.requestRaw(serverName, "GET", basePath, undefined, {
-			timeoutMilliseconds: configuration.federation.mediaTimeoutMilliseconds,
-			headers: rangeHeader ? {
-				Range: rangeHeader
-			} : undefined
+			timeoutMilliseconds: configuration.federation.mediaTimeoutMilliseconds
 		});
 
 		if (!response.ok) {
@@ -1053,10 +1082,15 @@ export class Federation {
 			});
 		}
 
-		// Only full downloads populate the cache; a 206 carries a slice.
-		if (thumbnail === undefined && !rangeHeader) return Media.cacheRemoteMedia(serverName, mediaIdentifier, response);
+		const contentType = response.headers.get("content-type") ?? "";
+		const unwrapped = /^multipart\/mixed\b/i.test(contentType)
+			? await Federation.unwrapMultipartMedia(response, mediaIdentifier, fileName)
+			: response;
 
-		return response;
+		// Only full downloads populate the cache; a 206 carries a slice.
+		if (thumbnail === undefined && !rangeHeader && unwrapped.status === 200) return Media.cacheRemoteMedia(serverName, mediaIdentifier, unwrapped);
+
+		return unwrapped;
 	};
 
 	static async fetchMissingEvents(serverName: string, roomIdentifier: string, earliestEvents: readonly string[], latestEvents: readonly string[], limit: number): Promise<Record<string, unknown>[]> {
@@ -1188,6 +1222,7 @@ export class Federation {
 		}
 
 		const results: Record<string, unknown>[] = [];
+		const failures: Record<string, unknown> = {};
 
 		for (const [serverName, serverRequested] of byServer) {
 			try {
@@ -1210,6 +1245,10 @@ export class Federation {
 				const cached = Federation.cachedRemoteDeviceKeys(serverRequested, path);
 
 				if (cached !== undefined) results.push(cached);
+				else failures[serverName] = {
+					errcode: error instanceof ErrorResponse ? error.errcode : ErrorCode.Unknown,
+					error: error instanceof Error ? error.message : String(error)
+				};
 			}
 		}
 
@@ -1217,7 +1256,11 @@ export class Federation {
 
 		for (const result of results) {
 			for (const [key, value] of Object.entries(result)) {
-				if (key === "failures") continue;
+				if (key === "failures") {
+					if (typeof value === "object" && value !== null && !Array.isArray(value)) Object.assign(failures, value as Record<string, unknown>);
+
+					continue;
+				}
 
 				if (typeof value === "object" && value !== null && !Array.isArray(value)) merged[key] = {
 					...(typeof merged[key] === "object" && merged[key] !== null && !Array.isArray(merged[key]) ? merged[key] as Record<string, unknown> : {}),
@@ -1227,8 +1270,7 @@ export class Federation {
 			}
 		}
 
-		merged.failures = {};
-		merged.one_time_key_counts = merged.one_time_key_counts ?? {};
+		merged.failures = failures;
 
 		return merged;
 	};
@@ -1695,5 +1737,188 @@ export class Federation {
 
 	private static isInsecureHost(host: string): boolean {
 		return configuration.federation.insecureHosts.some((allowed) => allowed.toLowerCase() === host.toLowerCase());
+	};
+
+	private static async unwrapMultipartMedia(response: Response, mediaIdentifier: string, fileName: string | undefined): Promise<Response> {
+		const contentTypeHeader = response.headers.get("content-type") ?? "";
+		const boundaryMatch = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentTypeHeader);
+		const boundary = boundaryMatch?.[1] ?? boundaryMatch?.[2];
+
+		if (!boundary || !response.body) {
+			await response.body?.cancel();
+
+			throw new ErrorResponse("Invalid multipart media response.", {
+				errcode: ErrorCode.Unknown
+			});
+		}
+
+		const maximumBytes = configuration.media.maximumUploadBytes + 1024 * 1024;
+		const reader = response.body.getReader();
+		const chunks: Uint8Array[] = [];
+		let totalBytes = 0;
+
+		try {
+			while (true) {
+				const result = await reader.read();
+
+				if (result.done) break;
+
+				totalBytes += result.value.length;
+
+				if (totalBytes > maximumBytes) throw new ErrorResponse("Remote media is too large.", {
+					errcode: ErrorCode.TooLarge
+				});
+
+				chunks.push(result.value);
+			}
+		} finally {
+			await reader.cancel().catch(() => undefined);
+		}
+
+		const buffer = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)));
+		const marker = Buffer.from(`--${boundary}`);
+		const parts: Array<{ headers: Headers; body: Buffer }> = [];
+
+		let searchFrom = 0;
+
+		while (true) {
+			const boundaryIndex = buffer.indexOf(marker, searchFrom);
+
+			if (boundaryIndex === -1) break;
+
+			let afterMarker = boundaryIndex + marker.length;
+
+			if (buffer.subarray(afterMarker, afterMarker + 2).toString("ascii") === "--") break;
+			if (buffer[afterMarker] === 0x0d && buffer[afterMarker + 1] === 0x0a) afterMarker += 2;
+			else if (buffer[afterMarker] === 0x0a) afterMarker += 1;
+			else {
+				searchFrom = afterMarker;
+				continue;
+			}
+
+			const nextBoundaryIndex = buffer.indexOf(marker, afterMarker);
+
+			if (nextBoundaryIndex === -1) break;
+
+			let partEnd = nextBoundaryIndex;
+
+			if (partEnd >= 2 && buffer[partEnd - 2] === 0x0d && buffer[partEnd - 1] === 0x0a) partEnd -= 2;
+			else if (partEnd >= 1 && buffer[partEnd - 1] === 0x0a) partEnd -= 1;
+
+			const partBuffer = buffer.subarray(afterMarker, partEnd);
+			const headerResult = Federation.splitMultipartHeaders(partBuffer);
+
+			if (headerResult) parts.push(headerResult);
+
+			searchFrom = nextBoundaryIndex;
+		}
+
+		const contentPart = parts[1] ?? parts.find((part) => !(part.headers.get("content-type") ?? "").toLowerCase().includes("application/json"));
+
+		if (!contentPart) throw new ErrorResponse("Remote media response contained no media part.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		const location = contentPart.headers.get("location");
+
+		if (location) return Federation.fetchRedirectedMedia(location);
+
+		const headers = new Headers();
+		const partContentType = contentPart.headers.get("content-type") ?? "application/octet-stream";
+		const partContentDisposition = contentPart.headers.get("content-disposition");
+
+		headers.set("Content-Type", partContentType);
+		headers.set("Content-Length", String(contentPart.body.length));
+
+		if (partContentDisposition) headers.set("Content-Disposition", partContentDisposition);
+		else if (fileName !== undefined) headers.set("Content-Disposition", `inline; filename="${fileName.replace(/["\\]/g, "_")}"`);
+		else headers.set("Content-Disposition", `inline; filename="${mediaIdentifier}"`);
+
+		return new Response(new Uint8Array(contentPart.body), {
+			status: 200,
+			headers
+		});
+	};
+
+	private static splitMultipartHeaders(part: Buffer): { headers: Headers; body: Buffer } | undefined {
+		const crlfSeparator = Buffer.from("\r\n\r\n");
+		const lfSeparator = Buffer.from("\n\n");
+		const crlfIndex = part.indexOf(crlfSeparator);
+		const lfIndex = part.indexOf(lfSeparator);
+
+		let separatorIndex = -1;
+		let separatorLength = 0;
+
+		if (crlfIndex !== -1 && (lfIndex === -1 || crlfIndex < lfIndex)) {
+			separatorIndex = crlfIndex;
+			separatorLength = 4;
+		} else if (lfIndex !== -1) {
+			separatorIndex = lfIndex;
+			separatorLength = 2;
+		}
+
+		if (separatorIndex === -1) return undefined;
+
+		const headersText = part.subarray(0, separatorIndex).toString("utf8");
+		const headers = new Headers();
+
+		for (const line of headersText.split(/\r?\n/)) {
+			const colon = line.indexOf(":");
+
+			if (colon <= 0) continue;
+
+			const name = line.slice(0, colon).trim();
+			const value = line.slice(colon + 1).trim();
+
+			if (name !== "") headers.set(name, value);
+		}
+
+		return {
+			headers,
+			body: part.subarray(separatorIndex + separatorLength)
+		};
+	};
+
+	private static async fetchRedirectedMedia(location: string): Promise<Response> {
+		let url = new URL(location);
+
+		for (let redirectCount = 0; redirectCount <= 3; redirectCount++) {
+			const hostname = Network.normalizeHostname(url.hostname);
+			const allowInsecure = Federation.isInsecureHost(hostname);
+
+			await Federation.assertTargetAllowed(url, allowInsecure);
+
+			const response = await fetch(url, {
+				redirect: "manual",
+				signal: AbortSignal.timeout(configuration.federation.mediaTimeoutMilliseconds)
+			});
+
+			if ([301, 302, 303, 307, 308].includes(response.status)) {
+				const nextLocation = response.headers.get("location");
+
+				await response.body?.cancel();
+
+				if (!nextLocation) throw new ErrorResponse("Remote media redirect had no target.", {
+					errcode: ErrorCode.NotFound
+				});
+
+				url = new URL(nextLocation, url);
+				continue;
+			}
+
+			if (!response.ok) {
+				await response.body?.cancel();
+
+				throw new ErrorResponse("Remote media not found.", {
+					errcode: ErrorCode.NotFound
+				});
+			}
+
+			return response;
+		}
+
+		throw new ErrorResponse("Too many remote media redirects.", {
+			errcode: ErrorCode.NotFound
+		});
 	};
 };

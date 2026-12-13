@@ -606,16 +606,6 @@ export class FederationHandlers {
 		return Response.json(Encryption.claimOneTimeKeys(FederationHandlers.filterLocalUsers(requested)));
 	};
 
-	static async handleSendToDevice(logger: Logger, server: unknown, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
-		const { origin, body } = await FederationHandlers.authenticate(request);
-		const eventType = parameters.eventType ?? "";
-		const messages = FederationHandlers.requireObject(body.messages, "messages");
-
-		Encryption.queueToDeviceFromRemote(origin, eventType, FederationHandlers.filterLocalUsers(messages));
-
-		return Response.json({});
-	};
-
 	static async handleMediaDownload(logger: Logger, server: unknown, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
 		await FederationHandlers.authenticate(request);
 
@@ -708,13 +698,23 @@ export class FederationHandlers {
 							if (typeof receiptTypes !== "object" || receiptTypes === null || Array.isArray(receiptTypes)) continue;
 
 							for (const [receiptType, users] of Object.entries(receiptTypes as Record<string, unknown>)) {
+								// Only public read receipts travel over federation; private
+								// receipts (and any unknown/threaded types) are dropped.
+								if (receiptType !== "m.read") continue;
 								if (typeof users !== "object" || users === null || Array.isArray(users)) continue;
 
-								for (const userIdentifier of Object.keys(users as Record<string, unknown>)) {
+								for (const [userIdentifier, receiptContent] of Object.entries(users as Record<string, unknown>)) {
 									const parsed = Identifiers.parseUserIdentifier(userIdentifier);
 
 									if (!parsed || parsed.serverName !== origin) continue;
 									if (!Event.find(roomIdentifier, eventIdentifier)) continue;
+									if (Room.membership(roomIdentifier, userIdentifier)?.membership !== "join") continue;
+
+									if (typeof receiptContent === "object" && receiptContent !== null && !Array.isArray(receiptContent)) {
+										const threadIdentifier = (receiptContent as Record<string, unknown>).thread_id;
+
+										if (typeof threadIdentifier === "string" && threadIdentifier !== "main_room") continue;
+									}
 
 									User.ensureRemote(userIdentifier);
 
@@ -727,6 +727,27 @@ export class FederationHandlers {
 							}
 						}
 					}
+
+					return;
+				}
+
+				case "m.direct_to_device": {
+					const sender = record.sender;
+					const eventType = record.type;
+					const messages = record.messages;
+
+					if (typeof sender !== "string" || typeof eventType !== "string" || eventType === "") return;
+					if (typeof messages !== "object" || messages === null || Array.isArray(messages)) return;
+
+					const parsed = Identifiers.parseUserIdentifier(sender);
+
+					if (!parsed || parsed.serverName !== origin) return;
+
+					const messageIdentifier = record.message_id;
+
+					if (messageIdentifier !== undefined && typeof messageIdentifier !== "string") return;
+
+					Encryption.queueToDeviceFromRemote(sender, eventType, FederationHandlers.filterLocalUsers(messages as Record<string, unknown>));
 
 					return;
 				}
