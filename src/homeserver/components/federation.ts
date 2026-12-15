@@ -41,6 +41,8 @@ interface FederationEdu {
 const federationLogger = logger.clone("[Federation]");
 
 export class FederationHandlers {
+	private static readonly recentToDeviceMessages = new Map<string, number>();
+
 	static handleVersion(): Response {
 		return Response.json({
 			server: {
@@ -73,7 +75,20 @@ export class FederationHandlers {
 
 		const requested = body.server_keys;
 
-		if (typeof requested === "object" && requested !== null && !Array.isArray(requested) && !(configuration.server.name in requested)) return Response.json({
+		if (typeof requested !== "object" || requested === null || Array.isArray(requested)) throw new ErrorResponse("The server_keys field must be a JSON object.", {
+			errcode: ErrorCode.BadJson
+		});
+
+		const requestedKeys = (requested as Record<string, unknown>)[configuration.server.name];
+
+		if (typeof requestedKeys !== "object" || requestedKeys === null || Array.isArray(requestedKeys)) return Response.json({
+			server_keys: []
+		});
+
+		const key = Signing.currentKey();
+		const keyIdentifiers = Object.keys(requestedKeys as Record<string, unknown>);
+
+		if (keyIdentifiers.length > 0 && !keyIdentifiers.includes(key.key_identifier)) return Response.json({
 			server_keys: []
 		});
 
@@ -177,35 +192,41 @@ export class FederationHandlers {
 		const { origin, body } = await FederationHandlers.authenticate(request);
 		const transactionIdentifier = parameters.transactionIdentifier ?? "";
 
-		if (transactionIdentifier === "") throw new ErrorResponse("Missing transaction identifier.", {
+		if (transactionIdentifier === "" || transactionIdentifier.length > configuration.event.maximumTransactionIdentifierLength) throw new ErrorResponse("Invalid transaction identifier.", {
 			errcode: ErrorCode.InvalidParameter
 		});
-
-		const existing = database.connection.prepare(`
-			SELECT response
-			FROM federation_transactions
-			WHERE origin = ? AND transaction_identifier = ?
-		`).get(origin, transactionIdentifier) as unknown as { response: string | null } | undefined;
-
-		if (existing) {
-			if (existing.response === null) return Response.json({
-				pdus: {}
-			});
-
-			try {
-				return Response.json(JSON.parse(existing.response));
-			} catch {
-				return Response.json({
-					pdus: {}
-				});
-			}
-		}
 
 		const transaction = body as FederationTransactionBody;
 
 		if (typeof transaction.origin === "string" && Identifiers.normalizeServerName(transaction.origin) !== origin) throw new ErrorResponse("The transaction origin does not match the authenticated server.", {
 			errcode: ErrorCode.Forbidden
 		});
+
+		// Reserve the transaction atomically before processing so concurrent
+		// retries cannot apply the same PDUs/EDUs twice.
+		const inserted = database.connection.prepare(`
+			INSERT INTO federation_transactions (origin, transaction_identifier, received_at, response)
+			VALUES (?, ?, ?, NULL)
+			ON CONFLICT (origin, transaction_identifier) DO NOTHING
+		`).run(origin, transactionIdentifier, Date.now());
+
+		if (Number(inserted.changes) === 0) {
+			const existing = database.connection.prepare(`
+				SELECT response
+				FROM federation_transactions
+				WHERE origin = ? AND transaction_identifier = ?
+			`).get(origin, transactionIdentifier) as unknown as { response: string | null } | undefined;
+
+			if (existing && existing.response !== null) try {
+				return Response.json(JSON.parse(existing.response));
+			} catch {
+				// Fall through to the empty response below.
+			}
+
+			return Response.json({
+				pdus: {}
+			});
+		}
 
 		const pdus = Federation.readPduArray(transaction.pdus);
 		const edus = Array.isArray(transaction.edus) ? transaction.edus : [];
@@ -237,11 +258,10 @@ export class FederationHandlers {
 		};
 
 		database.connection.prepare(`
-			INSERT INTO federation_transactions (origin, transaction_identifier, received_at, response)
-			VALUES (?, ?, ?, ?)
-			ON CONFLICT (origin, transaction_identifier) DO UPDATE SET
-				response = excluded.response
-		`).run(origin, transactionIdentifier, Date.now(), JSON.stringify(response));
+			UPDATE federation_transactions
+			SET response = ?
+			WHERE origin = ? AND transaction_identifier = ?
+		`).run(JSON.stringify(response), origin, transactionIdentifier);
 
 		return Response.json(response);
 	};
@@ -267,6 +287,10 @@ export class FederationHandlers {
 		const room = Room.require(parameters.roomIdentifier ?? "");
 
 		FederationHandlers.requireServerInRoom(room, origin);
+
+		const eventIdentifier = new URL(request.url).searchParams.get("event_id");
+
+		if (eventIdentifier !== null) Event.require(room.roomIdentifier, eventIdentifier);
 
 		const authChain = FederationHandlers.authChain(room.roomIdentifier);
 
@@ -313,20 +337,33 @@ export class FederationHandlers {
 		});
 
 		const event = Event.require(room.roomIdentifier, from);
-		const rows = database.connection.prepare(`
-			SELECT event_identifier
-			FROM events
-			WHERE room_identifier = ? AND stream_ordering < ?
-			ORDER BY stream_ordering DESC
-			LIMIT ?
-		`).all(room.roomIdentifier, event.streamOrdering, limit) as unknown as Array<{ event_identifier: string }>;
+		const visited = new Set<string>([event.eventIdentifier]);
+		const queue = [...event.prevEvents];
+		const collected: Event[] = [];
 
-		const pdus = rows
-			.map((row) => Event.find(room.roomIdentifier, row.event_identifier))
-			.filter((item): item is Event => item !== undefined)
-			.map((item) => item.toFederationEvent({
-				includeEventIdentifier: true
-			}));
+		// Walk the event DAG backwards from v over prev_events; stream ordering is
+		// not guaranteed to follow the room's causal graph.
+		while (queue.length > 0 && collected.length < limit) {
+			const identifier = queue.shift();
+
+			if (identifier === undefined || visited.has(identifier)) continue;
+
+			visited.add(identifier);
+
+			const ancestor = Event.find(room.roomIdentifier, identifier);
+
+			if (!ancestor) continue;
+
+			collected.push(ancestor);
+
+			for (const parentIdentifier of ancestor.prevEvents) {
+				if (!visited.has(parentIdentifier)) queue.push(parentIdentifier);
+			}
+		}
+
+		const pdus = collected.map((item) => item.toFederationEvent({
+			includeEventIdentifier: true
+		}));
 
 		return Response.json({
 			origin: configuration.server.name,
@@ -393,6 +430,10 @@ export class FederationHandlers {
 			errcode: ErrorCode.NotFound
 		});
 
+		if (!FederationOutbox.isDestinationAllowed(room.roomIdentifier, origin)) throw new ErrorResponse("The requesting server is not allowed by the room ACL.", {
+			errcode: ErrorCode.Forbidden
+		});
+
 		const membership = Room.membership(room.roomIdentifier, userIdentifier);
 		let joinAuthorisedVia: string | undefined;
 
@@ -433,6 +474,12 @@ export class FederationHandlers {
 			if (event) authEvents.add(event.eventIdentifier);
 		}
 
+		if (joinAuthorisedVia !== undefined) {
+			const authorisingMembership = state.get(Event.stateIdentifier("m.room.member", joinAuthorisedVia));
+
+			if (authorisingMembership) authEvents.add(authorisingMembership.eventIdentifier);
+		}
+
 		const content: Record<string, unknown> = {
 			membership: "join"
 		};
@@ -440,6 +487,7 @@ export class FederationHandlers {
 		if (joinAuthorisedVia !== undefined) content.join_authorised_via_users_server = joinAuthorisedVia;
 
 		const template: Record<string, unknown> = {
+			room_id: room.roomIdentifier,
 			type: "m.room.member",
 			sender: userIdentifier,
 			state_key: userIdentifier,
@@ -451,8 +499,6 @@ export class FederationHandlers {
 			unsigned: {},
 			signatures: {}
 		};
-
-		if (room.roomVersion !== "12") template.room_id = room.roomIdentifier;
 
 		return Response.json({
 			room_version: room.roomVersion,
@@ -468,15 +514,13 @@ export class FederationHandlers {
 			errcode: ErrorCode.NotFound
 		});
 
-		if (room.roomVersion === "12") {
-			if (body.room_id !== undefined && body.room_id !== room.roomIdentifier) throw new ErrorResponse("The join event belongs to another room.", {
-				errcode: ErrorCode.BadJson
-			});
-		} else if (body.room_id !== room.roomIdentifier) throw new ErrorResponse("The join event belongs to another room.", {
-			errcode: ErrorCode.BadJson
+		if (!FederationOutbox.isDestinationAllowed(room.roomIdentifier, origin)) throw new ErrorResponse("The requesting server is not allowed by the room ACL.", {
+			errcode: ErrorCode.Forbidden
 		});
 
-		await Federation.verifyEvent(body, parameters.eventIdentifier ?? undefined, room.roomVersion, room.roomIdentifier);
+		if (body.room_id !== room.roomIdentifier) throw new ErrorResponse("The join event belongs to another room.", {
+			errcode: ErrorCode.BadJson
+		});
 
 		const sender = typeof body.sender === "string" ? Identifiers.parseUserIdentifier(body.sender) : undefined;
 
@@ -493,6 +537,25 @@ export class FederationHandlers {
 		if (typeof content !== "object" || content === null || Array.isArray(content) || (content as Record<string, unknown>).membership !== "join") throw new ErrorResponse("The join event is invalid.", {
 			errcode: ErrorCode.Forbidden
 		});
+
+		const authorisingUser = (content as Record<string, unknown>).join_authorised_via_users_server;
+
+		if (typeof authorisingUser === "string") {
+			const parsedAuthorisingUser = Identifiers.parseUserIdentifier(authorisingUser);
+
+			if (!parsedAuthorisingUser || !Identifiers.isLocalServer(parsedAuthorisingUser.serverName)) throw new ErrorResponse("The restricted join was not authorised by a local user.", {
+				errcode: ErrorCode.Forbidden
+			});
+
+			if (!FederationHandlers.canAuthoriseRestrictedJoin(room, authorisingUser)) throw new ErrorResponse("The local user cannot authorise this restricted join.", {
+				errcode: ErrorCode.Forbidden
+			});
+
+			// Restricted joins must carry the resident (authorising) server's signature.
+			body.signatures = Event.sign(body, configuration.server.name, room.roomVersion);
+		}
+
+		await Federation.verifyEvent(body, parameters.eventIdentifier ?? undefined, room.roomVersion, room.roomIdentifier);
 
 		const event = Event.ingest(body, {
 			eventIdentifier: parameters.eventIdentifier,
@@ -523,14 +586,14 @@ export class FederationHandlers {
 		const invite = event as Record<string, unknown>;
 		const roomIdentifier = parameters.roomIdentifier ?? "";
 		const eventIdentifier = parameters.eventIdentifier ?? undefined;
-
-		const roomVersion = typeof body.room_version === "string" ? body.room_version : configuration.room.defaultVersion;
+		const existingRoom = Room.find(roomIdentifier);
+		const roomVersion = typeof body.room_version === "string" ? body.room_version : (existingRoom?.roomVersion ?? configuration.room.defaultVersion);
 
 		if (!Event.isSupportedRoomVersion(roomVersion)) throw new ErrorResponse("Unsupported room version.", {
 			errcode: ErrorCode.Forbidden
 		});
 
-		if (invite.room_id !== roomIdentifier && !(roomVersion === "12" && invite.room_id === undefined)) throw new ErrorResponse("The invite event belongs to another room.", {
+		if (invite.room_id !== roomIdentifier) throw new ErrorResponse("The invite event belongs to another room.", {
 			errcode: ErrorCode.BadJson
 		});
 
@@ -556,8 +619,6 @@ export class FederationHandlers {
 		if (typeof content !== "object" || content === null || Array.isArray(content) || (content as Record<string, unknown>).membership !== "invite") throw new ErrorResponse("The invite event is invalid.", {
 			errcode: ErrorCode.Forbidden
 		});
-
-		const existingRoom = Room.find(roomIdentifier);
 
 		if (existingRoom && !existingRoom.isRemote) throw new ErrorResponse("This room is hosted here and cannot be invited over federation.", {
 			errcode: ErrorCode.Forbidden
@@ -650,10 +711,7 @@ export class FederationHandlers {
 		await FederationHandlers.authenticate(request);
 
 		const media = Media.require(configuration.server.name, parameters.mediaIdentifier ?? "");
-		const url = new URL(request.url);
-		const width = FederationHandlers.readInteger(url.searchParams.get("width"), configuration.media.thumbnail.defaultWidth, 1, configuration.media.thumbnail.maximumWidth);
-		const height = FederationHandlers.readInteger(url.searchParams.get("height"), configuration.media.thumbnail.defaultHeight, 1, configuration.media.thumbnail.maximumHeight);
-		const method = url.searchParams.get("method") === "crop" ? "crop" : "scale";
+		const { width, height, method } = Media.parseThumbnailQuery(new URL(request.url));
 		const thumbnail = await Media.thumbnail(media, width, height, method);
 
 		if (!thumbnail) {
@@ -716,6 +774,11 @@ export class FederationHandlers {
 					const parsed = Identifiers.parseUserIdentifier(userIdentifier);
 
 					if (!parsed || parsed.serverName !== origin) return;
+
+					const room = Room.find(roomIdentifier);
+
+					if (!room || !FederationOutbox.isDestinationAllowed(roomIdentifier, origin)) return;
+					if (Room.membership(roomIdentifier, userIdentifier)?.membership !== "join") return;
 
 					typing.set(roomIdentifier, userIdentifier, isTyping);
 
@@ -806,6 +869,20 @@ export class FederationHandlers {
 
 					if (messageIdentifier !== undefined && typeof messageIdentifier !== "string") return;
 
+					if (messageIdentifier !== undefined) {
+						const dedupeKey = `${origin}:${messageIdentifier}`;
+						const now = Date.now();
+
+						if (FederationHandlers.recentToDeviceMessages.has(dedupeKey)) return;
+
+						FederationHandlers.recentToDeviceMessages.set(dedupeKey, now);
+
+						if (FederationHandlers.recentToDeviceMessages.size > 4096) for (const [key, timestamp] of FederationHandlers.recentToDeviceMessages) {
+							if (now - timestamp > 24 * 60 * 60_000 || FederationHandlers.recentToDeviceMessages.size > 4096) FederationHandlers.recentToDeviceMessages.delete(key);
+							else break;
+						}
+					}
+
 					Encryption.queueToDeviceFromRemote(sender, eventType, FederationHandlers.filterLocalUsers(messages as Record<string, unknown>));
 
 					return;
@@ -857,51 +934,82 @@ export class FederationHandlers {
 		}
 	};
 
-	private static findAuthorisingUser(room: Room): string | undefined {
+	private static restrictedAllowedRoomIdentifiers(room: Room): string[] {
 		const state = Event.state(room.roomIdentifier);
 		const joinRules = state.get(Event.stateIdentifier("m.room.join_rules", ""));
 		const allow = joinRules?.content.allow;
 
-		if (!Array.isArray(allow)) return undefined;
+		if (!Array.isArray(allow)) return [];
+
+		const identifiers: string[] = [];
 
 		for (const entry of allow) {
 			if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue;
 
 			const record = entry as Record<string, unknown>;
 
-			if (record.type !== "m.room_membership" || typeof record.room_id !== "string") continue;
+			if (record.type === "m.room_membership" && typeof record.room_id === "string") identifiers.push(record.room_id);
+		}
 
-			const allowedRoom = Room.find(record.room_id);
+		return identifiers;
+	};
 
-			if (!allowedRoom) continue;
+	private static findAuthorisingUser(room: Room): string | undefined {
+		const state = Event.state(room.roomIdentifier);
+		const powerLevels = Event.getPowerLevels(state, room.creator);
+		const allowedRooms = FederationHandlers.restrictedAllowedRoomIdentifiers(room);
 
-			const allowedState = Event.state(allowedRoom.roomIdentifier);
-			const powerLevels = Event.getPowerLevels(allowedState, allowedRoom.creator);
+		for (const memberEvent of Room.members(room.roomIdentifier, "join")) {
+			const candidate = memberEvent.stateKey;
 
-			for (const memberEvent of Room.members(allowedRoom.roomIdentifier, "join")) {
-				const candidate = memberEvent.stateKey;
+			if (candidate === null) continue;
 
-				if (candidate === null) continue;
+			const parsed = Identifiers.parseUserIdentifier(candidate);
 
-				const parsed = Identifiers.parseUserIdentifier(candidate);
+			if (!parsed || !Identifiers.isLocalServer(parsed.serverName)) continue;
+			if (Event.powerLevelOf(powerLevels, candidate) < powerLevels.invite) continue;
+			if (!allowedRooms.some((allowedRoomIdentifier) => {
+				const membership = Room.membership(allowedRoomIdentifier, candidate)?.membership;
 
-				if (!parsed || !Identifiers.isLocalServer(parsed.serverName)) continue;
-				if (Event.powerLevelOf(powerLevels, candidate) < powerLevels.invite) continue;
+				return membership === "join" || membership === "invite";
+			})) continue;
 
-				return candidate;
-			}
+			return candidate;
 		}
 
 		return undefined;
 	};
 
+	private static canAuthoriseRestrictedJoin(room: Room, authorisingUser: string): boolean {
+		const parsed = Identifiers.parseUserIdentifier(authorisingUser);
+
+		if (!parsed || !Identifiers.isLocalServer(parsed.serverName)) return false;
+		if (Room.membership(room.roomIdentifier, authorisingUser)?.membership !== "join") return false;
+
+		const state = Event.state(room.roomIdentifier);
+		const powerLevels = Event.getPowerLevels(state, room.creator);
+
+		if (Event.powerLevelOf(powerLevels, authorisingUser) < powerLevels.invite) return false;
+
+		return FederationHandlers.restrictedAllowedRoomIdentifiers(room).some((allowedRoomIdentifier) => {
+			const membership = Room.membership(allowedRoomIdentifier, authorisingUser)?.membership;
+
+			return membership === "join" || membership === "invite";
+		});
+	};
+
 	private static requireServerInRoom(room: Room, serverName: string): void {
+		if (!FederationOutbox.isDestinationAllowed(room.roomIdentifier, serverName)) throw new ErrorResponse("The requesting server is not allowed by the room ACL.", {
+			errcode: ErrorCode.Forbidden
+		});
+
 		const row = database.connection.prepare(`
 			SELECT 1 AS found
-			FROM room_members
-			WHERE room_identifier = ? AND membership = 'join' AND user_identifier LIKE ?
+			FROM room_members m
+			JOIN users u ON u.user_identifier = m.user_identifier
+			WHERE m.room_identifier = ? AND m.membership = 'join' AND u.server_name = ?
 			LIMIT 1
-		`).get(room.roomIdentifier, `%:${serverName}`) as unknown as { found: number } | undefined;
+		`).get(room.roomIdentifier, Identifiers.normalizeServerName(serverName)) as unknown as { found: number } | undefined;
 
 		if (!row) throw new ErrorResponse("The requesting server is not in this room.", {
 			errcode: ErrorCode.Forbidden

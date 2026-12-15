@@ -320,7 +320,7 @@ Events are signed (and verified) over this redacted representation using the ser
 Version-specific rules:
 
 - Room versions `11` and `12` keep `m.room.create` content and `m.room.power_levels.notifications` on redaction, and place `redacts` inside `m.room.redaction` content.
-- Room version `12` supports `additional_creators` (effective infinite power level), omits `m.room.create` from `auth_events`, and supports `!hash` opaque room IDs where `m.room.create` omits `room_id`.
+- Room version `12` supports `additional_creators` (effective infinite power level), omits `m.room.create` from `auth_events`, supports `!hash` opaque room IDs where `m.room.create` omits `room_id`, requires `room_id` on every other PDU, forbids listing room creators in `m.room.power_levels.users`, and authorises redactions with the standard event auth rules instead of the special `redact` power level.
 
 ### Writes
 
@@ -410,7 +410,9 @@ All media uses the standard Matrix media API. There is no custom restore endpoin
 - Thumbnails generated with ImageMagick (`scale` and `crop` are cached separately; concurrent identical requests share one job and the result is published by atomic rename).
 - Video thumbnails: one frame (near 1 s, else the first frame) is extracted with ffmpeg and then thumbnailed like an image. Without ffmpeg, video thumbnails return `404`.
 - Content-addressed deduplication allowed.
-- Downloads honour a single `Range` request (`206` with `Content-Range`, `416` when unsatisfiable, full body for malformed or multi-range). A `:fileName` download segment overrides the stored filename, when valid.
+- Downloads honour a single `Range` request (`206` with `Content-Range`, `416` when unsatisfiable, full body for malformed or multi-range). A `:fileName` download segment overrides the stored filename, when valid. Responses carry `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`; only safe image/audio/video types are served inline, while SVG, HTML, and unknown types are attachments.
+- Thumbnails require positive integer `width` and `height` (capped by configuration) and an optional `method` of `scale` (default) or `crop`; invalid values return `M_INVALID_PARAM`.
+- `GET /_matrix/client/v1/media/config` and `GET /_matrix/media/v3/config` require authentication.
 - Limits: 256 MiB per upload, 100 000 000 pixels, 4096 px maximum dimension.
 
 ImageMagick and ffmpeg run through `execFile`, never a shell, with a hardened `policy.xml`, memory/map/disk limits, a 20 s timeout, and at most 2 concurrent jobs. Binary resolution at startup: `FLOW_IMAGEMAGICK_BINARY` / `FLOW_FFMPEG_BINARY` env vars win, then known absolute locations (e.g. `/opt/homebrew/bin/magick`, `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg`), then bare names on `PATH` — this keeps thumbnails working under `launchd`, whose `PATH` usually excludes Homebrew. If ImageMagick fails, the original file is served and the error is logged. SVG uploads are always rejected (`403 M_FORBIDDEN`); there is no sanitisation path.
@@ -447,7 +449,7 @@ Local uploads that nothing references — no event content, avatar (`users.avata
 
 ### Remote media
 
-Media downloads and thumbnails accept a `serverName` path segment. Local media is served from disk. Remote media is fetched through the signed federation media endpoint. Full downloads (no `Range`, at most the upload size cap) are cached on disk under a hash of server name and media identifier, metadata sidecar included, and served from there — mxc identifiers are immutable. Range requests are forwarded to the origin or answered from the cache file. Remote thumbnails are proxied live and not cached. Cache entries not refreshed for 30 days are evicted by the orphan job; eviction loses nothing because the origin server stays authoritative.
+Media downloads and thumbnails accept a `serverName` path segment. Local media is served from disk. Remote media is fetched through the signed federation media endpoint. Full downloads (no `Range`, at most the upload size cap) are cached on disk under a hash of server name and media identifier, metadata sidecar included, and served from there — mxc identifiers are immutable. Range requests are forwarded to the origin or answered from the cache file, including `206`/`416` and `Content-Range`. Remote thumbnails are proxied live and not cached. Upstream headers are never copied to clients: content type, disposition, filename, and caching are regenerated locally, and the same sandbox/nosniff policy applies. Cache entries not refreshed for 30 days are evicted by the orphan job; eviction loses nothing because the origin server stays authoritative.
 
 ### URL previews
 
@@ -475,10 +477,12 @@ The server is opaque. It stores and relays:
 Delivery semantics:
 
 - to-device messages are delivered through `/sync` and deleted only up to the client's `since` cursor (at-least-once);
-- device list changes are derived per user and restricted to users sharing a room (`device_lists.left` is always empty);
+- device list changes are derived per user and restricted to users sharing a room (`device_lists.left` is always empty, and an initial sync omits device list changes);
 - `user_signing_keys` are returned only to the owning user and never exposed to other users or federation;
 - fallback keys are not managed;
-- key backup `auth_data` is opaque and the etag is monotonic;
+- key backup uploads/deletions only affect the current version; a non-current `version` returns `403 M_WRONG_ROOM_KEYS_VERSION` with `current_version`, and `count` reports all stored sessions;
+- `POST /_matrix/client/v3/keys/signatures/upload` stores signatures for known local devices, cached remote devices, and cross-signing keys, and reports per-key failures (`M_INVALID_SIGNATURE`, `M_NOT_FOUND`);
+- changing cross-signing keys requires `m.login.password` UIA;
 - `POST /_matrix/client/v3/delete_devices` revokes multiple devices with `m.login.password` UIA.
 
 Ghosts never receive keys. Encrypted rooms cannot be mirrored by the bridge.
@@ -491,9 +495,12 @@ Federation is a deliberate subset of the Matrix Server-Server API. It is enabled
 
 - Each server has an Ed25519 signing key generated at first start and stored in `server_keys`.
 - `GET /_matrix/key/v2/server` publishes `verify_keys`, `old_verify_keys`, `valid_until_ts`, and a self-signature.
-- Remote keys are fetched on demand and cached in `remote_server_keys`; an expired or unknown key triggers one refresh.
+- Remote keys are fetched on demand and cached in `remote_server_keys`; an expired or unknown key triggers one refresh. Published Ed25519 public keys use unpadded base64.
 - Inbound requests must carry an `X-Matrix` `Authorization` header. The signature covers the method, URI, origin, destination, and the JSON body.
-- Local events are signed with the server key over their redacted representation (room-version specific); verification applies the same redaction to inbound events. Inbound events must have a valid content hash and a signature from the sender's server.
+- Local events are signed with the server key over their redacted representation (room-version specific); verification applies the same redaction to inbound events. Inbound events must have a valid content hash and a signature from the sender's server. Restricted joins must additionally be signed by the server of `join_authorised_via_users_server`, and that server will only sign when the authorising user is joined to the room, has invite power, and belongs to an allowed room.
+- Inbound transactions are reserved atomically by `(origin, transaction_id)`, so concurrent retries do not apply PDUs/EDUs twice; `m.direct_to_device` EDUs are deduplicated by `(origin, message_id)`.
+- Remote `/keys/query` and `/keys/claim` responses are filtered to the requested server/users/devices and validated (`user_id`/`device_id` matching); cached remote devices missing from a fresh response are purged.
+- Room ACL `allow`/`deny` entries are matched as glob patterns (`*`, `?`); `allow_ip_literals` is honoured. Blocked servers and room ACLs are enforced on inbound and outbound federation paths.
 
 ### Discovery
 
@@ -508,9 +515,10 @@ Federation is a deliberate subset of the Matrix Server-Server API. It is enabled
 - Restricted rooms are authorised by a local user who is joined to an allowed room and has invite power; the template carries `join_authorised_via_users_server`.
 - Inviting a remote user sends the invite through `/v2/invite` with the current stripped room state.
 - Every local event in a room with remote members is written to `federation_outbox` and delivered in transactions by a background worker, with exponential backoff and restart durability. Transactions to a given destination are serialised through a per-server queue, so Synapse never sees concurrent transactions from FLow.
-- Paginating past the local timeline of a remote room calls `/backfill` and ingests the returned history with negative local stream ordering, so it appears before the known timeline and does not wake `/sync`.
-- Missing ancestors are fetched with `/get_missing_events`; unresolved PDUs wait in `federation_pending_events` and are retried by the worker.
-- E2EE key queries and claims are split by server and forwarded; remote device keys are cached, and to-device messages are delivered to remote servers.
+- Paginating past the local timeline of a remote room calls `/backfill` and ingests the returned history with negative local stream ordering, so it appears before the known timeline and does not wake `/sync`. Inbound `/backfill` walks the `prev_events` DAG instead of stream ordering.
+- Missing ancestors are fetched with `/get_missing_events`; unresolved PDUs wait in `federation_pending_events` and are retried by the worker up to `maximumPendingEventAttempts`, then dropped. Outbox entries stop retrying after `outboxMaximumAttempts`.
+- E2EE key queries and claims are split by server and forwarded; remote device keys are cached, and to-device messages are delivered to remote servers. Device-list changes only target servers sharing a joined room.
+- The remote room is persisted only after `send_join` succeeds.
 - Typing, read receipts, presence, and device-list updates are forwarded as ephemeral EDUs. Private read receipts stay local.
 - Remote profiles and aliases are resolved through the federation query endpoints.
 - Remote media is proxied through the signed federation media endpoints.
@@ -541,7 +549,7 @@ Errors use the Matrix shape:
 
 Implemented error codes:
 
-`M_FORBIDDEN`, `M_UNKNOWN_TOKEN`, `M_MISSING_TOKEN`, `M_BAD_JSON`, `M_NOT_JSON`, `M_NOT_FOUND`, `M_LIMIT_EXCEEDED`, `M_UNRECOGNIZED`, `M_UNKNOWN`, `M_TOO_LARGE`, `M_UNKNOWN_POS`, `M_USER_IN_USE`, `M_ROOM_IN_USE`, `M_INVALID_PARAM`, `M_INVALID_USERNAME`, `M_WEAK_PASSWORD`.
+`M_FORBIDDEN`, `M_UNKNOWN_TOKEN`, `M_MISSING_TOKEN`, `M_BAD_JSON`, `M_NOT_JSON`, `M_NOT_FOUND`, `M_LIMIT_EXCEEDED`, `M_UNRECOGNIZED`, `M_UNKNOWN`, `M_TOO_LARGE`, `M_UNKNOWN_POS`, `M_USER_IN_USE`, `M_ROOM_IN_USE`, `M_INVALID_PARAM`, `M_INVALID_USERNAME`, `M_WEAK_PASSWORD`, `M_WRONG_ROOM_KEYS_VERSION`, `M_INVALID_SIGNATURE`.
 
 Rate limiting:
 
@@ -572,6 +580,7 @@ Request limits:
 | Sync | No Sliding Sync (Element X is not supported). |
 | E2EE | Fallback keys are not managed; `device_lists.left` is always empty. |
 | Remote media | Downloads cached on disk (30-day eviction); thumbnails proxied live. |
+| SSRF | Federation/preview hostnames are resolved and checked before the request, but the HTTP client resolves them again; DNS rebinding is not fully mitigated. |
 | Voice/video | Signaling events are stored, but `/voip/turnServer` is empty. |
 | Presence | Basic local and federated presence; no rich activities or embeds. |
 | Search | `/search` is not implemented. |

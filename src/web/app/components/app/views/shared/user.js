@@ -20,16 +20,47 @@ export const avatarFallback = (user) => {
 		return fallback;
 	}
 	fallback.textContent = initialsOf(user.name, user.id);
-	fallback.style.background = `hsl(${hueOf(user.id)} 45% 40%)`;
+	// The coloured background is only for the initials fallback: with a
+	// real avatar image it stays transparent (the image may itself have
+	// transparency) and only reappears if the image fails to load.
+	const initialsBackground = `hsl(${hueOf(user.id)} 45% 40%)`;
 	if (user.avatarUrl) {
 		const img = document.createElement("img");
 		img.alt = "";
 		img.loading = "lazy";
-		img.addEventListener("error", () => img.remove());
+		img.addEventListener("error", () => {
+			img.remove();
+			fallback.style.background = initialsBackground;
+		});
 		void mediaCache.bindImage(img, user.avatarUrl, { kind: "avatar" });
 		fallback.append(img);
+	} else {
+		fallback.style.background = initialsBackground;
 	}
 	return fallback;
+};
+
+const PRESENCE_STATES = ["online", "unavailable", "offline", "live", "busy", "invisible"];
+
+// Presence dot for a state (full set defined in main.css; the Matrix
+// mapping only emits online/unavailable/offline today, live/busy/
+// invisible arrive with custom presence). Idle renders its crescent
+// as an inline svg: a yellow crescent alone on transparent.
+export const presenceDot = (state) => {
+	const dot = document.createElement("span");
+	const resolved = PRESENCE_STATES.includes(state) ? state : "offline";
+	dot.classList.add("presence", resolved);
+	if (resolved === "unavailable") {
+		const svgNS = "http://www.w3.org/2000/svg";
+		const svg = document.createElementNS(svgNS, "svg");
+		svg.setAttribute("viewBox", "0 0 24 24");
+		svg.setAttribute("aria-hidden", "true");
+		const path = document.createElementNS(svgNS, "path");
+		path.setAttribute("d", "M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.8 7.8 0 0 0 10.5 10.5Z");
+		svg.append(path);
+		dot.append(svg);
+	}
+	return dot;
 };
 
 export const userAvatar = (user, { presence = true } = {}) => {
@@ -37,11 +68,7 @@ export const userAvatar = (user, { presence = true } = {}) => {
 	avatar.classList.add("avatar");
 	avatar.append(avatarFallback(user));
 
-	if (presence && user) {
-		const dot = document.createElement("span");
-		dot.classList.add("presence", user.presence);
-		avatar.append(dot);
-	}
+	if (presence && user) avatar.append(presenceDot(user.presence));
 
 	return avatar;
 };

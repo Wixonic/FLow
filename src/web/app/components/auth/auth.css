@@ -158,7 +158,7 @@
 }
 
 .flow-app .auth-text-input::placeholder {
-	color: hsla(var(--text), 35%);
+	color: hsla(var(--text), 55%);
 }
 
 /* Safari/WebKit (and Chromium) paint autofilled fields with a UA
@@ -230,7 +230,7 @@
 .flow-app .auth-user-id-affix {
 	flex-shrink: 0;
 
-	color: hsla(var(--text), 25%);
+	color: hsla(var(--text), 55%);
 	font-size: 0.9rem;
 
 	-webkit-user-select: none;

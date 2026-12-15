@@ -142,13 +142,15 @@ export class User extends BaseComponent {
 			errcode: ErrorCode.NotFound
 		});
 
+		const normalizedIdentifier = Identifiers.buildUserIdentifier(parsed.localpart, parsed.serverName);
+
 		database.connection.prepare(`
 			INSERT INTO users (user_identifier, server_name, localpart, kind, password_hash, display_name, avatar_url, created_at, deactivated_at)
 			VALUES (?, ?, ?, 'remote', NULL, NULL, NULL, ?, NULL)
 			ON CONFLICT (user_identifier) DO NOTHING
-		`).run(Identifiers.buildUserIdentifier(parsed.localpart, parsed.serverName), parsed.serverName, parsed.localpart, Date.now());
+		`).run(normalizedIdentifier, parsed.serverName, parsed.localpart, Date.now());
 
-		const user = User.find(userIdentifier);
+		const user = User.find(normalizedIdentifier);
 
 		if (!user) throw new ErrorResponse("User not found.", {
 			errcode: ErrorCode.NotFound

@@ -152,6 +152,8 @@ GET  /_matrix/client/v1/media/thumbnail/:serverName/:mediaIdentifier
 GET  /_matrix/client/v1/media/preview_url
 ```
 
+Media `config` endpoints require authentication; the legacy `/_matrix/media/v3/download` and `/thumbnail` routes remain accessible without a token for compatibility, while `/_matrix/client/v1/media/*` requires it. Thumbnails require `width` and `height` query parameters and accept `method=scale|crop`.
+
 ## End-to-end encryption
 
 ```text
@@ -160,7 +162,7 @@ POST /_matrix/client/v3/keys/query
 POST /_matrix/client/v3/keys/claim
 PUT  /_matrix/client/v3/sendToDevice/:eventType/:transactionIdentifier
 POST /_matrix/client/v3/keys/device_signing/upload
-POST /_matrix/client/v3/keys/signatures/upload
+POST /_matrix/client/v3/keys/signatures/upload    returns { failures }
 GET  /_matrix/client/v3/room_keys/version
 POST /_matrix/client/v3/room_keys/version
 PUT  /_matrix/client/v3/room_keys/version/:version

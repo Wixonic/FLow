@@ -44,6 +44,7 @@ export interface EventCreateOptions {
 	stateKey?: string | null;
 	content: Record<string, unknown>;
 	redacts?: string | null;
+	originServerTs?: number;
 };
 
 export interface EventIngestOptions {
@@ -359,7 +360,7 @@ export class Event extends BaseComponent {
 		const prevEvents = latest ? [latest.eventIdentifier] : [];
 		const depth = latest ? latest.depth + 1 : 1;
 		const authEvents = Event.buildAuthEvents(state, options, room.room_version);
-		const originServerTs = Date.now();
+		const originServerTs = options.originServerTs ?? Date.now();
 		const content: Record<string, unknown> =
 			(room.room_version === "11" || room.room_version === "12") && options.type === "m.room.redaction" && options.redacts !== undefined && options.redacts !== null && options.content.redacts === undefined
 				? { ...options.content, redacts: options.redacts }
@@ -376,7 +377,6 @@ export class Event extends BaseComponent {
 		}, state);
 
 		const event: Record<string, unknown> = {
-			room_id: options.roomIdentifier,
 			sender: options.sender,
 			type: options.type,
 			content,
@@ -387,6 +387,8 @@ export class Event extends BaseComponent {
 			signatures: {}
 		};
 
+		// Room-version-12 create events omit room_id and derive both the room ID and event ID from their reference hash.
+		if (!(room.room_version === "12" && options.type === "m.room.create")) event.room_id = options.roomIdentifier;
 		if (stateKey !== null) event.state_key = stateKey;
 		if (room.room_version !== "11" && room.room_version !== "12" && options.redacts !== undefined && options.redacts !== null) event.redacts = options.redacts;
 
@@ -407,6 +409,10 @@ export class Event extends BaseComponent {
 				cause: error
 			});
 		}
+
+		if (room.room_version === "12" && options.type === "m.room.create" && options.roomIdentifier !== `!${eventIdentifier.slice(1)}`) throw new ErrorResponse("The room identifier does not match the create event.", {
+			errcode: ErrorCode.BadJson
+		});
 
 		const unsigned = Event.buildUnsigned(state, options, stateKey);
 		const streamOrdering = database.transaction(() => {
@@ -466,6 +472,12 @@ export class Event extends BaseComponent {
 	static ingest(raw: Record<string, unknown>, options: EventIngestOptions = {}): Event {
 		const type = Event.validateEventType(raw.type);
 		const content = Event.requireJsonObject(raw.content, "content");
+		const declaredCreateRoomVersion = type === "m.room.create" ? (typeof content.room_version === "string" ? content.room_version : "1") : undefined;
+
+		if (declaredCreateRoomVersion === "12" && Object.hasOwn(raw, "room_id")) throw new ErrorResponse("Room-version-12 create events must not contain room_id.", {
+			errcode: ErrorCode.BadJson
+		});
+
 		const roomIdentifier = typeof raw.room_id === "string"
 			? raw.room_id
 			: options.roomIdentifier ?? (type === "m.room.create" && content.room_version === "12"
@@ -655,7 +667,27 @@ export class Event extends BaseComponent {
 	};
 
 	static isSupportedRoomVersion(roomVersion: string): boolean {
-		return roomVersion in configuration.room.availableVersions;
+		return Object.hasOwn(configuration.room.availableVersions, roomVersion);
+	};
+
+	static computeCreateEventReferenceHash(sender: string, content: Record<string, unknown>, originServerTs: number): string {
+		const event: Record<string, unknown> = {
+			sender,
+			type: "m.room.create",
+			content,
+			origin_server_ts: originServerTs,
+			depth: 1,
+			prev_events: [],
+			auth_events: [],
+			state_key: "",
+			signatures: {}
+		};
+
+		event.hashes = {
+			sha256: Event.contentHash(event)
+		};
+
+		return Event.referenceHash(event, "12");
 	};
 
 	static roomVersionOf(roomIdentifier: string): string {
@@ -978,9 +1010,8 @@ export class Event extends BaseComponent {
 	};
 
 	toFederationEvent(options: { includeEventIdentifier?: boolean } = {}): Record<string, unknown> {
-		// Room version 12 PDUs never carry room_id; peers derive it from the
-		// create event reference hash.
-		const omitRoomIdentifier = Event.roomVersionOf(this.roomIdentifier) === "12";
+		// Only room-version-12 create events omit room_id; other PDUs still carry it.
+		const omitRoomIdentifier = Event.roomVersionOf(this.roomIdentifier) === "12" && this.type === "m.room.create";
 		const event: Record<string, unknown> = {
 			type: this.type,
 			sender: this.sender,
@@ -1430,6 +1461,14 @@ export class Event extends BaseComponent {
 				errcode: ErrorCode.Forbidden
 			});
 
+			if (input.room.room_version === "12" && input.content.additional_creators !== undefined) {
+				const additionalCreators = input.content.additional_creators;
+
+				if (!Array.isArray(additionalCreators) || additionalCreators.some((creator) => typeof creator !== "string" || !Identifiers.parseUserIdentifier(creator))) throw new ErrorResponse("Invalid additional_creators.", {
+					errcode: ErrorCode.Forbidden
+				});
+			}
+
 			return;
 		}
 
@@ -1462,11 +1501,21 @@ export class Event extends BaseComponent {
 				errcode: ErrorCode.Forbidden
 			});
 
+			if (input.room.room_version === "12" && typeof input.content.users === "object" && input.content.users !== null && !Array.isArray(input.content.users)) {
+				const users = input.content.users as Record<string, unknown>;
+				const additionalCreators = Array.isArray(createEvent.content.additional_creators) ? createEvent.content.additional_creators : [];
+
+				if (Object.hasOwn(users, createEvent.sender) || additionalCreators.some((creator) => typeof creator === "string" && Object.hasOwn(users, creator))) throw new ErrorResponse("Room creators cannot be listed in power levels.", {
+					errcode: ErrorCode.Forbidden
+				});
+			}
+
 			Event.validatePowerLevelsContent(input.content, senderPowerLevel, powerLevels, input.sender);
 			return;
 		}
 
-		if (input.type === "m.room.redaction") {
+		// Room version 12 removes the special redaction auth rules: redactions are authorized like any other event.
+		if (input.type === "m.room.redaction" && input.room.room_version !== "12") {
 			Event.checkRedactionAuth(input, state, senderMembership, senderPowerLevel, powerLevels, options.allowMissingRedactionTarget);
 			return;
 		}
@@ -1531,7 +1580,10 @@ export class Event extends BaseComponent {
 
 			if (targetMembership === "join" || targetMembership === "invite") return;
 
-			if (input.sender === createEvent.sender && targetMembership === undefined) return;
+			// Room creators (including v12 additional_creators) may always
+			// (re)join without an invite; omitting additional_creators here
+			// made state resolution drop their membership permanently.
+			if (Event.isCreator(createEvent, input.sender, input.room.room_version) && targetMembership === undefined) return;
 
 			const joinRulesEvent = state.get(Event.stateIdentifier("m.room.join_rules", ""));
 			const joinRule = joinRulesEvent?.content.join_rule;
@@ -1541,7 +1593,11 @@ export class Event extends BaseComponent {
 			if (joinRule === "restricted") {
 				const authorisingUser = input.content.join_authorised_via_users_server;
 
-				if (typeof authorisingUser === "string" && Event.powerLevelOf(powerLevels, authorisingUser) >= powerLevels.invite) return;
+				if (typeof authorisingUser === "string") {
+					const authorisingMembership = Event.membershipOf(state.get(Event.stateIdentifier("m.room.member", authorisingUser)));
+
+					if (authorisingMembership === "join" && Event.powerLevelOf(powerLevels, authorisingUser) >= powerLevels.invite) return;
+				}
 			}
 
 			throw new ErrorResponse("The room requires an invite.", {

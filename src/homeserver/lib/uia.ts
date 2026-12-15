@@ -17,6 +17,12 @@ interface UiaSession {
 	readonly createdAt: number;
 };
 
+interface UiaChallengeOptions {
+	session?: string;
+	message?: string;
+	completed?: readonly UiaStage[];
+};
+
 /**
  * Minimal server-side User-Interactive Authentication (UIA) helper.
  *
@@ -25,10 +31,10 @@ interface UiaSession {
 export class Uia {
 	private static readonly sessions = new Map<string, UiaSession>();
 
-	static challenge(stages: readonly UiaStage[], accepted: readonly UiaStage[] = stages): ErrorResponse {
-		const session = Uia.createSession(accepted);
+	static challenge(stages: readonly UiaStage[], accepted: readonly UiaStage[] = stages, options: UiaChallengeOptions = {}): ErrorResponse {
+		const session = options.session ?? Uia.createSession(accepted);
 
-		return new ErrorResponse("Additional authentication is required.", {
+		return new ErrorResponse(options.message ?? "Additional authentication is required.", {
 			errcode: ErrorCode.Forbidden,
 			status: HTTPCode.Unauthorized.Status,
 			statusText: HTTPCode.Unauthorized.StatusText,
@@ -40,7 +46,7 @@ export class Uia {
 				],
 				params: {},
 				session,
-				completed: []
+				completed: options.completed ? [...options.completed] : []
 			}
 		});
 	}
@@ -68,11 +74,38 @@ export class Uia {
 
 		const stored = Uia.sessions.get(session);
 
-		if (!stored || !stored.stages.includes(type as UiaStage)) throw Uia.challenge(stages);
+		if (!stored || !stored.stages.includes(type as UiaStage) || Uia.isExpired(stored, Date.now())) {
+			if (stored) Uia.sessions.delete(session);
 
-		Uia.sessions.delete(session);
+			throw Uia.challenge(stages);
+		}
 
 		return record;
+	}
+
+	/**
+	 * Marks a UIA attempt successful and invalidates its session. Must only be called once the stage's credentials have been verified.
+	 */
+	static complete(auth: Record<string, unknown>): void {
+		const session = auth.session;
+
+		if (typeof session === "string") Uia.sessions.delete(session);
+	}
+
+	/**
+	 * Returns a 401 challenge for a failed stage attempt, keeping the session alive so the client can retry the credentials.
+	 */
+	static reject(auth: Record<string, unknown>, stages: readonly UiaStage[], message: string): ErrorResponse {
+		const session = typeof auth.session === "string" && Uia.sessions.has(auth.session) ? auth.session : undefined;
+
+		return Uia.challenge(stages, stages, {
+			session,
+			message
+		});
+	}
+
+	private static isExpired(session: UiaSession, now: number): boolean {
+		return now - session.createdAt > configuration.registration.sessionLifetimeMilliseconds;
 	}
 
 	private static createSession(stages: readonly UiaStage[]): string {
@@ -92,7 +125,7 @@ export class Uia {
 		const now = Date.now();
 
 		for (const [identifier, session] of Uia.sessions) {
-			if (now - session.createdAt > configuration.registration.sessionLifetimeMilliseconds) Uia.sessions.delete(identifier);
+			if (Uia.isExpired(session, now)) Uia.sessions.delete(identifier);
 		}
 	}
 };

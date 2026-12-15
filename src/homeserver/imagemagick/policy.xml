@@ -31,10 +31,13 @@
 	<!-- Do not allow indirect file references such as @/etc/passwd. -->
 	<policy domain="path" rights="none" pattern="@*" />
 
-	<!-- Hard resource ceilings. The upload path also enforces size and pixel limits. -->
-	<policy domain="resource" name="memory" value="256MiB" />
-	<policy domain="resource" name="map" value="512MiB" />
-	<policy domain="resource" name="disk" value="1GiB" />
+	<!-- Hard resource ceilings. The upload path also enforces size and pixel limits.
+	     Kept in sync with the -limit arguments in config.ts (the policy
+	     caps what -limit can raise). Generous enough to coalesce a
+	     1024x1024 x ~160 frames animation for thumbnails. -->
+	<policy domain="resource" name="memory" value="512MiB" />
+	<policy domain="resource" name="map" value="2GiB" />
+	<policy domain="resource" name="disk" value="6GiB" />
 	<policy domain="resource" name="time" value="20" />
 	<policy domain="resource" name="width" value="16384" />
 	<policy domain="resource" name="height" value="16384" />

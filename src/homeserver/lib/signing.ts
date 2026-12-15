@@ -58,7 +58,7 @@ export class Signing {
 			`).run(
 				keyIdentifier,
 				privateDer.toString("base64"),
-				publicDer.subarray(publicDer.length - 32).toString("base64"),
+				publicDer.subarray(publicDer.length - 32).toString("base64").replace(/=+$/, ""),
 				now,
 				now + configuration.federation.keyValidityMilliseconds
 			);
@@ -91,13 +91,15 @@ export class Signing {
 			validUntil = now + configuration.federation.keyValidityMilliseconds;
 
 			database.connection.prepare("UPDATE server_keys SET valid_until_ts = ? WHERE key_identifier = ?").run(validUntil, key.key_identifier);
+
+			key.valid_until_ts = validUntil;
 		}
 
 		const response: Record<string, unknown> = {
 			server_name: configuration.server.name,
 			verify_keys: {
 				[key.key_identifier]: {
-					key: key.public_key
+					key: key.public_key.replace(/=+$/, "")
 				}
 			},
 			old_verify_keys: {},

@@ -1,3 +1,4 @@
+import { canonicalJson } from "../../shared/canonical-json.ts";
 import { ErrorCode } from "../../shared/error.ts";
 import { logger } from "../../shared/logger.ts";
 
@@ -92,6 +93,15 @@ export class Encryption extends BaseComponent {
 
 		if (deviceKeys.signatures !== undefined) Encryption.requireObject(deviceKeys.signatures, "The signatures field");
 
+		const serialized = JSON.stringify(deviceKeys);
+		const existing = database.connection.prepare(`
+			SELECT content
+			FROM e2ee_device_keys
+			WHERE user_identifier = ? AND device_identifier = ?
+		`).get(userIdentifier, deviceIdentifier) as unknown as { content: string } | undefined;
+
+		if (existing?.content === serialized) return;
+
 		let streamOrdering = 0;
 
 		database.transaction(() => {
@@ -103,7 +113,7 @@ export class Encryption extends BaseComponent {
 				ON CONFLICT (user_identifier, device_identifier) DO UPDATE SET
 					content = excluded.content,
 					stream_ordering = excluded.stream_ordering
-			`).run(userIdentifier, deviceIdentifier, JSON.stringify(deviceKeys), streamOrdering);
+			`).run(userIdentifier, deviceIdentifier, serialized, streamOrdering);
 
 			database.connection.prepare("INSERT INTO device_list_changes (user_identifier, stream_ordering) VALUES (?, ?)").run(userIdentifier, streamOrdering);
 		});
@@ -266,7 +276,6 @@ export class Encryption extends BaseComponent {
 
 		return {
 			user_id: userIdentifier,
-			stream_id: stream.current(),
 			devices,
 			master_key: masterKey,
 			self_signing_key: selfSigningKey
@@ -277,8 +286,6 @@ export class Encryption extends BaseComponent {
 		const claimedKeys: Record<string, Record<string, unknown>> = {};
 
 		database.transaction(() => {
-			const now = Date.now();
-
 			for (const [userIdentifier, requestedDevices] of Object.entries(requestedKeys)) {
 				const devices = Encryption.requireObject(requestedDevices, "The requested device map");
 
@@ -298,10 +305,9 @@ export class Encryption extends BaseComponent {
 					if (!row) continue;
 
 					database.connection.prepare(`
-						UPDATE e2ee_one_time_keys
-						SET claimed_at = ?
+						DELETE FROM e2ee_one_time_keys
 						WHERE user_identifier = ? AND device_identifier = ? AND algorithm = ? AND key_identifier = ?
-					`).run(now, userIdentifier, deviceIdentifier, row.algorithm, row.key_identifier);
+					`).run(userIdentifier, deviceIdentifier, row.algorithm, row.key_identifier);
 
 					const deviceKeys = claimedKeys[userIdentifier] ?? {};
 					deviceKeys[deviceIdentifier] = {
@@ -317,6 +323,35 @@ export class Encryption extends BaseComponent {
 			one_time_keys: claimedKeys,
 			failures: {}
 		};
+	};
+
+	static crossSigningUploadRequiresUia(userIdentifier: string, body: Record<string, unknown>): boolean {
+		const fields: Array<[string, string]> = [
+			["master", "master_key"],
+			["self_signing", "self_signing_key"],
+			["user_signing", "user_signing_key"]
+		];
+		const rows = database.connection.prepare(`
+			SELECT key_type, content
+			FROM e2ee_cross_signing
+			WHERE user_identifier = ?
+		`).all(userIdentifier) as unknown as CrossSigningRow[];
+		const stored = new Map(rows.map((row) => [row.key_type, parseStoredJsonObject(row.content)]));
+
+		for (const [keyType, fieldName] of fields) {
+			const value = body[fieldName];
+
+			if (value === undefined) continue;
+
+			const key = Encryption.requireObject(value, `The ${fieldName} field`);
+			const existing = stored.get(keyType);
+
+			if (!existing) return true;
+
+			if (canonicalJson({ ...existing, user_id: userIdentifier }) !== canonicalJson({ ...key, user_id: userIdentifier })) return true;
+		}
+
+		return false;
 	};
 
 	static storeCrossSigning(userIdentifier: string, body: Record<string, unknown>): void {
@@ -357,9 +392,17 @@ export class Encryption extends BaseComponent {
 		changeNotifier.notify();
 	};
 
-	static storeSignatures(userIdentifier: string, body: Record<string, unknown>): void {
+	static storeSignatures(userIdentifier: string, body: Record<string, unknown>): Record<string, unknown> {
 		const changedUsers = new Set<string>();
 		const updatedDevices: Array<{ userIdentifier: string; deviceIdentifier: string; streamOrdering: number; keys: Record<string, unknown> }> = [];
+		const failures: Record<string, Record<string, { errcode: string; error: string }>> = {};
+		const recordFailure = (targetUserIdentifier: string, targetKeyIdentifier: string, errcode: string, error: string): void => {
+			const userFailures = failures[targetUserIdentifier] ??= {};
+			userFailures[targetKeyIdentifier] = {
+				errcode,
+				error
+			};
+		};
 
 		database.transaction(() => {
 			for (const [targetUserIdentifier, targetKeys] of Object.entries(body)) {
@@ -371,7 +414,11 @@ export class Encryption extends BaseComponent {
 
 					const ownSignatures = Encryption.optionalObject(signatures[userIdentifier]);
 
-					if (Object.keys(ownSignatures).length === 0) continue;
+					if (Object.keys(ownSignatures).length === 0) {
+						recordFailure(targetUserIdentifier, targetKeyIdentifier, ErrorCode.InvalidSignature, "No signature from the uploading user.");
+
+						continue;
+					}
 
 					const deviceRow = database.connection.prepare(`
 						SELECT content
@@ -399,6 +446,26 @@ export class Encryption extends BaseComponent {
 						continue;
 					}
 
+					const remoteDeviceRow = database.connection.prepare(`
+						SELECT content
+						FROM e2ee_remote_device_keys
+						WHERE user_identifier = ? AND device_identifier = ?
+					`).get(targetUserIdentifier, targetKeyIdentifier) as unknown as { content: string } | undefined;
+
+					if (remoteDeviceRow) {
+						const merged = Encryption.mergeSignatures(remoteDeviceRow.content, userIdentifier, ownSignatures);
+						const streamOrdering = stream.next();
+
+						database.connection.prepare(`
+							UPDATE e2ee_remote_device_keys
+							SET content = ?, stream_ordering = ?, updated_at = ?
+							WHERE user_identifier = ? AND device_identifier = ?
+						`).run(merged, streamOrdering, Date.now(), targetUserIdentifier, targetKeyIdentifier);
+
+						changedUsers.add(targetUserIdentifier);
+						continue;
+					}
+
 					const signedKeyIdentifiers = Encryption.readSignedKeyIdentifiers(signedKeys, targetKeyIdentifier);
 					const crossSigningRow = database.connection.prepare(`
 						SELECT key_type, content
@@ -406,7 +473,11 @@ export class Encryption extends BaseComponent {
 						WHERE user_identifier = ? AND key_identifier IN (${signedKeyIdentifiers.map(() => "?").join(", ")})
 					`).get(targetUserIdentifier, ...signedKeyIdentifiers) as unknown as { key_type: string; content: string } | undefined;
 
-					if (!crossSigningRow) continue;
+					if (!crossSigningRow) {
+						recordFailure(targetUserIdentifier, targetKeyIdentifier, ErrorCode.NotFound, "Key not found.");
+
+						continue;
+					}
 
 					database.connection.prepare(`
 						UPDATE e2ee_cross_signing
@@ -426,6 +497,10 @@ export class Encryption extends BaseComponent {
 		for (const device of updatedDevices) void Federation.broadcastDeviceListUpdate(device.userIdentifier, device.deviceIdentifier, device.streamOrdering, device.keys).catch((error) => logger.clone("[Federation]").debug(`Could not broadcast device signature update for "${device.userIdentifier}":`, error));
 
 		if (changedUsers.size > 0) changeNotifier.notify();
+
+		return {
+			failures
+		};
 	};
 
 	static queueToDevice(sender: string, eventType: string, messages: Record<string, unknown>): void {
@@ -456,16 +531,19 @@ export class Encryption extends BaseComponent {
 					continue;
 				}
 
+				const rows = devices.all(userIdentifier) as unknown as Array<{ device_identifier: string }>;
+				const knownDevices = new Set(rows.map((row) => row.device_identifier));
+
 				for (const [deviceIdentifier, content] of Object.entries(deviceMap)) {
 					const payload = Encryption.requireObject(content, "The to-device content");
 
 					if (deviceIdentifier === "*") {
-						const rows = devices.all(userIdentifier) as unknown as Array<{ device_identifier: string }>;
-
 						for (const row of rows) insert.run(stream.next(), userIdentifier, row.device_identifier, eventType, sender, JSON.stringify(payload));
 
 						continue;
 					}
+
+					if (!knownDevices.has(deviceIdentifier)) continue;
 
 					insert.run(stream.next(), userIdentifier, deviceIdentifier, eventType, sender, JSON.stringify(payload));
 				}
@@ -573,18 +651,22 @@ export class Encryption extends BaseComponent {
 
 		const authData = Encryption.requireObject(body.auth_data, "The auth_data field");
 
-		const row = database.connection.prepare(`
-			SELECT MAX(CAST(version AS INTEGER)) AS maximum
-			FROM e2ee_room_key_versions
-			WHERE user_identifier = ?
-		`).get(userIdentifier) as unknown as { maximum: number | null } | undefined;
+		const version = database.transaction(() => {
+			const row = database.connection.prepare(`
+				SELECT MAX(CAST(version AS INTEGER)) AS maximum
+				FROM e2ee_room_key_versions
+				WHERE user_identifier = ?
+			`).get(userIdentifier) as unknown as { maximum: number | null } | undefined;
 
-		const version = String(Number(row?.maximum ?? 0) + 1);
+			const nextVersion = String(Number(row?.maximum ?? 0) + 1);
 
-		database.connection.prepare(`
-			INSERT INTO e2ee_room_key_versions (user_identifier, version, algorithm, auth_data, etag, created_at)
-			VALUES (?, ?, ?, ?, 1, ?)
-		`).run(userIdentifier, version, algorithm, JSON.stringify(authData), Date.now());
+			database.connection.prepare(`
+				INSERT INTO e2ee_room_key_versions (user_identifier, version, algorithm, auth_data, etag, created_at)
+				VALUES (?, ?, ?, ?, 1, ?)
+			`).run(userIdentifier, nextVersion, algorithm, JSON.stringify(authData), Date.now());
+
+			return nextVersion;
+		});
 
 		return {
 			version
@@ -592,17 +674,23 @@ export class Encryption extends BaseComponent {
 	};
 
 	static updateRoomKeyVersion(userIdentifier: string, version: string, body: Record<string, unknown>): Record<string, unknown> {
+		const current = Encryption.findRoomKeyVersion(userIdentifier, version);
+
+		if (body.algorithm !== undefined && (typeof body.algorithm !== "string" || body.algorithm !== current.algorithm)) throw new ErrorResponse("The algorithm does not match the key backup version.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		if (body.version !== undefined && body.version !== version) throw new ErrorResponse("The version does not match the key backup version.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
 		const authData = Encryption.requireObject(body.auth_data, "The auth_data field");
 
-		const result = database.connection.prepare(`
+		database.connection.prepare(`
 			UPDATE e2ee_room_key_versions
 			SET auth_data = ?, etag = etag + 1
 			WHERE user_identifier = ? AND version = ?
 		`).run(JSON.stringify(authData), userIdentifier, version);
-
-		if (Number(result.changes) === 0) throw new ErrorResponse("Key backup version not found.", {
-			errcode: ErrorCode.NotFound
-		});
 
 		return {};
 	};
@@ -681,10 +769,10 @@ export class Encryption extends BaseComponent {
 	};
 
 	static writeRoomKeys(userIdentifier: string, scope: RoomKeyScope, body: Record<string, unknown>): Record<string, unknown> {
-		const version = Encryption.findRoomKeyVersion(userIdentifier, scope.version).version;
+		const version = Encryption.requireCurrentRoomKeyVersion(userIdentifier, scope.version).version;
 		const entries = Encryption.readRoomKeyEntries(scope, body);
 
-		const etag = database.transaction(() => {
+		const result = database.transaction(() => {
 			const statement = database.connection.prepare(`
 				INSERT INTO e2ee_room_keys (user_identifier, version, room_identifier, session_identifier, content)
 				VALUES (?, ?, ?, ?, ?)
@@ -694,40 +782,38 @@ export class Encryption extends BaseComponent {
 
 			for (const entry of entries) statement.run(userIdentifier, version, entry.roomIdentifier, entry.sessionIdentifier, JSON.stringify(entry.content));
 
-			return Encryption.incrementRoomKeyVersionEtag(userIdentifier, version);
+			return {
+				count: Encryption.countRoomKeys(userIdentifier, version),
+				etag: Encryption.incrementRoomKeyVersionEtag(userIdentifier, version)
+			};
 		});
 
-		return {
-			count: entries.length,
-			etag
-		};
+		return result;
 	};
 
 	static deleteRoomKeys(userIdentifier: string, scope: RoomKeyScope): Record<string, unknown> {
-		const version = Encryption.findRoomKeyVersion(userIdentifier, scope.version).version;
+		const version = Encryption.requireCurrentRoomKeyVersion(userIdentifier, scope.version).version;
 
 		const result = database.transaction(() => {
-			let deletion;
-
 			if (scope.sessionIdentifier !== undefined) {
-				deletion = database.connection.prepare(`
+				database.connection.prepare(`
 					DELETE FROM e2ee_room_keys
 					WHERE user_identifier = ? AND version = ? AND room_identifier = ? AND session_identifier = ?
 				`).run(userIdentifier, version, Encryption.requireRoomIdentifier(scope), scope.sessionIdentifier);
 			} else if (scope.roomIdentifier !== undefined) {
-				deletion = database.connection.prepare(`
+				database.connection.prepare(`
 					DELETE FROM e2ee_room_keys
 					WHERE user_identifier = ? AND version = ? AND room_identifier = ?
 				`).run(userIdentifier, version, scope.roomIdentifier);
 			} else {
-				deletion = database.connection.prepare(`
+				database.connection.prepare(`
 					DELETE FROM e2ee_room_keys
 					WHERE user_identifier = ? AND version = ?
 				`).run(userIdentifier, version);
 			}
 
 			return {
-				count: Number(deletion.changes),
+				count: Encryption.countRoomKeys(userIdentifier, version),
 				etag: Encryption.incrementRoomKeyVersionEtag(userIdentifier, version)
 			};
 		});
@@ -809,6 +895,23 @@ export class Encryption extends BaseComponent {
 		if (deviceIdentifier !== undefined) void Federation.broadcastDeviceListUpdate(userIdentifier, deviceIdentifier, streamOrdering, undefined, deleted).catch((error) => logger.clone("[Federation]").debug(`Could not broadcast a device list update for "${userIdentifier}":`, error));
 
 		changeNotifier.notify();
+	};
+
+	private static requireCurrentRoomKeyVersion(userIdentifier: string, version?: string): RoomKeyVersionRow {
+		if (version === undefined) throw new ErrorResponse("Missing key backup version.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		const current = Encryption.findRoomKeyVersion(userIdentifier);
+
+		if (version !== current.version) throw new ErrorResponse("The key backup version is not the current version.", {
+			errcode: ErrorCode.WrongRoomKeysVersion,
+			extra: {
+				current_version: current.version
+			}
+		});
+
+		return current;
 	};
 
 	private static findRoomKeyVersion(userIdentifier: string, version?: string): RoomKeyVersionRow {

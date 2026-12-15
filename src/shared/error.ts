@@ -64,7 +64,9 @@ export const ErrorCode = Freezer.deepFreeze({
 	RoomInUse: "M_ROOM_IN_USE",
 	WeakPassword: "M_WEAK_PASSWORD",
 	TooLarge: "M_TOO_LARGE",
-	UnknownPosition: "M_UNKNOWN_POS"
+	UnknownPosition: "M_UNKNOWN_POS",
+	WrongRoomKeysVersion: "M_WRONG_ROOM_KEYS_VERSION",
+	InvalidSignature: "M_INVALID_SIGNATURE"
 } as const);
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];
@@ -136,6 +138,14 @@ export const ErrorDefault: Readonly<Record<ErrorCode, Readonly<ErrorResponseOpti
 		statusText: HTTPCode.PayloadTooLarge.StatusText
 	},
 	[ErrorCode.UnknownPosition]: {
+		status: HTTPCode.BadRequest.Status,
+		statusText: HTTPCode.BadRequest.StatusText
+	},
+	[ErrorCode.WrongRoomKeysVersion]: {
+		status: HTTPCode.Forbidden.Status,
+		statusText: HTTPCode.Forbidden.StatusText
+	},
+	[ErrorCode.InvalidSignature]: {
 		status: HTTPCode.BadRequest.Status,
 		statusText: HTTPCode.BadRequest.StatusText
 	},

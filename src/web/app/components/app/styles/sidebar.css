@@ -52,8 +52,6 @@
 	height: 100%;
 
 	border-radius: 0.5rem;
-
-	transition: transform 0.2s ease-in-out;
 }
 
 .flow-app .sidebar button.space .icon img {
@@ -63,11 +61,6 @@
 	object-fit: cover;
 
 	border-radius: 0.5rem;
-}
-
-/* Only server/space icons scale on hover — the button itself never does. */
-.flow-app .sidebar button.space:hover .icon {
-	transform: scale(1.08);
 }
 
 .flow-app .sidebar button svg.icon {

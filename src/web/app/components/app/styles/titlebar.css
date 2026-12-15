@@ -43,11 +43,222 @@
 	grid-column: 3;
 	grid-row: 1;
 
+	position: relative;
+
 	justify-content: right;
+	align-items: center;
+	gap: 0.35rem;
 
 	font-size: 0.65rem;
 	font-weight: 400;
 	text-align: right;
 
 	padding-right: 0.5rem;
+}
+
+/* Server indicator (board C0): borderless FLow logo before the
+   domain, separated by a bullet. White discreet on a FLow server
+   (click opens the FAQ), red on any other server, dark red with a
+   hover popover when disconnected. No sync text anywhere. */
+.flow-app .titlebar aside.state .server-logo {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+
+	background: transparent;
+
+	color: hsl(var(--text));
+	font-size: 0.8125rem;
+	font-weight: 900;
+	line-height: 1;
+
+	border: none;
+
+	margin: 0;
+	padding: 0;
+
+	opacity: 0.65;
+
+	cursor: default;
+}
+
+.flow-app .titlebar aside.state .server-logo.flow {
+	opacity: 0.65;
+
+	cursor: pointer;
+}
+
+.flow-app .titlebar aside.state .server-logo.flow:hover {
+	opacity: 1;
+}
+
+.flow-app .titlebar aside.state .server-logo.notflow {
+	color: #e5484d;
+
+	opacity: 1;
+}
+
+.flow-app .titlebar aside.state.disconnected .server-logo,
+.flow-app .titlebar aside.state.disconnected .host {
+	color: #8f2222;
+
+	opacity: 1;
+}
+
+.flow-app .titlebar aside.state .sep {
+	color: hsla(var(--text), 35%);
+}
+
+.flow-app .titlebar aside.state .host {
+	color: hsla(var(--text), 60%);
+}
+
+.flow-app .titlebar aside.state .disconnect-pop {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0.5rem;
+
+	width: 15.625rem;
+
+	background: hsl(var(--background-front));
+
+	font-size: 0.75rem;
+	text-align: left;
+
+	border: 1px solid hsla(0, 62%, 35%, 0.4);
+	border-left: 3px solid #8f2222;
+	border-radius: 9px;
+
+	padding: 10px 12px;
+
+	z-index: 40;
+}
+
+.flow-app .titlebar aside.state .disconnect-pop .mono {
+	font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+	font-size: 10px;
+
+	color: hsla(var(--text), 50%);
+
+	margin-top: 3px;
+}
+
+.flow-app .titlebar aside.state.disconnected:hover .disconnect-pop,
+.flow-app .titlebar aside.state.disconnected:focus-within .disconnect-pop {
+	display: block;
+}
+
+/* FAQ panel: same content as the public /features page, in-app. */
+.flow-app .faq-panel {
+	position: fixed;
+	top: calc(var(--titlebar-height) + 0.5rem);
+	right: 0.75rem;
+
+	width: min(26rem, calc(100vw - 1.5rem));
+
+	background: #0d0f12;
+
+	border: 1px solid hsla(var(--text), 20%);
+	border-radius: 10px;
+
+	padding: 14px 16px;
+
+	z-index: 40;
+
+	animation: flow-pop-in 0.18s ease both;
+}
+
+.flow-app .faq-panel[hidden] {
+	display: none;
+}
+
+.flow-app .faq-panel .faq-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.flow-app .faq-panel .faq-path {
+	font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+	font-size: 10px;
+
+	color: hsla(var(--text), 50%);
+}
+
+.flow-app .faq-panel .faq-close {
+	font-size: 11px;
+	font-weight: 600;
+
+	background: transparent;
+
+	color: inherit;
+
+	border: 1px solid hsla(var(--text), 20%);
+	border-radius: 7px;
+
+	padding: 5px 10px;
+	margin-left: auto;
+
+	cursor: pointer;
+}
+
+.flow-app .faq-panel .faq-close:hover {
+	border-color: hsla(var(--text), 50%);
+}
+
+.flow-app .faq-panel ul {
+	margin: 10px 0 0;
+	padding: 0;
+}
+
+.flow-app .faq-panel li {
+	margin: 5px 0 5px 18px;
+
+	font-size: 0.8125rem;
+
+	color: hsla(var(--text), 80%);
+}
+
+@keyframes flow-pop-in {
+	from { opacity: 0; transform: translateY(6px) scale(0.98); }
+	to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.flow-app .faq-panel {
+		animation: none;
+	}
+}
+
+/* Mobile rooms drawer toggle: empty first titlebar column, phone only. */
+.flow-app .titlebar .rooms-toggle {
+	display: none;
+}
+
+@media (max-width: 38rem) {
+	.flow-app .titlebar .rooms-toggle {
+		display: flex;
+		grid-column: 1;
+		grid-row: 1;
+		justify-self: start;
+		align-items: center;
+		justify-content: center;
+
+		width: 2rem;
+		height: 2rem;
+
+		background: transparent;
+
+		border: none;
+
+		margin-left: 0.5rem;
+		padding: 0;
+
+		cursor: pointer;
+	}
+
+	.flow-app .titlebar .rooms-toggle svg {
+		width: 1.125rem;
+		height: 1.125rem;
+	}
 }

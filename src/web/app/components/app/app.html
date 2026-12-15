@@ -1,10 +1,34 @@
 <header class="titlebar">
 
+	<button class="rooms-toggle" id="rooms-toggle" type="button" tooltip="Rooms" aria-label="Rooms" aria-expanded="false" data-icon="list"></button>
+
 	<h1 class="location">FLow</h1>
 
-	<aside class="state" id="connection-state"><span style="color: hsla(var(--text), 50%);">flow.wixonic.fr</span></aside>
+	<aside class="state" id="connection-state">
+		<button class="server-logo unknown" id="server-logo" type="button" aria-disabled="true" aria-label="FLow server" title="FLow">F</button>
+		<span class="sep">•</span>
+		<span class="host" id="server-host">flow.wixonic.fr</span>
+		<div class="disconnect-pop" id="disconnect-pop" hidden>
+			<b>Disconnected</b> from <span id="disconnect-host">flow.wixonic.fr</span>
+			<div class="mono">RETRYING • your messages stay queued</div>
+		</div>
+	</aside>
 
 </header>
+
+<section class="faq-panel" id="faq-panel" role="dialog" aria-label="FLow features" hidden>
+	<div class="faq-head">
+		<b>FLow features</b>
+		<span class="faq-path mono" id="faq-path">flow.wixonic.fr/features • public page, rendered in-app</span>
+		<button class="faq-close" id="faq-close" type="button">Close</button>
+	</div>
+	<ul>
+		<li><b>Customizable profile</b>: name colour, banner, gradient, bio, About me, public page.</li>
+		<li><b>Rich presence</b>: status and custom status (activities later).</li>
+		<li><b>FLow Files (FIFO)</b>: big files by public link, expiry that cannot be bypassed, re-request from a client.</li>
+		<li><b>FLow AI (soon)</b>: your agent ghost, private space above DMs, side panel.</li>
+	</ul>
+</section>
 
 <nav class="sidebar" aria-label="Spaces">
 

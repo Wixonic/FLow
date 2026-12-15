@@ -79,9 +79,10 @@ export class Receipt {
 
 	static lastRead(roomIdentifier: string, userIdentifier: string): number {
 		const row = database.connection.prepare(`
-			SELECT MAX(stream_ordering) AS value
-			FROM receipts
-			WHERE room_identifier = ? AND user_identifier = ? AND receipt_type IN ('m.read', 'm.read.private')
+			SELECT MAX(e.stream_ordering) AS value
+			FROM receipts r
+			JOIN events e ON e.event_identifier = r.event_identifier
+			WHERE r.room_identifier = ? AND r.user_identifier = ? AND r.receipt_type IN ('m.read', 'm.read.private')
 		`).get(roomIdentifier, userIdentifier) as unknown as LastReadRow | undefined;
 
 		return Number(row?.value ?? 0);

@@ -1,4 +1,5 @@
 import { getIcon } from "../../../../scripts/lib/icon.js";
+import { closeAllDrawers } from "../../../../scripts/lib/drawers.js";
 import { store, uiState } from "../../../../scripts/matrix/store.js";
 
 import { displayRoom } from "./room.js";
@@ -25,6 +26,7 @@ export const selectRoom = (container, roomId) => {
 	if (!roomId) return;
 	currentCleanup?.();
 	currentCleanup = displayRoom(container, roomId);
+	closeAllDrawers(container);
 
 	document.querySelectorAll(".rooms .room.selected").forEach((row) => row.classList.remove("selected"));
 	for (const row of container.querySelectorAll(".rooms .room")) {
@@ -62,7 +64,7 @@ const roomIcon = (room) => {
 		avatar.append(avatarFallback({ id: room.id, name: room.name, avatarUrl: room.avatarUrl }));
 		icon.append(avatar);
 	} else {
-		getIcon(room.encrypted ? "lock-simple" : "hash").then((svg) => { icon.innerHTML = svg; });
+		getIcon(room.encrypted ? "lock-key-open" : "hash").then((svg) => { icon.innerHTML = svg; });
 	}
 	return icon;
 };
@@ -72,9 +74,18 @@ const roomRow = (room) => {
 	row.dataset.roomId = room.id;
 	row.setAttribute("role", "button");
 	row.setAttribute("tabindex", "0");
-	if (uiState.roomId === room.id) row.classList.add("selected");
+	const selected = uiState.roomId === room.id;
+	if (selected) row.classList.add("selected");
+	if (room.unreadTotal > 0 || room.unreadHighlights > 0) row.classList.add("unread");
 
 	row.append(roomIcon(room), el("div", "name", room.name));
+
+	// Unread: a discreet dot. Mentions/replies (highlights): a plain
+	// number badge in the same style. No badge on the open room.
+	if (!selected) {
+		if (room.unreadHighlights > 0) row.append(el("span", "room-badge", String(room.unreadHighlights)));
+		else if (room.unreadTotal > 0) row.append(el("span", "room-unread-dot"));
+	}
 
 	const settings = el("button", "settings");
 	settings.setAttribute("tooltip", "Room settings");
@@ -161,17 +172,67 @@ const sectionElement = (space, section) => {
 	return wrapper;
 };
 
+// Desktop drag handle for the room list width (fixed-positioned so
+// it does not scroll with the list; hidden in drawer modes).
+const createRoomsResizer = (list) => {
+	const resizer = el("span", "rooms-resizer");
+	resizer.setAttribute("aria-hidden", "true");
+	resizer.addEventListener("pointerdown", (event) => {
+		if (!window.matchMedia("(min-width: 38.01rem)").matches) return;
+		event.preventDefault();
+		const startX = event.clientX;
+		const startWidth = list.getBoundingClientRect().width;
+		const appRoot = document.querySelector(".flow-app");
+
+		const onMove = (moveEvent) => {
+			const width = Math.min(448, Math.max(192, Math.round(startWidth + moveEvent.clientX - startX)));
+			appRoot?.style.setProperty("--room-list-width", `${width}px`);
+		};
+		const onUp = () => {
+			document.removeEventListener("pointermove", onMove);
+			document.removeEventListener("pointerup", onUp);
+			try {
+				localStorage.setItem("flow:room-list-width", appRoot?.style.getPropertyValue("--room-list-width") ?? "");
+			} catch { /* storage unavailable */ }
+		};
+		document.addEventListener("pointermove", onMove);
+		document.addEventListener("pointerup", onUp);
+	});
+	return resizer;
+};
+
 const hintText = () => {
 	if (!store.ready) return store.syncState === "ERROR" ? "Connection lost — retrying…" : "Syncing…";
 	if (uiState.view === "dm") return "No direct messages yet";
 	return uiState.spaceId ? "No rooms here yet" : "No rooms yet — join a room or check Direct Messages";
 };
 
+// Signature of everything the list renders: store notifications fire
+// on every sync, and rebuilding identical rows flashed every icon.
+let renderedListSignature = "";
+
+const roomListSignature = () => JSON.stringify({
+	ready: store.ready,
+	syncError: store.syncState === "ERROR",
+	view: uiState.view,
+	spaceId: uiState.spaceId,
+	roomId: uiState.roomId,
+	collapsed: [...uiState.collapsedSections].sort(),
+	rooms: currentRoomIds().map((roomId) => {
+		const room = store.getRoomView(roomId);
+		if (!room) return roomId;
+		return [room.id, room.name, room.unreadTotal, room.unreadHighlights, room.encrypted ? 1 : 0, room.avatarUrl ?? "", room.kind === "dm" ? (store.getUserView(room.id, room.peer)?.presence ?? "") : ""];
+	}),
+	invites: store.getInvitedRooms().map((invite) => [invite.id, invite.name, invite.inviter ?? ""]),
+});
+
 export const renderRoomList = (container) => {
 	const list = container.querySelector(".rooms");
 	if (!list) return;
+	renderedListSignature = roomListSignature();
 	const scrollTop = list.scrollTop;
 	list.innerHTML = "";
+	list.append(createRoomsResizer(list));
 
 	if (!store.ready) {
 		list.append(el("div", "room-list-hint", hintText()));
@@ -180,6 +241,21 @@ export const renderRoomList = (container) => {
 	}
 
 	if (uiState.view === "dm") {
+		// FLow AI entry alone at the very top (soon™ is hover-only:
+		// the visible label is just "FLow AI", no raw ghost id shown,
+		// no category header of its own), then Direct Messages.
+		const aiRow = el("div", "room ai-room");
+		aiRow.setAttribute("aria-disabled", "true");
+		aiRow.setAttribute("tooltip", "FLow AI (soon™)");
+		const aiIcon = el("span", "room-icon ai-icon");
+		getIcon("robot").then((svg) => { aiIcon.innerHTML = svg; });
+		aiRow.append(aiIcon, el("div", "name", "FLow AI"));
+		list.append(aiRow);
+
+		const dmHeader = el("div", "section-header dm-section-header");
+		dmHeader.append(el("div", "name", "Direct Messages"));
+		list.append(dmHeader);
+
 		const roomIds = currentRoomIds();
 		const invites = store.getInvitedRooms();
 		if (invites.length > 0) {
@@ -227,6 +303,13 @@ export const bindRoomList = (container) => {
 	const list = container.querySelector(".rooms");
 	if (!list) return;
 
+	try {
+		const savedWidth = localStorage.getItem("flow:room-list-width");
+		if (savedWidth && /^\d+px$/.test(savedWidth)) {
+			document.querySelector(".flow-app")?.style.setProperty("--room-list-width", savedWidth);
+		}
+	} catch { /* storage unavailable */ }
+
 	// Click/keydown binding is once per container (handlers read
 	// uiState); the store subscription below is re-created on every
 	// bind after a cleanup, independently of the bound flag.
@@ -262,6 +345,8 @@ export const bindRoomList = (container) => {
 	// open room left the visible list.
 	if (!listUnsubscribe) listUnsubscribe = store.subscribe((descriptor) => {
 		if (!["structure", "sync", "user", "members"].includes(descriptor.type)) return;
+		// Nothing visible changed: skip the rebuild (and its flash).
+		if (roomListSignature() === renderedListSignature && store.ready) return;
 		renderRoomList(container);
 		if (!store.ready) return;
 		const roomIds = currentRoomIds();

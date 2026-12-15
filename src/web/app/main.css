@@ -20,6 +20,10 @@
 	--text-link: color-mix(in oklab, hsl(var(--accent)) 100%, hsl(var(--text)) 50%);
 	--line: 1px solid hsla(var(--text), 10%);
 
+	/* Typography frozen here so FLow stops silently inheriting the
+	   host Website's stack; no new webfont is downloaded. */
+	font-family: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+
 	--titlebar-height: 2rem;
 	--rail-width: 4rem;
 	--room-list-width: 16rem;
@@ -48,9 +52,15 @@
 
 	box-sizing: border-box;
 
+	/* Clip, not hidden: overflow:hidden makes every element a scroll
+	   container, which traps wheel scrolling over avatars/headers in
+	   WebKit-based browsers (Orion). overflow:clip clips identically
+	   without creating a scroll container, so the wheel always chains
+	   to the real scroller. Definitive fix for avatar scroll traps. */
 	overflow: hidden;
-	overscroll-behavior: contain;
-	scrollbar-color: inherit;
+	overflow: clip;
+	scrollbar-width: thin;
+	scrollbar-color: hsla(var(--text), 18%) transparent;
 
 	-webkit-appearance: none;
 	appearance: none;
@@ -72,11 +82,20 @@
 	outline-offset: 2px;
 }
 
+/* Inputs never show an outline outside the field: they accentuate
+   their own border on focus instead (per-component rules). */
+.flow-app input:focus-visible,
+.flow-app textarea:focus-visible {
+	outline: none;
+}
+
 
 .flow-app .content,
 .flow-app .message .content,
 .flow-app .formatted,
-.flow-app textarea {
+.flow-app textarea,
+.flow-app input,
+.flow-app select {
 	-webkit-user-select: text;
 	user-select: text;
 }
@@ -86,6 +105,21 @@
 	cursor: text;
 }
 
+
+/* Avatars must never trap wheel scrolling (see overflow:clip above),
+   but the fallback still clips its image to the circle: overflow:clip
+   does that without becoming a scroll container. */
+.flow-app .avatar {
+	overflow: visible;
+}
+
+.flow-app .avatar-fallback {
+	overflow: clip;
+}
+
+.flow-app .avatar-fallback img {
+	overflow: visible;
+}
 
 .flow-app .icon {
 	width: 1.2em;
@@ -115,7 +149,9 @@
 	width: 100%;
 	height: 100%;
 
-	background: hsla(var(--accent), 35%);
+	/* Transparent by default: the coloured background is only set
+	   inline when the initials fallback is actually shown. */
+	background: transparent;
 
 	font-weight: 700;
 
@@ -135,28 +171,99 @@
 }
 
 
+/* Presence indicators: 11px (13px on large avatars via --dot-size),
+   centred on the avatar circle edge at 45 degrees (14.6% of the avatar
+   size from each edge, for every avatar size). The avatar is cut out
+   under the dot with a mask instead of a painted backing ring, so the
+   page shows through the notch. */
+.flow-app .avatar {
+	--dot-size: 11px;
+	--dot-hole: 7px;
+}
+
+.flow-app .avatar:has(> .presence.online, > .presence.live, > .presence.unavailable, > .presence.busy, > .presence.invisible) .avatar-fallback {
+	-webkit-mask-image: radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%), transparent 0 var(--dot-hole), #000 calc(var(--dot-hole) + 1px));
+	mask-image: radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%), transparent 0 var(--dot-hole), #000 calc(var(--dot-hole) + 1px));
+}
+
 .flow-app .presence {
 	position: absolute;
-	bottom: 0;
-	right: 0;
+	bottom: calc(14.6% - var(--dot-size) / 2);
+	right: calc(14.6% - var(--dot-size) / 2);
 
-	width: 0.85rem;
-	height: 0.85rem;
+	width: var(--dot-size);
+	height: var(--dot-size);
 
 	background: hsla(var(--text), 30%);
 
 	border-radius: 50%;
-	box-shadow: 0 0 0 2px hsl(var(--background));
 }
 
 
 .flow-app .presence.online {
 	background: #45a366;
+
+	animation: flow-presence-pulse 2.6s ease-out infinite;
+}
+
+.flow-app .presence.live {
+	background: #e5484d;
+
+	animation: flow-presence-live 1.5s ease-out infinite;
+}
+
+@keyframes flow-presence-pulse {
+	0% { box-shadow: 0 0 0 0 rgba(69, 163, 102, 0.35); }
+	70% { box-shadow: 0 0 0 6.5px rgba(69, 163, 102, 0); }
+	100% { box-shadow: 0 0 0 0 rgba(69, 163, 102, 0); }
+}
+
+@keyframes flow-presence-live {
+	0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.45); }
+	70% { box-shadow: 0 0 0 7px rgba(229, 72, 77, 0); }
+	100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); }
 }
 
 
+/* Idle: a yellow crescent alone on transparent (svg injected by
+   presenceDot in user.js), sized bigger than the dot cutout. */
 .flow-app .presence.unavailable {
-	background: #ffc04e;
+	width: 15px;
+	height: 15px;
+
+	background: transparent;
+
+	right: calc(14.6% - 7.5px);
+	bottom: calc(14.6% - 7.5px);
+}
+
+.flow-app .presence.unavailable svg {
+	display: block;
+
+	width: 13px;
+	height: 13px;
+
+	fill: #f5b83d;
+}
+
+/* Busy: solid red disc, bar cut through it as a transparent mask slot
+   with square ends, contained inside the disc (two band gradients
+   unioned: visible everywhere except the centre rectangle). */
+.flow-app .presence.busy {
+	background: #e5484d;
+
+	-webkit-mask-image: linear-gradient(to bottom, #000 0 36%, transparent 36% 64%, #000 64% 100%), linear-gradient(to right, #000 0 20%, transparent 20% 80%, #000 80% 100%);
+	mask-image: linear-gradient(to bottom, #000 0 36%, transparent 36% 64%, #000 64% 100%), linear-gradient(to right, #000 0 20%, transparent 20% 80%, #000 80% 100%);
+}
+
+.flow-app .presence.invisible {
+	background: transparent;
+
+	border: 3.5px solid #666e78;
+}
+
+.flow-app .presence.offline {
+	display: none;
 }
 
 

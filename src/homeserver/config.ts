@@ -61,9 +61,12 @@ export const configuration = Freezer.deepFreeze({
 			]),
 			timeoutMilliseconds: 20_000,
 			maximumConcurrentJobs: 2,
-			memoryLimit: "256MiB",
-			mapLimit: "512MiB",
-			diskLimit: "1GiB"
+			// Coalescing a large animation (e.g. a 1024² × 121 frames
+			// avatar) needs several GiB of pixel cache; keep these in
+			// sync with imagemagick/policy.xml, which caps them too.
+			memoryLimit: "512MiB",
+			mapLimit: "2GiB",
+			diskLimit: "6GiB"
 		},
 		ffmpeg: {
 			binary: resolveBinary("FLOW_FFMPEG_BINARY", "ffmpeg", [

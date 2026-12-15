@@ -7,6 +7,7 @@
 @import url("./views/shared/room-list.css");
 @import url("./views/shared/message.css");
 @import url("./views/shared/members.css");
+@import url("./views/shared/profile-popover.css");
 
 .flow-app main {
 	position: absolute;

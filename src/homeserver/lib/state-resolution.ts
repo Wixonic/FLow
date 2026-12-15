@@ -105,9 +105,10 @@ export class StateResolution {
 	private static collectAuthChain(stateSet: Map<string, Event>, context: StateResolutionContext): Map<string, Event> {
 		const chain = new Map<string, Event>();
 		const queue = [...stateSet.values()].flatMap((event) => event.authEvents);
+		let index = 0;
 
-		while (queue.length > 0) {
-			const identifier = queue.shift();
+		while (index < queue.length) {
+			const identifier = queue[index++];
 
 			if (identifier === undefined || chain.has(identifier)) continue;
 
@@ -162,9 +163,21 @@ export class StateResolution {
 			inDegree.set(eventIdentifier, count);
 		}
 
+		// Each event's sender power comes from the power levels event in its own
+		// auth_events, falling back to the unconflicted power levels.
+		const powerLevelsFor = (event: Event): Event | undefined => {
+			for (const authIdentifier of event.authEvents) {
+				const authEvent = context.findEvent(authIdentifier);
+
+				if (authEvent?.type === "m.room.power_levels" && authEvent.stateKey === "") return authEvent;
+			}
+
+			return powerLevelsEvent;
+		};
+
 		const compare = (left: Event, right: Event): number => {
-			const leftPower = context.powerLevelOf(powerLevelsEvent, context.creator, left.sender);
-			const rightPower = context.powerLevelOf(powerLevelsEvent, context.creator, right.sender);
+			const leftPower = context.powerLevelOf(powerLevelsFor(left), context.creator, left.sender);
+			const rightPower = context.powerLevelOf(powerLevelsFor(right), context.creator, right.sender);
 
 			if (leftPower !== rightPower) return rightPower - leftPower;
 			if (left.originServerTs !== right.originServerTs) return left.originServerTs - right.originServerTs;
@@ -259,9 +272,10 @@ export class StateResolution {
 
 		const queue = [...event.authEvents];
 		const visited = new Set<string>();
+		let index = 0;
 
-		while (queue.length > 0) {
-			const identifier = queue.shift();
+		while (index < queue.length) {
+			const identifier = queue[index++];
 
 			if (identifier === undefined || visited.has(identifier)) continue;
 

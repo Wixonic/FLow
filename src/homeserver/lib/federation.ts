@@ -289,35 +289,56 @@ export class Federation {
 			errcode: ErrorCode.BadJson
 		});
 
-		const signatures = Signing.readSignatures(event);
-		const serverSignatures = signatures[sender.serverName];
-
-		if (!serverSignatures || Object.keys(serverSignatures).length === 0) throw new ErrorResponse("The event is not signed by its sender's server.", {
+		if (!await Federation.verifyEventServerSignature(event, sender.serverName, roomVersion)) throw new ErrorResponse("The event is not correctly signed by its sender's server.", {
 			errcode: ErrorCode.Forbidden
 		});
 
-		if (Identifiers.isLocalServer(sender.serverName)) {
+		// Restricted joins additionally need a signature from the server of the
+		// authorising user, otherwise any server could forge an authorisation.
+		if (event.type === "m.room.member" && typeof event.content === "object" && event.content !== null && !Array.isArray(event.content)) {
+			const content = event.content as Record<string, unknown>;
+			const authorisingUser = content.membership === "join" ? content.join_authorised_via_users_server : undefined;
+
+			if (typeof authorisingUser === "string") {
+				const parsedAuthorisingUser = Identifiers.parseUserIdentifier(authorisingUser);
+
+				if (!parsedAuthorisingUser) throw new ErrorResponse("Invalid restricted join authoriser.", {
+					errcode: ErrorCode.BadJson
+				});
+
+				if (parsedAuthorisingUser.serverName !== sender.serverName) {
+					if (effectiveRoomIdentifier !== undefined && !FederationOutbox.isDestinationAllowed(effectiveRoomIdentifier, parsedAuthorisingUser.serverName)) throw new ErrorResponse("The authorising server is not allowed by the room ACL.", {
+						errcode: ErrorCode.Forbidden
+					});
+
+					if (!await Federation.verifyEventServerSignature(event, parsedAuthorisingUser.serverName, roomVersion)) throw new ErrorResponse("The restricted join is not signed by the authorising user's server.", {
+						errcode: ErrorCode.Forbidden
+					});
+				}
+			}
+		}
+	};
+
+	private static async verifyEventServerSignature(event: Record<string, unknown>, serverName: string, roomVersion?: string): Promise<boolean> {
+		const signatures = Signing.readSignatures(event);
+		const serverSignatures = signatures[serverName];
+
+		if (!serverSignatures || Object.keys(serverSignatures).length === 0) return false;
+
+		if (Identifiers.isLocalServer(serverName)) {
 			const key = Signing.currentKey();
 
-			if (!Event.verifySignature(sender.serverName, key.key_identifier, key.public_key, event, roomVersion)) throw new ErrorResponse("The local event signature is invalid.", {
-				errcode: ErrorCode.Forbidden
-			});
-
-			return;
+			return Event.verifySignature(serverName, key.key_identifier, key.public_key, event, roomVersion);
 		}
 
-		const keys = await Federation.getServerKeys(sender.serverName);
+		const keys = await Federation.getServerKeys(serverName);
 
-		if (Federation.verifyEventWithKeys(event, sender.serverName, serverSignatures, keys, roomVersion)) return;
+		if (Federation.verifyEventWithKeys(event, serverName, serverSignatures, keys, roomVersion)) return true;
 
 		// A remote server may have rotated its key since the last fetch.
-		const refreshed = await Federation.getServerKeys(sender.serverName, true);
+		const refreshed = await Federation.getServerKeys(serverName, true);
 
-		if (Federation.verifyEventWithKeys(event, sender.serverName, serverSignatures, refreshed, roomVersion)) return;
-
-		throw new ErrorResponse("The event signature is invalid.", {
-			errcode: ErrorCode.Forbidden
-		});
+		return Federation.verifyEventWithKeys(event, serverName, serverSignatures, refreshed, roomVersion);
 	};
 
 	static async broadcastDeviceListUpdate(userIdentifier: string, deviceIdentifier: string, streamIdentifier: number, keys?: Record<string, unknown>, deleted: boolean = false): Promise<void> {
@@ -759,6 +780,16 @@ export class Federation {
 			errcode: ErrorCode.Forbidden
 		});
 
+		try {
+			Identifiers.validateServerName(origin);
+			Identifiers.validateServerName(destination);
+		} catch (error) {
+			throw new ErrorResponse("Invalid federation server name.", {
+				errcode: ErrorCode.InvalidParameter,
+				cause: error
+			});
+		}
+
 		const normalizedOrigin = Identifiers.normalizeServerName(origin);
 
 		if (FederationOutbox.isBlockedServer(normalizedOrigin)) throw new ErrorResponse("This server is blocked.", {
@@ -1036,11 +1067,12 @@ export class Federation {
 			errcode: ErrorCode.Unknown
 		});
 
-		if (!existingRoom) Room.createRemote(roomIdentifier, user.userIdentifier, roomVersion, Date.now(), targetServer);
-
 		const event = Federation.completeJoinEvent(template as Record<string, unknown>, roomIdentifier, user.userIdentifier, roomVersion);
 		const eventIdentifier = Event.computeReferenceHash(event, roomVersion);
 		const sendJoin = await Federation.request(targetServer, "PUT", `/_matrix/federation/v2/send_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(eventIdentifier)}?omit_members=false`, event);
+
+		// Only persist the remote room once the resident server accepted the join.
+		if (!existingRoom) Room.createRemote(roomIdentifier, user.userIdentifier, roomVersion, Date.now(), targetServer);
 
 		await Federation.ingestJoinResponse(targetServer, roomIdentifier, sendJoin, event, roomVersion);
 		FederationOutbox.deleteInviteState(roomIdentifier, user.userIdentifier);
@@ -1065,27 +1097,56 @@ export class Federation {
 		const basePath = thumbnail === undefined
 			? `/_matrix/federation/v1/media/download/${encodeURIComponent(mediaIdentifier)}`
 			: `/_matrix/federation/v1/media/thumbnail/${encodeURIComponent(mediaIdentifier)}?width=${thumbnail.width}&height=${thumbnail.height}&method=${encodeURIComponent(thumbnail.method)}`;
+		let safeFileName: string | undefined;
+
+		if (fileName !== undefined) {
+			try {
+				safeFileName = Media.validateFilename(fileName) ?? undefined;
+			} catch {
+				safeFileName = undefined;
+			}
+		}
 
 		const response = await Federation.requestRaw(serverName, "GET", basePath, undefined, {
-			timeoutMilliseconds: configuration.federation.mediaTimeoutMilliseconds
+			timeoutMilliseconds: configuration.federation.mediaTimeoutMilliseconds,
+			headers: rangeHeader ? {
+				Range: rangeHeader
+			} : undefined
 		});
 
 		if (!response.ok) {
 			await response.body?.cancel();
 
-			throw new ErrorResponse("Remote media not found.", {
-				status: response.status === 416 ? 416 : undefined,
-				errcode: response.status === 416 ? ErrorCode.InvalidParameter : ErrorCode.NotFound,
-				headers: response.status === 416 && response.headers.get("content-range") ? {
+			if (response.status === 416) throw new ErrorResponse("Range not satisfiable.", {
+				status: 416,
+				statusText: "Range Not Satisfiable",
+				errcode: ErrorCode.InvalidParameter,
+				headers: response.headers.get("content-range") ? {
 					"Content-Range": response.headers.get("content-range") as string
 				} : undefined
+			});
+
+			if (response.status === 429) throw new ErrorResponse("Remote media server is rate limiting requests.", {
+				status: 429,
+				statusText: "Too Many Requests",
+				errcode: ErrorCode.LimitExceeded
+			});
+
+			if (response.status >= 500) throw new ErrorResponse("Remote media server failed.", {
+				status: 502,
+				statusText: "Bad Gateway",
+				errcode: ErrorCode.Unknown
+			});
+
+			throw new ErrorResponse("Remote media not found.", {
+				errcode: ErrorCode.NotFound
 			});
 		}
 
 		const contentType = response.headers.get("content-type") ?? "";
 		const unwrapped = /^multipart\/mixed\b/i.test(contentType)
-			? await Federation.unwrapMultipartMedia(response, mediaIdentifier, fileName)
-			: response;
+			? await Federation.unwrapMultipartMedia(response, mediaIdentifier, safeFileName)
+			: Media.sanitizeRemoteResponse(response, safeFileName ?? mediaIdentifier);
 
 		// Only full downloads populate the cache; a 206 carries a slice.
 		if (thumbnail === undefined && !rangeHeader && unwrapped.status === 200) return Media.cacheRemoteMedia(serverName, mediaIdentifier, unwrapped);
@@ -1141,23 +1202,46 @@ export class Federation {
 		return false;
 	};
 
-	private static cacheRemoteDeviceKeys(result: Record<string, unknown>): void {
+	private static cacheRemoteDeviceKeys(serverName: string, requested: Record<string, unknown>, result: Record<string, unknown>): void {
 		const deviceKeys = result.device_keys;
+		const returnedUsers = typeof deviceKeys === "object" && deviceKeys !== null && !Array.isArray(deviceKeys)
+			? deviceKeys as Record<string, unknown>
+			: {};
+		const users = Object.keys(requested).filter((userIdentifier) => {
+			const parsed = Identifiers.parseUserIdentifier(userIdentifier);
 
-		if (typeof deviceKeys !== "object" || deviceKeys === null || Array.isArray(deviceKeys)) return;
+			return parsed !== undefined && parsed.serverName === serverName && !Identifiers.isLocalServer(parsed.serverName);
+		});
 
 		database.transaction(() => {
-			for (const [userIdentifier, devices] of Object.entries(deviceKeys as Record<string, unknown>)) {
-				if (typeof devices !== "object" || devices === null || Array.isArray(devices)) continue;
+			for (const userIdentifier of users) {
+				const devices = returnedUsers[userIdentifier];
 
-				const parsed = Identifiers.parseUserIdentifier(userIdentifier);
-
-				if (!parsed || Identifiers.isLocalServer(parsed.serverName)) continue;
+				if (devices !== undefined && (typeof devices !== "object" || devices === null || Array.isArray(devices))) continue;
 
 				User.ensureRemote(userIdentifier);
 
-				for (const [deviceIdentifier, content] of Object.entries(devices as Record<string, unknown>)) {
+				const existingRows = database.connection.prepare(`
+					SELECT device_identifier, content
+					FROM e2ee_remote_device_keys
+					WHERE user_identifier = ?
+				`).all(userIdentifier) as unknown as Array<{ device_identifier: string; content: string }>;
+				const existing = new Map(existingRows.map((row) => [row.device_identifier, row.content]));
+				const returned = new Set<string>();
+				let changed = false;
+
+				for (const [deviceIdentifier, content] of Object.entries((devices ?? {}) as Record<string, unknown>)) {
 					if (typeof content !== "object" || content === null || Array.isArray(content)) continue;
+
+					const record = content as Record<string, unknown>;
+
+					if (record.user_id !== userIdentifier || record.device_id !== deviceIdentifier) continue;
+
+					const serialized = JSON.stringify(record);
+
+					returned.add(deviceIdentifier);
+
+					if (existing.get(deviceIdentifier) === serialized) continue;
 
 					database.connection.prepare(`
 						INSERT INTO e2ee_remote_device_keys (user_identifier, device_identifier, content, stream_ordering, updated_at)
@@ -1166,10 +1250,123 @@ export class Federation {
 							content = excluded.content,
 							stream_ordering = excluded.stream_ordering,
 							updated_at = excluded.updated_at
-					`).run(userIdentifier, deviceIdentifier, JSON.stringify(content), stream.next(), Date.now());
+					`).run(userIdentifier, deviceIdentifier, serialized, stream.next(), Date.now());
+					changed = true;
 				}
+
+				for (const deviceIdentifier of existing.keys()) {
+					if (returned.has(deviceIdentifier)) continue;
+
+					database.connection.prepare("DELETE FROM e2ee_remote_device_keys WHERE user_identifier = ? AND device_identifier = ?").run(userIdentifier, deviceIdentifier);
+					changed = true;
+				}
+
+				if (changed) database.connection.prepare("INSERT INTO device_list_changes (user_identifier, stream_ordering) VALUES (?, ?)").run(userIdentifier, stream.next());
 			}
 		});
+	};
+
+	private static filterRemoteKeyResponse(serverName: string, requested: Record<string, unknown>, path: string, result: Record<string, unknown>): Record<string, unknown> {
+		const allowedUsers = new Set<string>();
+
+		for (const userIdentifier of Object.keys(requested)) {
+			const parsed = Identifiers.parseUserIdentifier(userIdentifier);
+
+			if (parsed && parsed.serverName === serverName && !Identifiers.isLocalServer(parsed.serverName)) allowedUsers.add(userIdentifier);
+		}
+
+		const filtered: Record<string, unknown> = { failures: {} };
+
+		if (path.endsWith("claim")) {
+			const oneTimeKeys = result.one_time_keys;
+
+			if (typeof oneTimeKeys === "object" && oneTimeKeys !== null && !Array.isArray(oneTimeKeys)) {
+				const output: Record<string, Record<string, unknown>> = {};
+
+				for (const [userIdentifier, devices] of Object.entries(oneTimeKeys as Record<string, unknown>)) {
+					if (!allowedUsers.has(userIdentifier) || typeof devices !== "object" || devices === null || Array.isArray(devices)) continue;
+
+					const requestedDevices = typeof requested[userIdentifier] === "object" && requested[userIdentifier] !== null && !Array.isArray(requested[userIdentifier])
+						? requested[userIdentifier] as Record<string, unknown>
+						: {};
+					const outputDevices: Record<string, unknown> = {};
+
+					for (const [deviceIdentifier, keys] of Object.entries(devices as Record<string, unknown>)) {
+						const requestedAlgorithm = requestedDevices[deviceIdentifier];
+
+						if (typeof requestedAlgorithm !== "string") continue;
+						if (typeof keys !== "object" || keys === null || Array.isArray(keys)) continue;
+
+						const outputKeys: Record<string, unknown> = {};
+
+						for (const [keyIdentifier, keyContent] of Object.entries(keys as Record<string, unknown>)) {
+							if (!keyIdentifier.startsWith(`${requestedAlgorithm}:`)) continue;
+							if (typeof keyContent !== "object" || keyContent === null || Array.isArray(keyContent)) continue;
+
+							outputKeys[keyIdentifier] = keyContent;
+						}
+
+						if (Object.keys(outputKeys).length > 0) outputDevices[deviceIdentifier] = outputKeys;
+					}
+
+					if (Object.keys(outputDevices).length > 0) output[userIdentifier] = outputDevices;
+				}
+
+				filtered.one_time_keys = output;
+			}
+
+			return filtered;
+		}
+
+		const deviceKeys = result.device_keys;
+
+		if (typeof deviceKeys === "object" && deviceKeys !== null && !Array.isArray(deviceKeys)) {
+			const output: Record<string, Record<string, unknown>> = {};
+
+			for (const [userIdentifier, devices] of Object.entries(deviceKeys as Record<string, unknown>)) {
+				if (!allowedUsers.has(userIdentifier) || typeof devices !== "object" || devices === null || Array.isArray(devices)) continue;
+
+				const requestedDevices = Array.isArray(requested[userIdentifier]) ? new Set((requested[userIdentifier] as unknown[]).filter((item): item is string => typeof item === "string")) : undefined;
+				const outputDevices: Record<string, unknown> = {};
+
+				for (const [deviceIdentifier, content] of Object.entries(devices as Record<string, unknown>)) {
+					if (requestedDevices !== undefined && requestedDevices.size > 0 && !requestedDevices.has(deviceIdentifier)) continue;
+					if (typeof content !== "object" || content === null || Array.isArray(content)) continue;
+
+					const record = content as Record<string, unknown>;
+
+					if (record.user_id !== userIdentifier || record.device_id !== deviceIdentifier) continue;
+
+					outputDevices[deviceIdentifier] = record;
+				}
+
+				if (Object.keys(outputDevices).length > 0) output[userIdentifier] = outputDevices;
+			}
+
+			filtered.device_keys = output;
+		}
+
+		for (const field of ["master_keys", "self_signing_keys", "user_signing_keys"]) {
+			const value = result[field];
+
+			if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+
+			const output: Record<string, unknown> = {};
+
+			for (const [userIdentifier, content] of Object.entries(value as Record<string, unknown>)) {
+				if (!allowedUsers.has(userIdentifier) || typeof content !== "object" || content === null || Array.isArray(content)) continue;
+
+				const record = content as Record<string, unknown>;
+
+				if (record.user_id !== undefined && record.user_id !== userIdentifier) continue;
+
+				output[userIdentifier] = record;
+			}
+
+			if (Object.keys(output).length > 0) filtered[field] = output;
+		}
+
+		return filtered;
 	};
 
 	private static cachedRemoteDeviceKeys(requested: Record<string, unknown>, path: string): Record<string, unknown> | undefined {
@@ -1178,19 +1375,30 @@ export class Federation {
 		const deviceKeys: Record<string, Record<string, unknown>> = {};
 
 		for (const userIdentifier of Object.keys(requested)) {
+			const parsed = Identifiers.parseUserIdentifier(userIdentifier);
+
+			if (!parsed || Identifiers.isLocalServer(parsed.serverName)) continue;
+
 			const rows = database.connection.prepare(`
 				SELECT device_identifier, content
 				FROM e2ee_remote_device_keys
 				WHERE user_identifier = ?
 			`).all(userIdentifier) as unknown as Array<{ device_identifier: string; content: string }>;
+			const requestedDevices = Array.isArray(requested[userIdentifier]) ? new Set((requested[userIdentifier] as unknown[]).filter((item): item is string => typeof item === "string")) : undefined;
 
 			if (rows.length === 0) continue;
 
 			const devices: Record<string, unknown> = {};
 
 			for (const row of rows) {
+				if (requestedDevices !== undefined && requestedDevices.size > 0 && !requestedDevices.has(row.device_identifier)) continue;
+
 				try {
-					devices[row.device_identifier] = JSON.parse(row.content) as unknown;
+					const content: unknown = JSON.parse(row.content);
+
+					if (typeof content !== "object" || content === null || Array.isArray(content)) continue;
+
+					devices[row.device_identifier] = content;
 				} catch {
 					// Ignore corrupt cached keys.
 				}
@@ -1231,11 +1439,12 @@ export class Federation {
 				const result = await Federation.request(serverName, "POST", `/_matrix/federation/v1/${path}`, {
 					[field]: serverRequested
 				});
+				const filtered = Federation.filterRemoteKeyResponse(serverName, serverRequested, path, result);
 
-				results.push(result);
+				results.push(filtered);
 
 				if (!path.endsWith("claim")) try {
-					Federation.cacheRemoteDeviceKeys(result);
+					Federation.cacheRemoteDeviceKeys(serverName, serverRequested, filtered);
 				} catch (error) {
 					federationLogger.debug(`Could not cache remote device keys from "${serverName}":`, error);
 				}
@@ -1290,15 +1499,37 @@ export class Federation {
 			errcode: ErrorCode.Unknown
 		});
 
+		const readEventList = (field: "prev_events" | "auth_events"): string[] => {
+			const value = template[field];
+
+			if (value === undefined) return [];
+			if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || item.length === 0)) throw new ErrorResponse(`The remote join template has an invalid ${field} field.`, {
+				errcode: ErrorCode.Unknown
+			});
+
+			return value as string[];
+		};
+		const originServerTs = template.origin_server_ts;
+
+		if (originServerTs !== undefined && (typeof originServerTs !== "number" || !Number.isSafeInteger(originServerTs) || originServerTs < 0)) throw new ErrorResponse("The remote join template has an invalid origin_server_ts field.", {
+			errcode: ErrorCode.Unknown
+		});
+
+		const depth = template.depth;
+
+		if (depth !== undefined && (typeof depth !== "number" || !Number.isSafeInteger(depth) || depth < 0)) throw new ErrorResponse("The remote join template has an invalid depth field.", {
+			errcode: ErrorCode.Unknown
+		});
+
 		const event: Record<string, unknown> = {
 			...template,
 			room_id: roomIdentifier,
 			sender: userIdentifier,
 			state_key: userIdentifier,
-			origin_server_ts: typeof template.origin_server_ts === "number" ? template.origin_server_ts : Date.now(),
-			depth: typeof template.depth === "number" ? template.depth : 1,
-			prev_events: Array.isArray(template.prev_events) ? template.prev_events : [],
-			auth_events: Array.isArray(template.auth_events) ? template.auth_events : [],
+			origin_server_ts: originServerTs ?? Date.now(),
+			depth: depth ?? 1,
+			prev_events: readEventList("prev_events"),
+			auth_events: readEventList("auth_events"),
 			unsigned: {},
 			signatures: {}
 		};
@@ -1821,7 +2052,7 @@ export class Federation {
 
 		const location = contentPart.headers.get("location");
 
-		if (location) return Federation.fetchRedirectedMedia(location);
+		if (location) return Federation.fetchRedirectedMedia(location, response.url || undefined);
 
 		const headers = new Headers();
 		const partContentType = contentPart.headers.get("content-type") ?? "application/octet-stream";
@@ -1834,10 +2065,10 @@ export class Federation {
 		else if (fileName !== undefined) headers.set("Content-Disposition", `inline; filename="${fileName.replace(/["\\]/g, "_")}"`);
 		else headers.set("Content-Disposition", `inline; filename="${mediaIdentifier}"`);
 
-		return new Response(new Uint8Array(contentPart.body), {
+		return Media.sanitizeRemoteResponse(new Response(new Uint8Array(contentPart.body), {
 			status: 200,
 			headers
-		});
+		}), fileName ?? mediaIdentifier);
 	};
 
 	private static splitMultipartHeaders(part: Buffer): { headers: Headers; body: Buffer } | undefined {
@@ -1868,7 +2099,7 @@ export class Federation {
 			if (colon <= 0) continue;
 
 			const name = line.slice(0, colon).trim();
-			const value = line.slice(colon + 1).trim();
+			const value = line.slice(colon + 1).trim().replace(/[\r\n]+/g, " ");
 
 			if (name !== "") headers.set(name, value);
 		}
@@ -1879,8 +2110,16 @@ export class Federation {
 		};
 	};
 
-	private static async fetchRedirectedMedia(location: string): Promise<Response> {
-		let url = new URL(location);
+	private static async fetchRedirectedMedia(location: string, baseUrl?: string): Promise<Response> {
+		let url: URL;
+
+		try {
+			url = baseUrl === undefined ? new URL(location) : new URL(location, baseUrl);
+		} catch {
+			throw new ErrorResponse("Remote media redirect had an invalid target.", {
+				errcode: ErrorCode.NotFound
+			});
+		}
 
 		for (let redirectCount = 0; redirectCount <= 3; redirectCount++) {
 			const hostname = Network.normalizeHostname(url.hostname);
@@ -1914,7 +2153,7 @@ export class Federation {
 				});
 			}
 
-			return response;
+			return Media.sanitizeRemoteResponse(response);
 		}
 
 		throw new ErrorResponse("Too many remote media redirects.", {

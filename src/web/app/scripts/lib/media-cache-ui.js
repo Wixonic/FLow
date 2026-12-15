@@ -166,12 +166,11 @@ export const maybeShowEncryptionPopup = async (cache) => {
 	return true;
 };
 
-export const openStorageSettings = async (cache, { onLogout } = {}) => {
+export const storageSettingsSection = async (cache, { onLogout } = {}) => {
 	if (typeof document === "undefined") return null;
 	await cache.init();
 
-	const dialog = element("dialog", "media-cache-dialog storage-dialog");
-	dialog.append(element("h2", null, "Storage"));
+	const section = element("div", "storage-settings");
 
 	const statsLine = element("p", "media-cache-stats");
 	const note = element("p", "media-cache-note",
@@ -254,18 +253,32 @@ export const openStorageSettings = async (cache, { onLogout } = {}) => {
 		const accountActions = element("div", "media-cache-account");
 		const logout = element("button", "button media-cache-danger", "Log out");
 		logout.addEventListener("click", () => {
-			dialog.close();
+			// No `dialog` variable exists in this scope (the section is
+			// embedded in different dialogs): close the host dialog if
+			// any, then actually log out.
+			logout.closest("dialog")?.close();
 			onLogout();
 		});
 		accountActions.append(logout);
 		sections.push(accountActions);
 	}
 
+	section.append(...sections);
+	renderStats();
+	return section;
+};
+
+export const openStorageSettings = async (cache, { onLogout } = {}) => {
+	if (typeof document === "undefined") return null;
+
+	const dialog = element("dialog", "media-cache-dialog storage-dialog");
+	dialog.append(element("h2", null, "Storage"));
+	dialog.append(await storageSettingsSection(cache, { onLogout }));
+
 	const close = element("button", "button media-cache-primary", "Close");
 	close.addEventListener("click", () => dialog.close());
+	dialog.append(close);
 
-	dialog.append(...sections, close);
-	renderStats();
 	showDialog(dialog);
 	return dialog;
 };

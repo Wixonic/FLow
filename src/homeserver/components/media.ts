@@ -316,6 +316,35 @@ export class Media {
 		return media.content_type === "application/octet-stream";
 	};
 
+	static parseThumbnailQuery(url: URL): { width: number; height: number; method: "scale" | "crop" } {
+		const readDimension = (name: string, maximum: number): number => {
+			const raw = url.searchParams.get(name);
+
+			if (raw === null || !/^[1-9]\d*$/.test(raw)) throw new ErrorResponse(`The ${name} parameter must be a positive integer.`, {
+				errcode: ErrorCode.InvalidParameter
+			});
+
+			const parsed = Number(raw);
+
+			if (!Number.isSafeInteger(parsed) || parsed > maximum) throw new ErrorResponse(`The ${name} parameter must be between 1 and ${maximum}.`, {
+				errcode: ErrorCode.InvalidParameter
+			});
+
+			return parsed;
+		};
+		const method = url.searchParams.get("method");
+
+		if (method !== null && method !== "scale" && method !== "crop") throw new ErrorResponse("The method parameter must be \"scale\" or \"crop\".", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		return {
+			width: readDimension("width", configuration.media.thumbnail.maximumWidth),
+			height: readDimension("height", configuration.media.thumbnail.maximumHeight),
+			method: method ?? "scale"
+		};
+	};
+
 	static async response(media: MediaRow, rangeHeader?: string | null, filenameOverride?: string): Promise<Response> {
 		const filePath = Media.pathFor(media.media_identifier);
 		const filename = Media.filenameOverride(filenameOverride) ?? media.filename ?? media.media_identifier;
@@ -364,11 +393,11 @@ export class Media {
 			"Cache-Control": "private, max-age=31536000, immutable",
 			"Content-Disposition": Media.contentDispositionFor(filename, contentType),
 			"Content-Length": String(Math.max(0, end - start + 1)),
+			"Content-Security-Policy": "sandbox",
 			"Content-Type": contentType,
 			"X-Content-Type-Options": "nosniff"
 		});
 
-		if (!Media.isInline(contentType)) headers.set("Content-Security-Policy", "sandbox");
 		if (range !== null) headers.set("Content-Range", `bytes ${start}-${end}/${fileSize}`);
 
 		const stream = Readable.toWeb(createReadStream(filePath, end >= start ? { start, end } : undefined)) as unknown as ReadableStream<Uint8Array>;
@@ -479,6 +508,7 @@ export class Media {
 		// served as image/jpeg).
 		const temporaryPath = path.join(path.dirname(absolutePath), `${Media.randomIdentifier()}.tmp.${extension}`);
 		let framePath: string | undefined;
+		let published = false;
 
 		try {
 			await mkdir(path.dirname(absolutePath), { recursive: true });
@@ -499,7 +529,12 @@ export class Media {
 			// and the animation is torn apart. Coalesce first; formats
 			// that can only hold one frame (png/jpeg output) then keep
 			// the first composited frame, animated formats (gif/webp)
-			// are re-optimised back into delta frames after resizing.
+			// keep every composited frame. GIF gets -layers Optimize
+			// back into deltas below; WebP does not, because its lossy
+			// blended deltas accumulate visible artefacts over many
+			// frames (full frames tested cleaner and not larger here).
+			// Coalescing needs the raised ImageMagick cache limits
+			// (config.ts + policy.xml) for large animations.
 			const preservesAnimation = extension === "gif" || extension === "webp";
 
 			const argumentsList = Media.imagemagickArguments()
@@ -519,7 +554,7 @@ export class Media {
 
 			if (method === "crop") argumentsList.push("-gravity", "center", "-extent", `${width}x${height}`);
 
-			if (preservesAnimation) argumentsList.push("-layers", "Optimize");
+			if (extension === "gif") argumentsList.push("-layers", "Optimize");
 
 			argumentsList.push(
 				"-quality", String(configuration.media.imageQuality),
@@ -532,6 +567,7 @@ export class Media {
 
 			// Publish atomically: concurrent readers never see a partial file.
 			await rename(temporaryPath, absolutePath);
+			published = true;
 
 			database.connection.prepare(`
 				INSERT INTO media_thumbnails (media_identifier, width, height, method, content_type, path, size)
@@ -551,6 +587,7 @@ export class Media {
 				size: thumbnailSize
 			};
 		} catch (error) {
+			if (published) await Media.unlinkIfPresent(absolutePath);
 			mediaLogger.warn(`Could not generate a ${width}x${height} (${method}) thumbnail for "${media.media_identifier}":`, error);
 
 			return undefined;
@@ -610,6 +647,7 @@ export class Media {
 			headers: {
 				"Cache-Control": "private, max-age=31536000, immutable",
 				"Content-Length": String(fileSize),
+				"Content-Security-Policy": "sandbox",
 				"Content-Type": thumbnail.content_type,
 				"X-Content-Type-Options": "nosniff"
 			}
@@ -670,11 +708,18 @@ export class Media {
 				return {};
 			}
 
-			const html = await Media.readLimitedBody(response, configuration.media.previewUrl.maximumBytes);
+			try {
+				const html = await Media.readLimitedBody(response, configuration.media.previewUrl.maximumBytes);
 
-			inheritedLogger.debug(`Fetched preview metadata for "${url.href}".`);
+				inheritedLogger.debug(`Fetched preview metadata for "${url.href}".`);
 
-			return Media.parsePreviewMetadata(html);
+				return Media.parsePreviewMetadata(html);
+			} catch (error) {
+				await response.body?.cancel().catch(() => undefined);
+				inheritedLogger.debug(`Could not read preview URL "${url.href}":`, error);
+
+				return {};
+			}
 		}
 
 		return {};
@@ -881,29 +926,66 @@ export class Media {
 		}
 	};
 
+	static sanitizeRemoteResponse(response: Response, fallbackName: string = "file", options: { cacheControl?: string } = {}): Response {
+		if (response.status === 204 || response.status === 205 || response.status === 304) return new Response(null, {
+			status: response.status,
+			statusText: response.statusText
+		});
+
+		const rawContentType = (response.headers.get("content-type") ?? "application/octet-stream").split(";")[0]?.trim().toLowerCase() ?? "application/octet-stream";
+		const contentType = declaredContentTypePattern.test(rawContentType) ? rawContentType : "application/octet-stream";
+		const headerFilename = Media.filenameFromContentDisposition(response.headers.get("content-disposition"));
+		let fallbackFilename = "file";
+
+		try {
+			fallbackFilename = Media.filenameOverride(fallbackName) ?? "file";
+		} catch {
+			// Keep the generic fallback.
+		}
+
+		const filename = headerFilename ?? fallbackFilename;
+		const headers = new Headers({
+			"Accept-Ranges": "bytes",
+			"Cache-Control": options.cacheControl ?? "private, max-age=31536000, immutable",
+			"Content-Disposition": Media.contentDispositionFor(filename, contentType),
+			"Content-Security-Policy": "sandbox",
+			"Content-Type": contentType,
+			"X-Content-Type-Options": "nosniff"
+		});
+		const contentRange = response.headers.get("content-range");
+
+		if (contentRange !== null) headers.set("Content-Range", contentRange);
+
+		return new Response(response.body, {
+			status: response.status,
+			statusText: response.statusText,
+			headers
+		});
+	};
+
 	static async cacheRemoteMedia(serverName: string, mediaIdentifier: string, response: Response): Promise<Response> {
-		if (response.status !== 200 || !response.body || !mediaIdentifierPattern.test(mediaIdentifier)) return response;
+		if (response.status !== 200 || !response.body || !mediaIdentifierPattern.test(mediaIdentifier)) return Media.sanitizeRemoteResponse(response, mediaIdentifier);
 
 		const declaredLength = Number(response.headers.get("content-length"));
 
-		if (Number.isSafeInteger(declaredLength) && declaredLength >= 0 && declaredLength > configuration.media.maximumUploadBytes) return response;
+		if (Number.isSafeInteger(declaredLength) && declaredLength >= 0 && declaredLength > configuration.media.maximumUploadBytes) return Media.sanitizeRemoteResponse(response, mediaIdentifier);
 
 		const contentType = (response.headers.get("content-type") ?? "application/octet-stream").split(";")[0]?.trim().toLowerCase() || "application/octet-stream";
 
-		if (!declaredContentTypePattern.test(contentType)) return response;
+		if (!declaredContentTypePattern.test(contentType)) return Media.sanitizeRemoteResponse(response, mediaIdentifier);
 
 		let paths: { body: string; metadata: string };
 
 		try {
 			paths = Media.remoteCachePaths(serverName, mediaIdentifier);
 		} catch {
-			return response;
+			return Media.sanitizeRemoteResponse(response, mediaIdentifier);
 		}
 
 		try {
 			await mkdir(path.dirname(paths.body), { recursive: true });
 		} catch {
-			return response;
+			return Media.sanitizeRemoteResponse(response, mediaIdentifier);
 		}
 
 		const filename = Media.filenameFromContentDisposition(response.headers.get("content-disposition"));
@@ -915,10 +997,30 @@ export class Media {
 		let oversized = false;
 		let failed = false;
 		let committed = false;
+		let cleanedUp = false;
+		let waitingForDrain: (() => void) | undefined;
+
+		const releaseDrain = (): void => {
+			const release = waitingForDrain;
+
+			waitingForDrain = undefined;
+			release?.();
+		};
 
 		writeStream.on("error", () => {
 			failed = true;
+			releaseDrain();
 		});
+		writeStream.on("close", releaseDrain);
+
+		const cleanup = async (): Promise<void> => {
+			if (cleanedUp) return;
+			cleanedUp = true;
+			releaseDrain();
+			writeStream.destroy();
+			await Media.unlinkIfPresent(temporaryBody);
+			await Media.unlinkIfPresent(temporaryMetadata);
+		};
 
 		const saver = new Transform({
 			transform(chunk: Buffer | Uint8Array, _encoding, callback) {
@@ -931,17 +1033,52 @@ export class Media {
 						oversized = true;
 						writeStream.destroy();
 					}
-				} else if (!failed) {
-					writeStream.write(buffer);
+
+					callback(null, buffer);
+
+					return;
 				}
 
-				callback(null, buffer);
+				if (failed || writeStream.destroyed) {
+					callback(null, buffer);
+
+					return;
+				}
+
+				const written = writeStream.write(buffer, (error) => {
+					if (error) failed = true;
+				});
+
+				if (written) callback(null, buffer);
+				else {
+					waitingForDrain = () => callback(null, buffer);
+					writeStream.once("drain", () => {
+						const release = waitingForDrain;
+
+						waitingForDrain = undefined;
+						release?.();
+					});
+				}
 			},
 
 			async flush(callback) {
 				try {
 					if (!failed && !oversized) {
-						await new Promise<void>((resolve) => writeStream.end(() => resolve()));
+						await new Promise<void>((resolve, reject) => {
+							if (writeStream.destroyed) {
+								reject(new Error("Temporary media stream was destroyed."));
+
+								return;
+							}
+
+							const onError = (error: Error): void => reject(error);
+
+							writeStream.once("error", onError);
+							writeStream.end(() => {
+								writeStream.off("error", onError);
+								resolve();
+							});
+						});
 
 						if (!failed) {
 							const metadata: RemoteMediaMetadata = {
@@ -965,17 +1102,36 @@ export class Media {
 		});
 
 		saver.on("close", () => {
-			if (!committed) {
-				void Media.unlinkIfPresent(temporaryBody);
-				void Media.unlinkIfPresent(temporaryMetadata);
+			if (!committed) void cleanup();
+		});
+
+		const source = Readable.fromWeb(response.body as unknown as import("node:stream/web").ReadableStream);
+		source.on("error", () => {
+			failed = true;
+			writeStream.destroy();
+			saver.destroy();
+		});
+		source.on("close", () => {
+			// A normal end also emits "close"; only abort the write when the
+			// upstream stream was cancelled before finishing.
+			if (!committed && !source.readableEnded) {
+				failed = true;
+				writeStream.destroy();
+				saver.destroy();
 			}
 		});
 
-		const stream = Readable.toWeb(Readable.fromWeb(response.body as unknown as import("node:stream/web").ReadableStream).pipe(saver)) as unknown as ReadableStream<Uint8Array>;
+		const stream = Readable.toWeb(source.pipe(saver)) as unknown as ReadableStream<Uint8Array>;
 
 		return new Response(stream, {
-			status: response.status,
-			headers: response.headers
+			status: 200,
+			headers: {
+				"Cache-Control": "private, max-age=31536000, immutable",
+				"Content-Disposition": Media.contentDispositionFor(filename ?? mediaIdentifier, contentType),
+				"Content-Security-Policy": "sandbox",
+				"Content-Type": contentType,
+				"X-Content-Type-Options": "nosniff"
+			}
 		});
 	};
 
@@ -1232,7 +1388,9 @@ export class Media {
 			"-resize", `${configuration.media.maximumImageDimension}x${configuration.media.maximumImageDimension}>`
 		);
 
-		if (contentType === "image/gif" || contentType === "image/webp") argumentsList.push("-layers", "Optimize");
+		// GIF deltas are re-optimised losslessly; WebP keeps full frames
+		// to avoid lossy delta artefacts accumulating (see generateThumbnail).
+		if (contentType === "image/gif") argumentsList.push("-layers", "Optimize");
 
 		argumentsList.push(
 			"-quality", String(configuration.media.imageQuality),
@@ -1287,22 +1445,20 @@ export class Media {
 	};
 
 	private static async withImageMagickSlot<T>(callback: () => Promise<T>): Promise<T> {
-		if (Media.runningJobs >= configuration.media.imagemagick.maximumConcurrentJobs) {
-			await new Promise<void>((resolve) => {
-				Media.waitingJobs.push(resolve);
-			});
-		}
-
-		Media.runningJobs++;
+		if (Media.runningJobs >= configuration.media.imagemagick.maximumConcurrentJobs) await new Promise<void>((resolve) => {
+			Media.waitingJobs.push(resolve);
+		});
+		else Media.runningJobs++;
 
 		try {
 			return await callback();
 		} finally {
-			Media.runningJobs--;
-
 			const next = Media.waitingJobs.shift();
 
+			// Hand the occupied slot directly to the next waiter; only release
+			// the slot when nobody is waiting.
 			if (next) next();
+			else Media.runningJobs--;
 		}
 	};
 
@@ -1334,13 +1490,18 @@ export class Media {
 
 	private static contentDispositionFor(filename: string, contentType: string): string {
 		const fallback = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_").slice(0, 255) || "file";
-		const encoded = encodeURIComponent(filename);
+		// RFC 5987 attr-char excludes ' ( ) * in addition to what encodeURIComponent escapes.
+		const encoded = encodeURIComponent(filename).replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
 
 		return `${Media.isInline(contentType) ? "inline" : "attachment"}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 	};
 
 	private static isInline(contentType: string): boolean {
-		return contentType.startsWith("image/") || contentType.startsWith("audio/") || contentType.startsWith("video/");
+		const normalized = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+
+		if (normalized === "image/svg+xml" || normalized === "text/html" || normalized === "application/xhtml+xml") return false;
+
+		return normalized.startsWith("image/") || normalized.startsWith("audio/") || normalized.startsWith("video/");
 	};
 
 	private static extractMediaReferences(content: unknown): Array<{ serverName: string; mediaIdentifier: string }> {

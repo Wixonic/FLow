@@ -54,6 +54,7 @@ const STRUCTURE_STATE_TYPES = new Set([
 ]);
 
 let client = null;
+let declaredSelfPresence = null;
 let started = false;
 let ready = false;
 let syncState = null;
@@ -88,7 +89,24 @@ const on = (event, handler) => {
 const attachListeners = () => {
 	on(ClientEvent.Sync, (state, _prevState, data) => {
 		syncState = state;
-		if (state === SyncState.Prepared) ready = true;
+		if (state === SyncState.Prepared) {
+			ready = true;
+			// Declare ourselves online once ready: nothing else in
+			// the client sets presence, and every dot showed offline.
+			// Some servers never echo our own presence back into the
+			// SDK user object, so a successful PUT is remembered and
+			// used for our own dot (see getUserView).
+			// Minimal body only: Synapse rejects extra fields with a
+			// 400 ("Unable to parse state") on some deployments.
+			client?.setPresence?.({ presence: "online" })
+				?.then(() => {
+					declaredSelfPresence = "online";
+					// Refresh self-dependent views (you-bar, members
+					// count) now that our own dot flips to online.
+					notify({ type: "user", userId: client.getUserId?.() });
+				})
+				?.catch(() => {});
+		}
 		syncError = state === SyncState.Error ? (data?.error ?? syncError) : syncError;
 		notify({ type: "sync", state });
 		// The first prepared sync populates every room at once; let
@@ -116,6 +134,7 @@ const attachListeners = () => {
 		if (room) notify({ type: "timeline-reset", roomId: room.roomId });
 	});
 	on(RoomEvent.Name, (room) => notify({ type: "structure", roomId: room?.roomId }));
+	on(RoomEvent.UnreadNotifications, (room) => notify({ type: "structure", roomId: room?.roomId }));
 	on(RoomEvent.LocalEchoUpdated, (event, room, oldEventId) => {
 		if (room) notify({ type: "local-echo", roomId: room.roomId, event, oldEventId: oldEventId ?? null });
 	});
@@ -265,13 +284,28 @@ export const store = {
 
 	getMembers(roomId) {
 		const room = this.getRoom(roomId);
-		return room && client ? memberViews(client, room) : [];
+		if (!room || !client) return [];
+		const views = memberViews(client, room);
+		// Same self-presence correction as getUserView: the members
+		// panel (and its online count) must not show us offline.
+		if (!declaredSelfPresence) return views;
+		return views.map((view) => (view.id === this.selfId && view.presence === "offline"
+			? { ...view, presence: declaredSelfPresence }
+			: view));
 	},
 
 	getUserView(roomId, userId) {
 		if (!userId) return null;
 		const room = roomId ? this.getRoom(roomId) : null;
-		if (client) return userView(client, room, userId);
+		if (client) {
+			const view = userView(client, room, userId);
+			// Our own SDK user presence may stay "offline" when the
+			// server does not echo our declared presence back.
+			if (view && userId === this.selfId && declaredSelfPresence && view.presence === "offline") {
+				return { ...view, presence: declaredSelfPresence };
+			}
+			return view;
+		}
 		return { id: userId, name: localpartOf(userId), presence: "offline", powerLevel: 0, membership: null, ghost: false, avatarUrl: null };
 	},
 

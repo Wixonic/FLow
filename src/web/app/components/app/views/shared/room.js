@@ -1,4 +1,7 @@
 import { getIcon } from "../../../../scripts/lib/icon.js";
+import { setRoomsToggleIcon, syncDrawerBackdrop } from "../../../../scripts/lib/drawers.js";
+import { getFlowProfiles } from "../../../../scripts/lib/flow-profile.js";
+import { openProfilePopover } from "../../../../scripts/lib/profile-popover.js";
 import { BACKWARD, hasEarlierHistory, messageView, oldestTimeline, timelineChainEvents, timelineMessageViews } from "../../../../scripts/matrix/mapping.js";
 import { store, uiState } from "../../../../scripts/matrix/store.js";
 
@@ -31,7 +34,7 @@ const roomIcon = (room) => {
 		avatar.append(avatarFallback({ id: room.id, name: room.name, avatarUrl: room.avatarUrl }));
 		icon.append(avatar);
 	} else {
-		getIcon(room.encrypted ? "lock-simple" : "hash").then((svg) => { icon.innerHTML = svg; });
+		getIcon(room.encrypted ? "lock-key-open" : "hash").then((svg) => { icon.innerHTML = svg; });
 	}
 	return icon;
 };
@@ -44,24 +47,53 @@ const renderHeader = (header, room) => {
 		header.append(element("div", "separator", "•"), element("div", "topic", room.topic));
 	}
 
-	header.append(
-		element("div", "spacer"),
-		element("div", "members-count", `${room.membersCount} member${room.membersCount === 1 ? "" : "s"}`)
-	);
+	// No member count in the header: the count lives in the members
+	// panel title only (see renderMembers). The members button shows
+	// in drawer modes only (see room-container.css) and toggles the
+	// members panel, mutually exclusive with the rooms drawer.
+	const membersButton = element("button", "header-members-button");
+	membersButton.type = "button";
+	membersButton.setAttribute("tooltip", "Members");
+	membersButton.setAttribute("aria-label", "Members");
+	getIcon("user-list").then((svg) => { membersButton.innerHTML = svg; });
+	membersButton.addEventListener("click", () => {
+		const root = header.closest(".room-container");
+		const panel = root?.querySelector(".members");
+		if (!panel) return;
+		const open = panel.classList.toggle("open");
+		if (open) {
+			root.querySelector(".rooms")?.classList.remove("open");
+			setRoomsToggleIcon(root, false);
+		}
+		syncDrawerBackdrop(root);
+	});
+	header.append(element("div", "spacer"), membersButton);
 };
 
 const renderMembers = (members, roomId) => {
 	members.innerHTML = "";
 	const views = store.getMembers(roomId);
 	const joinedCount = store.getRoomView(roomId)?.membersCount ?? views.length;
-	members.append(element("div", "members-title", `Members — ${joinedCount}`));
+	const onlineCount = views.filter((member) => member.presence === "online" || member.presence === "live").length;
+	const membersHead = element("div", "members-head");
+	membersHead.append(element("div", "members-title", `${joinedCount} member${joinedCount === 1 ? "" : "s"} • ${onlineCount} online${onlineCount === 1 ? "" : "s"}`));
+	const closeButton = element("button", "members-close");
+	closeButton.type = "button";
+	closeButton.setAttribute("tooltip", "Close members");
+	closeButton.setAttribute("aria-label", "Close members");
+	getIcon("arrow-line-right").then((svg) => { closeButton.innerHTML = svg; });
+	membersHead.append(closeButton);
+	members.append(membersHead);
 
 	for (const member of views) {
 		const invited = member.membership === "invite";
 		const row = element("div", `member${member.presence === "offline" || invited ? " offline" : ""}`);
 		row.setAttribute("tooltip", `${member.id}${member.ghost ? " (Discord ghost)" : ""}${invited ? " (invited)" : ""}`);
 
-		row.append(userAvatar(member), element("span", "name", member.name));
+		const nameElement = element("span", "name", member.name);
+		nameElement.dataset.userId = member.id;
+		row.append(userAvatar(member), nameElement);
+		row.addEventListener("click", () => { void openProfilePopover({ anchor: row, userId: member.id, roomId }); });
 
 		// Power levels replace Discord roles; only admins get a mark.
 		if (member.powerLevel >= 100) {
@@ -73,6 +105,16 @@ const renderMembers = (members, roomId) => {
 
 		members.append(row);
 	}
+
+	// FLow name colours when the member has a profile colour (lazy
+	// batch fetch, cached; absent until the profile endpoint exists).
+	void getFlowProfiles(store.client, views.map((member) => member.id)).then((profiles) => {
+		if (!members.isConnected) return;
+		members.querySelectorAll(".member .name").forEach((nameElement) => {
+			const record = profiles.get(nameElement.dataset.userId);
+			if (record?.nameColour) nameElement.style.color = record.nameColour;
+		});
+	}).catch(() => {});
 };
 
 const historyStartElement = (room) => {
@@ -119,7 +161,7 @@ export const displayRoom = (container, roomId) => {
 		const text = parent.redacted
 			? "Message removed"
 			: (parent.text.split("\n")[0] || parent.file?.name || "");
-		return { author: store.getUserView(roomId, parent.authorId), text };
+		return { eventId: parent.id, authorId: parent.authorId, author: store.getUserView(roomId, parent.authorId), text };
 	};
 
 	const selfId = store.selfId;
@@ -134,7 +176,8 @@ export const displayRoom = (container, roomId) => {
 			reply: replyFor(message),
 			reactions: store.getReactions(roomId, message.id),
 			canEdit: settled && message.authorId === selfId && !message.redacted && !message.pending && !message.decryptionFailure,
-			canRedact: settled && (message.authorId === selfId || myPowerLevel() >= 50) && !message.redacted && !message.pending && !message.decryptionFailure
+			canRedact: settled && (message.authorId === selfId || myPowerLevel() >= 50) && !message.redacted && !message.pending && !message.decryptionFailure,
+			encrypted: store.getRoomView(roomId)?.encrypted ?? false
 		});
 	};
 
@@ -279,13 +322,39 @@ export const displayRoom = (container, roomId) => {
 		return true;
 	};
 
+	// Update only the reaction pills inside the existing node: a full
+	// replaceWith flashed the whole message (avatar, images) on every
+	// reaction toggle.
+	const updateReactionsInPlace = (eventId) => {
+		const node = nodeById.get(eventId);
+		const body = node?.querySelector(".message-body");
+		if (!body) return;
+		const reactions = store.getReactions(roomId, eventId);
+		const existing = body.querySelector(":scope > .reactions");
+		if (reactions.length === 0) {
+			existing?.remove();
+			return;
+		}
+		const pills = element("div", "reactions");
+		for (const reaction of reactions) {
+			const label = reaction.key.startsWith("mxc://") ? "custom emoji" : reaction.key;
+			const pill = element("button", `reaction${reaction.mine ? " selected" : ""}`, `${label} ${reaction.count}`);
+			pill.dataset.messageId = eventId;
+			pill.dataset.key = reaction.key;
+			pill.type = "button";
+			pills.append(pill);
+		}
+		if (existing) existing.replaceWith(pills);
+		else (body.querySelector(".send-failed") ?? body.querySelector(".content"))?.after(pills);
+	};
+
 	const refreshReactions = (descriptor) => {
 		if (descriptor.eventId) {
-			replaceMessage(descriptor.eventId);
+			updateReactionsInPlace(descriptor.eventId);
 		} else {
-			// Target unknown (e.g. a reaction was redacted): the
-			// rare case, re-render every visible message's pills.
-			for (const view of [...rendered]) replaceMessage(view.id);
+			// Target unknown (e.g. a reaction was redacted): refresh
+			// every visible message's pills in place.
+			for (const view of [...rendered]) updateReactionsInPlace(view.id);
 		}
 	};
 
@@ -327,19 +396,55 @@ export const displayRoom = (container, roomId) => {
 		if (content.scrollTop < PAGINATION_THRESHOLD_PX) void paginateUpwards();
 	};
 
-	const refreshHeaderAndMembers = () => {
+	// Signature guards: structure/user events fire on every sync and
+	// presence change; rebuilding identical header/members flashed
+	// every avatar on screen.
+	let lastHeaderSignature = "";
+	let lastMembersSignature = "";
+
+	const refreshHeader = () => {
 		const view = store.getRoomView(roomId);
-		if (view) renderHeader(header, view);
+		if (!view) return;
+		const signature = [view.name, view.topic ?? "", view.encrypted ? 1 : 0, view.kind, view.avatarUrl ?? "", view.peer ? (store.getUserView(roomId, view.peer)?.presence ?? "") : ""].join("|");
+		if (signature === lastHeaderSignature) return;
+		lastHeaderSignature = signature;
+		renderHeader(header, view);
+	};
+
+	const refreshMembers = () => {
+		const views = store.getMembers(roomId);
+		const signature = JSON.stringify({
+			count: store.getRoomView(roomId)?.membersCount ?? views.length,
+			members: views.map((member) => [member.id, member.name, member.presence, member.powerLevel, member.avatarUrl ?? "", member.membership ?? "", member.ghost ? 1 : 0]),
+		});
+		if (signature === lastMembersSignature) return;
+		lastMembersSignature = signature;
 		renderMembers(members, roomId);
+	};
+
+	const refreshHeaderAndMembers = () => {
+		refreshHeader();
+		refreshMembers();
 	};
 
 	// ---- Composer: send / reply / edit / typing / upload ----------
 
 	const composerBar = container.querySelector(".composer-bar");
 	const composerBarText = composerBar?.querySelector(".composer-bar-text");
+	const composerBarIcon = composerBar?.querySelector(".composer-bar-icon");
 	const typingBar = container.querySelector(".typing-bar");
 	const attachButton = container.querySelector(".attach");
 	const fileInput = container.querySelector(".file-input");
+	const sendButton = container.querySelector(".send-button");
+	const depositBar = container.querySelector(".files-deposit-bar");
+	const depositText = depositBar?.querySelector(".files-deposit-text");
+	let pendingBigFile = null;
+	let depositExpiryDays = 7;
+	const renderDepositText = () => {
+		if (depositText && pendingBigFile) {
+			depositText.textContent = `${pendingBigFile.name} is over 256 MiB and would be shared via FLow Files, expiring in ${depositExpiryDays} day${depositExpiryDays === 1 ? "" : "s"}`;
+		}
+	};
 
 	let replyTarget = null; // { eventId, authorName, text }
 	let editTarget = null; // { eventId }
@@ -353,8 +458,9 @@ export const displayRoom = (container, roomId) => {
 	const renderComposerBar = () => {
 		if (!composerBar) return;
 		if (composer) composer.placeholder = editTarget ? "Edit message" : defaultPlaceholder();
+		if (composerBarIcon) composerBarIcon.hidden = !replyTarget;
 		if (editTarget) composerBarText.textContent = "Editing message";
-		else if (replyTarget) composerBarText.textContent = `Replying to ${replyTarget.authorName}: ${replyTarget.text}`;
+		else if (replyTarget) composerBarText.textContent = `Replying to ${replyTarget.authorName} • ${replyTarget.text}`;
 		else if (composerBar.dataset.note) composerBarText.textContent = composerBar.dataset.note;
 		else {
 			composerBar.hidden = true;
@@ -401,15 +507,18 @@ export const displayRoom = (container, roomId) => {
 		const ids = store.getTypingUserIds(roomId);
 		if (ids.length === 0) {
 			typingBar.hidden = true;
-			typingBar.textContent = "";
+			typingBar.innerHTML = "";
 			return;
 		}
-		const names = ids.map((id) => store.getUserView(roomId, id)?.name ?? id);
-		const shown = names.slice(0, 2).join(", ");
-		const rest = names.length - 2;
-		typingBar.textContent = rest > 0
-			? `${shown} and ${rest} other${rest === 1 ? "" : "s"} are typing…`
-			: `${shown} ${names.length === 1 ? "is" : "are"} typing…`;
+		// First typist avatar + name, then bouncing dots (no sentence).
+		const first = store.getUserView(roomId, ids[0]);
+		const rest = ids.length - 1;
+		const label = rest > 0
+			? `${first?.name ?? ids[0]} and ${rest} other${rest === 1 ? "" : "s"}`
+			: (first?.name ?? ids[0]);
+		const dots = element("span", "typing-dots");
+		for (let i = 0; i < 3; i++) dots.append(element("span", "typing-dot"));
+		typingBar.replaceChildren(userAvatar(first, { presence: false }), element("span", "typing-name", label), dots);
 		typingBar.hidden = false;
 	};
 
@@ -506,6 +615,25 @@ export const displayRoom = (container, roomId) => {
 		}
 	};
 
+	// Reply preview click: scroll to the replied-to message, loading
+	// older pages (backwards pagination) until it is rendered, then
+	// flash it. Gives up quietly when history is exhausted.
+	const jumpToMessage = async (eventId) => {
+		let guard = 0;
+		while (!nodeById.has(eventId) && !disposed && guard++ < 40) {
+			const before = rendered[0]?.id;
+			await paginateUpwards();
+			if (rendered[0]?.id === before) break;
+		}
+		const target = nodeById.get(eventId);
+		if (!target) return;
+		target.scrollIntoView({ block: "center", behavior: "smooth" });
+		target.classList.remove("flash");
+		void target.offsetWidth;
+		target.classList.add("flash");
+		setTimeout(() => target.classList.remove("flash"), 1500);
+	};
+
 	const onMessagesClick = (event) => {
 		if (!store.client || disposed) return;
 		const pill = event.target.closest(".reaction");
@@ -518,6 +646,51 @@ export const displayRoom = (container, roomId) => {
 				void sendReaction(eventId, pill.dataset.key);
 			}
 			return;
+		}
+		// Replied-to author/avatar inside a reply preview opens THAT
+		// user's profile (not the replying sender's). Must run before
+		// the generic .avatar handling below.
+		const replyTrigger = event.target.closest(".reply [data-user-id]");
+		if (replyTrigger?.dataset.userId) {
+			void openProfilePopover({ anchor: replyTrigger, userId: replyTrigger.dataset.userId, roomId });
+			return;
+		}
+
+		// Rest of the reply preview: jump to the target message.
+		const replyPreview = event.target.closest(".reply");
+		if (replyPreview?.dataset.replyTo) {
+			void jumpToMessage(replyPreview.dataset.replyTo);
+			return;
+		}
+
+		// matrix.to user permalinks that survived as plain anchors
+		// (e.g. markdown links): profile popover, not a new tab.
+		const contentLink = event.target.closest(".message .content a");
+		const permalinkUser = contentLink?.href?.match(/^https:\/\/matrix\.to\/#\/(@[\w.-]+:[\w.-]+)\/?$/);
+		if (permalinkUser) {
+			event.preventDefault();
+			void openProfilePopover({ anchor: contentLink, userId: permalinkUser[1], roomId });
+			return;
+		}
+
+		const popoverTrigger = event.target.closest(".author, .avatar, .mention");
+		if (popoverTrigger) {
+			const article = event.target.closest(".message");
+			const triggerView = rendered.find((candidate) => candidate.id === article?.dataset.messageId);
+			let userId = triggerView?.authorId;
+			if (popoverTrigger.classList.contains("mention")) {
+				// Exact mxid first, then the room member with that
+				// localpart. Never fall back to the message author:
+				// that opened the wrong profile for unknown mentions.
+				const localpart = popoverTrigger.dataset.localpart;
+				userId = popoverTrigger.dataset.userId
+					?? store.getMembers(roomId).find((member) => member.id.replace(/^@/, "").split(":")[0] === localpart)?.id
+					?? (localpart ? `@${localpart}` : userId);
+			}
+			if (userId) {
+				void openProfilePopover({ anchor: popoverTrigger, userId, roomId });
+				return;
+			}
 		}
 		const button = event.target.closest("[data-action]");
 		if (!button) return;
@@ -553,7 +726,37 @@ export const displayRoom = (container, roomId) => {
 					store.client.redactEvent(roomId, eventId).catch((error) => console.error("flow: redact failed", error));
 				}
 				break;
+			case "resend": {
+				const localEvent = sdkRoom.findEventById?.(eventId);
+				const resend = localEvent && store.client.resendEvent
+					? store.client.resendEvent(localEvent, sdkRoom)
+					: (view.text ? store.client.sendMessage(roomId, { msgtype: "m.text", body: view.text }) : Promise.reject(new Error("nothing to resend")));
+				resend.catch((error) => {
+					console.error("flow: resend failed", error);
+					flashNote("Resend failed: check your connection");
+				});
+				break;
+			}
+			case "failed-details": {
+				const detail = button.closest(".message")?.querySelector(".send-failed-detail");
+				if (detail) detail.hidden = !detail.hidden;
+				break;
+			}
 		}
+	};
+
+	const onMessagesKeydown = (event) => {
+		if (event.key !== "Enter" && event.key !== " ") return;
+		const replyPreview = event.target.closest?.(".reply");
+		if (!replyPreview?.dataset.replyTo) return;
+		event.preventDefault();
+		void jumpToMessage(replyPreview.dataset.replyTo);
+	};
+
+	const onMembersClick = (event) => {
+		if (!event.target.closest(".members-close")) return;
+		members.classList.remove("open");
+		syncDrawerBackdrop(container);
 	};
 
 	const imageInfo = async (file) => {
@@ -599,7 +802,21 @@ export const displayRoom = (container, roomId) => {
 	const onFilesSelected = async (event) => {
 		const files = [...(event.target.files ?? [])];
 		event.target.value = "";
-		for (const file of files) {
+		// Files over the Matrix limit belong to FLow Files: show the
+		// deposit bar (expiry choice) instead of a doomed Matrix
+		// upload. The Files server endpoint is not implemented yet,
+		// so nothing is sent from this bar for now.
+		const bigFiles = files.filter((file) => file.size > 256 * 1024 * 1024);
+		const regularFiles = files.filter((file) => file.size <= 256 * 1024 * 1024);
+
+		if (bigFiles.length > 0) {
+			pendingBigFile = bigFiles[0];
+			renderDepositText();
+			if (depositBar) depositBar.hidden = false;
+			if (bigFiles.length > 1) flashNote(`${bigFiles.length - 1} large file(s) skipped: FLow Files is not available yet`);
+		}
+
+		for (const file of regularFiles) {
 			try {
 				flashNote(`Uploading ${file.name}…`);
 				await uploadAndSend(file);
@@ -611,6 +828,22 @@ export const displayRoom = (container, roomId) => {
 	};
 
 	const onAttachClick = () => fileInput?.click();
+	const onSendClick = () => void submitComposer();
+	const onDepositBarClick = (event) => {
+		const chip = event.target.closest(".files-deposit-chip");
+
+		if (chip) {
+			depositExpiryDays = Number(chip.dataset.expiryDays) || 7;
+			depositBar?.querySelectorAll(".files-deposit-chip").forEach((candidate) => candidate.classList.toggle("selected", candidate === chip));
+			renderDepositText();
+			return;
+		}
+
+		if (event.target.closest(".files-deposit-cancel")) {
+			pendingBigFile = null;
+			if (depositBar) depositBar.hidden = true;
+		}
+	};
 	const onVisibilityChange = () => {
 		if (!document.hidden) maybeSendReceipt();
 	};
@@ -643,7 +876,7 @@ export const displayRoom = (container, roomId) => {
 				if (view && !rendered.some((candidate) => candidate.id === view.id)) appendLive(view);
 			}
 		} else if (descriptor.type === "members" && descriptor.roomId === roomId) {
-			renderMembers(members, roomId);
+			refreshMembers();
 			renderTypingBar();
 		} else if (descriptor.type === "user" && sdkRoom.getMember?.(descriptor.userId)) {
 			refreshHeaderAndMembers();
@@ -652,9 +885,9 @@ export const displayRoom = (container, roomId) => {
 		}
 	});
 
-	renderHeader(header, room);
+	refreshHeader();
 	renderInitial();
-	renderMembers(members, roomId);
+	refreshMembers();
 	renderTypingBar();
 	maybeSendReceipt();
 
@@ -669,8 +902,12 @@ export const displayRoom = (container, roomId) => {
 	composer?.addEventListener("keydown", onComposerKeydown);
 	composer?.addEventListener("blur", stopTyping);
 	attachButton?.addEventListener("click", onAttachClick);
+	sendButton?.addEventListener("click", onSendClick);
+	depositBar?.addEventListener("click", onDepositBarClick);
 	fileInput?.addEventListener("change", onFilesSelected);
 	messages.addEventListener("click", onMessagesClick);
+	messages.addEventListener("keydown", onMessagesKeydown);
+	members.addEventListener("click", onMembersClick);
 	document.addEventListener("visibilitychange", onVisibilityChange);
 	content.addEventListener("scroll", onScroll, { passive: true });
 
@@ -684,8 +921,14 @@ export const displayRoom = (container, roomId) => {
 		composer?.removeEventListener("keydown", onComposerKeydown);
 		composer?.removeEventListener("blur", stopTyping);
 		attachButton?.removeEventListener("click", onAttachClick);
+		sendButton?.removeEventListener("click", onSendClick);
+		depositBar?.removeEventListener("click", onDepositBarClick);
+		if (depositBar) depositBar.hidden = true;
+		pendingBigFile = null;
 		fileInput?.removeEventListener("change", onFilesSelected);
 		messages.removeEventListener("click", onMessagesClick);
+		messages.removeEventListener("keydown", onMessagesKeydown);
+		members.removeEventListener("click", onMembersClick);
 		document.removeEventListener("visibilitychange", onVisibilityChange);
 		content.removeEventListener("scroll", onScroll);
 		if (composerBar) {

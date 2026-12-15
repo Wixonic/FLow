@@ -9,7 +9,7 @@
 // View models replace the old mock shapes from the retired data.js:
 //   user   { id, name, presence, powerLevel, membership, ghost, avatarUrl }
 //   room   { id, name, topic, encrypted, kind ("room"|"dm"), peer,
-//            avatarUrl, membersCount }
+//            avatarUrl, membersCount, unreadTotal, unreadHighlights }
 //   space  { id, name, initials, avatarUrl, virtual, sections }
 //            section = { name: null, rooms: [roomId, ...] }
 //   message{ id, authorId, timestamp, msgtype, text, replyToId, redacted,
@@ -71,7 +71,7 @@ export const sortSpaceChildren = (children) => [...children].sort((a, b) => {
 // clients would keep serving previously generated (e.g. garbled
 // animated) thumbnails indefinitely. Media endpoints ignore the extra
 // query parameter.
-export const THUMBNAIL_URL_VERSION = "2";
+export const THUMBNAIL_URL_VERSION = "3";
 
 export const versionedThumbnailUrl = (url) => {
 	if (!url) return null;
@@ -246,6 +246,9 @@ export const roomView = (client, room, peer = null) => {
 	}
 
 	const avatarMxc = room.getMxcAvatarUrl?.() ?? stateEvent(room, EVENT_TYPE.roomAvatar, "")?.getContent?.()?.url;
+	const notificationCount = (type) => {
+		try { return room.getUnreadNotificationCount?.(type) ?? 0; } catch { return 0; }
+	};
 	return {
 		id: room.roomId,
 		name,
@@ -254,7 +257,9 @@ export const roomView = (client, room, peer = null) => {
 		kind: peer ? "dm" : "room",
 		peer,
 		avatarUrl: peer ? null : mxcToHttp(client, avatarMxc),
-		membersCount: room.getJoinedMemberCount?.() ?? 0
+		membersCount: room.getJoinedMemberCount?.() ?? 0,
+		unreadTotal: notificationCount("total"),
+		unreadHighlights: notificationCount("highlight")
 	};
 };
 
@@ -373,12 +378,20 @@ export const messageView = (event) => {
 
 	const msgtype = typeof content.msgtype === "string" ? content.msgtype : "m.text";
 	let file = null;
-	if (typeof content.url === "string" && content.url) {
+	// Encrypted attachments carry content.file {url,key,iv,hashes}
+	// instead of a plain content.url (Element E2EE images/files).
+	// Without this they rendered as bare filename text.
+	const encryptedFile = content.file && typeof content.file === "object" && typeof content.file.url === "string"
+		? content.file
+		: null;
+	const mxcUrl = (typeof content.url === "string" && content.url) || encryptedFile?.url || null;
+	if (mxcUrl) {
 		file = {
 			name: typeof content.body === "string" && content.body ? content.body : "File",
 			sizeBytes: Number.isFinite(content.info?.size) ? content.info.size : null,
 			mimetype: typeof content.info?.mimetype === "string" ? content.info.mimetype : null,
-			mxcUrl: content.url
+			mxcUrl,
+			encryptedFile: encryptedFile && encryptedFile.url === mxcUrl ? encryptedFile : null
 		};
 	}
 	// getContent() already yields the replacing (edited) content; the
@@ -392,6 +405,9 @@ export const messageView = (event) => {
 			? (replyToId ? stripReplyFallback(content.body) : content.body)
 			: "",
 		replyToId,
+		// FLow ephemeral marker (board C5): only the namespaced flag
+		// counts, no producer exists yet.
+		ephemeral: content["fr.wixonic.flow.ephemeral"] === true,
 		redacted: event.isRedacted?.() === true,
 		edited: !event.isRedacted?.() && original?.body !== content.body,
 		file

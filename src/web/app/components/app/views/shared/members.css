@@ -10,15 +10,31 @@
 	scrollbar-width: thin;
 
 	padding: 0.75rem 0.5rem;
+
+	scrollbar-color: hsla(var(--text), 18%) transparent;
+
+	overscroll-behavior: contain;
+}
+
+.flow-app .room-container .members::-webkit-scrollbar {
+	width: 6px;
+}
+
+.flow-app .room-container .members::-webkit-scrollbar-thumb {
+	background: hsla(var(--text), 18%);
+
+	border-radius: 3px;
+}
+
+.flow-app .room-container .members:hover::-webkit-scrollbar-thumb {
+	background: hsla(var(--text), 32%);
 }
 
 .flow-app .room-container .members .members-title {
 	color: hsla(var(--text), 60%);
 
-	font-size: 0.7rem;
+	font-size: 0.75rem;
 	font-weight: 600;
-	letter-spacing: 0.05em;
-	text-transform: uppercase;
 
 	margin: 0.25rem 0.5rem 0.5rem;
 }
@@ -42,7 +58,7 @@
 }
 
 .flow-app .room-container .members .member.offline {
-	opacity: 0.5;
+	opacity: 0.55;
 }
 
 .flow-app .room-container .members .member .avatar {
@@ -80,8 +96,70 @@
 }
 
 
+.flow-app .room-container .members .members-head {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.flow-app .room-container .members .members-close {
+	display: none;
+	justify-content: center;
+	align-items: center;
+
+	width: 1.8125rem;
+	height: 1.8125rem;
+
+	background: transparent;
+
+	border: var(--line);
+	border-radius: 0.4rem;
+
+	margin-left: auto;
+	padding: 0;
+
+	cursor: pointer;
+}
+
+.flow-app .room-container .members .members-close svg {
+	width: 0.9375rem;
+	height: 0.9375rem;
+}
+
+/* Tablet: members become a right-side drawer (~270px). */
 @media (max-width: 75rem) {
 	.flow-app .room-container .members {
-		display: none;
+		position: fixed;
+		top: var(--titlebar-height);
+		right: 0;
+		bottom: 0;
+
+		width: min(17rem, 85vw);
+		height: auto;
+
+		background: hsl(var(--background));
+
+		transform: translateX(105%);
+		transition: transform 0.2s ease-in-out;
+
+		z-index: 4;
+	}
+
+	.flow-app .room-container .members.open {
+		transform: translateX(0);
+	}
+
+	.flow-app .room-container .members .members-close {
+		display: flex;
+	}
+}
+
+/* Phone: members drawer fills the area right of the rail. */
+@media (max-width: 38rem) {
+	.flow-app .room-container .members {
+		left: var(--rail-width);
+		right: 0;
+
+		width: auto;
 	}
 }

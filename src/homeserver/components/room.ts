@@ -6,6 +6,7 @@ import { configuration } from "../config.ts";
 import { BaseComponent } from "../lib/base.ts";
 import { changeNotifier } from "../lib/change-notifier.ts";
 import { database } from "../lib/database.ts";
+import { FederationOutbox } from "../lib/federation-outbox.ts";
 import { Identifiers } from "../lib/identifiers.ts";
 import { ErrorResponse } from "../lib/route.ts";
 
@@ -141,23 +142,31 @@ export class Room extends BaseComponent {
 	static create(options: RoomCreateOptions): Room {
 		const creator = User.require(options.creatorIdentifier);
 		const roomVersion = options.roomVersion ?? configuration.room.defaultVersion;
-		const roomIdentifier = Room.generateIdentifier();
+
+		if (!Event.isSupportedRoomVersion(roomVersion)) throw new ErrorResponse("Unsupported room version.", {
+			errcode: ErrorCode.Forbidden
+		});
+
 		const alias = options.aliasLocalpart === undefined ? undefined : Room.buildAlias(options.aliasLocalpart);
 		const preset = options.preset ?? (options.visibility === "public" ? "public_chat" : "private_chat");
 		const createdAt = Date.now();
-
-		if (alias !== undefined && Room.findByAlias(alias)) throw new ErrorResponse("This room alias is already in use.", {
-			errcode: ErrorCode.RoomInUse
-		});
-
-		const invitedUsers = options.invite.map((userIdentifier) => User.ensure(userIdentifier));
-		const powerLevelContent = Room.buildPowerLevelContent(creator.userIdentifier, preset, invitedUsers.map((user) => user.userIdentifier), options.powerLevelContentOverride);
 		const creationContent: Record<string, unknown> = {
 			...options.creationContent,
 			room_version: roomVersion
 		};
 
 		if (roomVersion !== "11" && roomVersion !== "12") creationContent.creator = creator.userIdentifier;
+
+		const roomIdentifier = roomVersion === "12"
+			? `!${Event.computeCreateEventReferenceHash(creator.userIdentifier, creationContent, createdAt).slice(1)}`
+			: Room.generateIdentifier();
+
+		if (alias !== undefined && Room.findByAlias(alias)) throw new ErrorResponse("This room alias is already in use.", {
+			errcode: ErrorCode.RoomInUse
+		});
+
+		const invitedUsers = options.invite.map((userIdentifier) => User.ensure(userIdentifier));
+		const powerLevelContent = Room.buildPowerLevelContent(creator.userIdentifier, roomVersion, creationContent.additional_creators, preset, invitedUsers.map((user) => user.userIdentifier), options.powerLevelContentOverride);
 
 		database.transaction(() => {
 			database.connection.prepare(`
@@ -170,7 +179,8 @@ export class Room extends BaseComponent {
 				sender: creator.userIdentifier,
 				type: "m.room.create",
 				stateKey: "",
-				content: creationContent
+				content: creationContent,
+				originServerTs: createdAt
 			});
 
 			Event.create({
@@ -324,7 +334,7 @@ export class Room extends BaseComponent {
 			errcode: ErrorCode.Forbidden
 		});
 
-		if (!(roomVersion in configuration.room.availableVersions)) throw new ErrorResponse("Unsupported room version.", {
+		if (!Event.isSupportedRoomVersion(roomVersion)) throw new ErrorResponse("Unsupported room version.", {
 			errcode: ErrorCode.Forbidden
 		});
 
@@ -770,6 +780,7 @@ export class Room extends BaseComponent {
 		const room = Room.find(roomIdentifier);
 
 		if (!room) return null;
+		if (!FederationOutbox.isDestinationAllowed(roomIdentifier, originServerName)) return null;
 
 		const state = Event.state(roomIdentifier);
 		const joinRulesEvent = state.get(Event.stateIdentifier("m.room.join_rules", ""));
@@ -1074,13 +1085,23 @@ export class Room extends BaseComponent {
 		return content;
 	};
 
-	private static buildPowerLevelContent(creatorIdentifier: string, preset: string, invitedIdentifiers: readonly string[], override?: Record<string, unknown>): Record<string, unknown> {
-		const users: Record<string, number> = {
-			[creatorIdentifier]: 100
-		};
+	private static buildPowerLevelContent(creatorIdentifier: string, roomVersion: string, additionalCreators: unknown, preset: string, invitedIdentifiers: readonly string[], override?: Record<string, unknown>): Record<string, unknown> {
+		const creators = new Set<string>([creatorIdentifier]);
+
+		if (roomVersion === "12" && Array.isArray(additionalCreators)) {
+			for (const creator of additionalCreators) if (typeof creator === "string") creators.add(creator);
+		}
+
+		const users: Record<string, number> = {};
+
+		if (roomVersion !== "12") users[creatorIdentifier] = 100;
 
 		if (preset === "trusted_private_chat") {
-			for (const invitedIdentifier of invitedIdentifiers) users[invitedIdentifier] = 100;
+			for (const invitedIdentifier of invitedIdentifiers) {
+				if (roomVersion === "12" && creators.has(invitedIdentifier)) continue;
+
+				users[invitedIdentifier] = 100;
+			}
 		}
 
 		const content: Record<string, unknown> = {
@@ -1116,7 +1137,7 @@ export class Room extends BaseComponent {
 
 		const mergedUsers = merged.users;
 
-		if (typeof mergedUsers === "object" && mergedUsers !== null && !Array.isArray(mergedUsers)) (mergedUsers as Record<string, unknown>)[creatorIdentifier] = 100;
+		if (roomVersion !== "12" && typeof mergedUsers === "object" && mergedUsers !== null && !Array.isArray(mergedUsers)) (mergedUsers as Record<string, unknown>)[creatorIdentifier] = 100;
 
 		Event.validatePowerLevelsShape(merged, 100);
 

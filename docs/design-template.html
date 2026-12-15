@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FLow: all-in-one board v2 (DA, profile, Files, AI)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d0e10;color:#eee;font:14px/1.45 "Open Sans",Roboto,-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans","Helvetica Neue",Arial,sans-serif}
+.page{max-width:1180px;margin:0 auto;padding:26px 20px 64px}
+h1{font-size:20px;margin:0 0 6px}.sub{color:#9aa3ad;margin:0 0 12px;font-size:13px;max-width:1050px}
+h2{font-size:16px;margin:34px 0 4px}h3{font-size:14px;margin:20px 0 6px}
+code{background:#0008;border-radius:4px;padding:0 4px;font-size:12px}
+.mono{font-family:ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace}
+.lbl{font-family:ui-monospace,Menlo,monospace;font-size:9.5px;letter-spacing:.14em;color:#ffffff80;text-transform:uppercase}
+.num{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:18px;border-radius:4px;background:#fff;color:#000;font-size:10px;font-weight:800;margin-right:8px;padding:0 5px;vertical-align:2px}
+.ing{display:inline-block;border:1px solid #ffffff2e;border-radius:3px;font-family:ui-monospace,Menlo,monospace;font-size:9px;padding:0 5px;color:#c6cdd6;margin-left:5px;vertical-align:2px}
+.frame{border:1px solid #ffffff24;border-radius:12px;background:#000;overflow:hidden;animation:fadeUp .45s ease both;position:relative}
+.navchips{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0 6px}
+.navchips a{font-size:11.5px;border:1px solid #ffffff30;border-radius:999px;padding:4px 11px;color:#fff;text-decoration:none}
+.navchips a:hover{border-color:#fff}
+/* titlebar */
+.tb{height:34px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;padding:0 12px;border-bottom:1px solid #ffffff1a;font-size:12px;position:relative}
+.tb:last-child{border-bottom:none}
+.tb .mid{font-weight:600;position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+.tb .r{display:flex;gap:6px;align-items:center;color:#ffffffb3;font-size:12px;grid-column:3;justify-self:end}
+.tb .state{grid-column:1}
+.tb .state{font-family:ui-monospace,Menlo,monospace;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:#ffffff66}
+.logobtn{border:none;background:transparent;color:#fff;font-weight:900;font-size:13px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:.65;transition:opacity .15s ease;padding:0;line-height:1}
+.logobtn:hover{opacity:1}
+.logobtn.notflow{color:#e5484d;opacity:1}
+.logobtn.disc{color:#8f2222;opacity:1}
+.tb .domdisc{color:#8f2222}
+.sep{color:#ffffff59}
+.listbtn{width:28px;height:28px;border-radius:7px;border:1px solid #ffffff30;display:inline-flex;align-items:center;justify-content:center;background:#ffffff0d}
+.listbtn img{width:16px;height:16px;filter:invert(1)}
+.discpop{position:absolute;right:12px;top:112px;width:250px;background:#14161a;border:1px solid #8f222266;border-left:3px solid #8f2222;border-radius:9px;padding:10px 12px;font-size:12px;animation:popIn .18s ease both;z-index:3}
+.discpop .mono{font-size:10px;color:#ffffff80}
+.faqpanel{display:none;margin:12px 14px 14px;border:1px solid #ffffff33;border-radius:10px;padding:14px 16px;background:#0d0f12}
+.faqpanel.open{display:block;animation:popIn .18s ease both}
+.faqpanel li{margin:5px 0 5px 18px;font-size:12.5px;color:#c6cdd6}
+/* rail */
+.railrow{display:flex;gap:10px;align-items:flex-start}
+.sp{width:38px;height:38px;border-radius:8px;background:#1f2023;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;position:relative;color:#fff;cursor:pointer;flex:none}
+.sp img{width:20px;height:20px;filter:invert(1);transition:transform .2s ease}
+.sp:hover img{transform:scale(1.1)}
+.sp.sel::before{content:"";position:absolute;left:-11px;top:50%;transform:translateY(-50%);width:4px;height:20px;border-radius:0 4px 4px 0;background:#fff}
+/* rooms */
+.rooms{width:250px;flex:none;border-right:1px solid #ffffff1a;padding:12px 8px;background:#000}
+.sec{display:flex;align-items:center;gap:6px;font-family:ui-monospace,Menlo,monospace;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#ffffff80;margin:12px 6px 7px;cursor:pointer}
+.sec img{width:11px;height:11px;filter:invert(.7);transition:transform .18s ease}
+.room{display:flex;gap:8px;align-items:center;height:30px;padding:0 8px;border-radius:6px;font-size:12.5px;color:#fff;opacity:.62;transition:background .15s ease,opacity .15s ease;cursor:pointer}
+.room:hover{background:#ffffff0f}
+.room.sel{background:#ffffff1a;opacity:1}.room.unread{opacity:1;font-weight:700}
+.room .badge{margin-left:auto;background:#fff;color:#000;font-size:9.5px;font-weight:800;border-radius:999px;padding:1px 6px;font-family:ui-monospace,Menlo,monospace;flex:none}
+.room .badge.mention{background:#e5484d;color:#fff}
+.room .badge.replyb{background:transparent;border:1px solid #ffffff59;color:#fff;display:inline-flex;gap:3px;align-items:center}
+.room .badge.replyb img{width:10px;height:10px;filter:invert(1);transform:scaleX(-1)}
+.room .join{margin-left:auto;background:#ffffff26;border-radius:999px;font-size:11px;font-weight:700;padding:2px 10px}
+.room img.ic{width:15px;height:15px;filter:invert(1);opacity:.85}
+.rooms.collapsed .room{display:none}.rooms.collapsed .sec img{transform:rotate(-90deg)}
+/* header + messages */
+.col{flex:1;display:flex;flex-direction:column;min-width:0;background:#000}
+.rhead{display:flex;align-items:center;gap:6px;padding:10px 14px;border-bottom:1px solid #ffffff1a;font-size:13px}
+.rhead .topic{color:#ffffff99;font-size:11.5px;margin-left:0}
+.unreaddot{width:7px;height:7px;border-radius:50%;background:#ffffff80;margin-left:auto;flex:none}
+.hgroup{margin-left:auto;display:flex;gap:6px;align-items:center}
+.hbtn{width:29px;height:29px;border-radius:7px;border:1px solid #ffffff26;display:flex;align-items:center;justify-content:center;background:#ffffff0d;cursor:pointer;transition:background .15s ease,border-color .15s ease}
+.hbtn:hover{background:#ffffff1f}
+.hbtn img{width:16px;height:16px;filter:invert(1)}
+.hbtn.active{background:#fff;border-color:#fff}.hbtn.active img{filter:none}
+.hbtn.ia{opacity:.55}
+.msgs{padding:14px 16px 8px;display:flex;flex-direction:column;gap:13px}
+.msg{display:flex;gap:12px;position:relative}
+.av{width:38px;height:38px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;color:#fff;position:relative;cursor:pointer}
+.author{font-weight:600;font-size:13.5px;cursor:pointer}
+.author:hover{text-decoration:underline;text-underline-offset:3px}
+.ts{font-family:ui-monospace,Menlo,monospace;font-size:10px;color:#ffffff80;margin-left:7px}
+.chip{display:inline-block;border:1px solid #ffffff30;border-radius:3px;font-family:ui-monospace,Menlo,monospace;font-size:9px;padding:0 5px;color:#ffffffb3;vertical-align:1px;margin-left:6px}
+.mtext{font-size:13.5px;line-height:1.45}
+.mtext a{color:#fff;text-decoration:underline;text-decoration-color:#ffffff59;text-underline-offset:3px}
+.mtext a:hover{text-decoration-color:#fff}
+.mention{background:#ffffff1f;border-radius:3px;padding:0 3px;font-weight:600}
+.edited{font-size:11px;color:#ffffff8c}
+.muted{font-style:italic}
+.quote{border-left:2px solid #ffffff40;padding:2px 0 2px 10px;margin:2px 0 7px;color:#d6dce3;font-size:13px;max-width:460px}
+.quote .who{color:#ffffff8c;font-size:11.5px}
+.footnote{font-size:11px;color:#ffffff80;margin-top:6px}
+.footnote .dash{color:#ffffff59}
+.reply{display:flex;gap:6px;align-items:center;font-size:11.5px;color:#ffffff99;margin-bottom:3px}
+.replyico{display:inline-flex;transform:scaleX(-1)}
+.replyico img{width:14px;height:14px;filter:invert(.75)}
+.react{display:inline-flex;gap:5px;align-items:center;margin-top:6px;font-size:12px;border:1px solid #ffffff1a;background:#ffffff0f;border-radius:7px;padding:2px 8px;transition:transform .15s ease,background .15s ease;cursor:pointer}
+.react:hover{transform:scale(1.06)}.react:active{transform:scale(.96)}
+.react.sel{border-color:#ffffff66;background:#ffffff33}
+.hactions{position:absolute;top:-9px;right:0;display:flex;gap:2px;background:#1f2023;border:1px solid #ffffff26;border-radius:8px;padding:2px;font-size:11.5px;opacity:0;transform:translateY(-2px);transition:opacity .18s ease,transform .18s ease}
+.msg:hover .hactions,.msg:focus-within .hactions{opacity:1;transform:none}
+.hactions span{padding:3px 7px;border-radius:5px}
+.failed{color:#ff7a6b;font-size:11.5px;margin-top:4px}
+.msg.hasreply>.av{margin-top:22px}
+.msgeph{background:rgba(47,111,237,.10);border-radius:8px;padding:9px 11px}
+.msgfail{background:rgba(229,72,77,.09);border-radius:8px;padding:9px 11px}
+.locki{width:11px;height:11px;filter:invert(.65);vertical-align:-1px;margin-left:6px}
+.typing2{display:flex;gap:7px;align-items:center;padding:4px 16px 6px;font-size:11.5px;color:#ffffffb3}
+.typing2 .av{width:18px;height:18px;font-size:9px;cursor:default}
+.quicklink{display:flex;gap:8px;align-items:center;border-top:1px solid #ffffff1a;margin-top:12px;padding-top:11px;font-size:12.5px;color:#7dd3fc;cursor:pointer}
+.quicklink .dim{color:#ffffff80;font-size:11px;margin-left:auto}
+.repopup{margin:0 14px 12px;border:1px solid #ffffff33;border-radius:10px;background:#121317;padding:11px 13px;display:flex;gap:12px;align-items:center;animation:popIn .18s ease both}
+.morphhero{height:150px;border-radius:14px;background:linear-gradient(120deg,#1e3a5f,#155e75 45%,#4c1d95 80%,#be185d);background-size:180% 180%;animation:morph 8s ease-in-out infinite alternate,gradShift 7s ease-in-out infinite alternate;display:flex;align-items:center;gap:14px;padding:16px 20px;max-width:560px}
+/* composer */
+.composerbar{margin:0 14px;background:#ffffff10;border-radius:8px 8px 0 0;padding:7px 12px;font-size:12px;display:flex;gap:8px;align-items:center;color:#ffffffcc}
+.composerbar .x{cursor:pointer;margin-left:auto}
+.typing{font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#ffffff8c;padding:6px 16px 5px}
+.input{display:flex;align-items:center;gap:3px;background:#ffffff10;border:1px solid #ffffff33;border-radius:8px;padding:4px;margin:0 14px 14px;transition:border-color .18s ease,background .18s ease}
+.input:focus-within{border-color:#fff;background:#ffffff14}
+.iconbtn{width:34px;height:36px;flex:none;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:15px;color:#ffffffb3;cursor:pointer}
+.iconbtn img{width:18px;height:18px;filter:invert(1);display:block}
+.iconbtn.send{background:#fff;color:#000;font-weight:900}
+.iconbtn.ia{opacity:.38;cursor:not-allowed}
+.ph{flex:1;font-size:13px;color:#ffffff59;padding:9px 4px}
+/* members */
+.members{width:260px;flex:none;border-left:1px solid #ffffff1a;padding:12px 8px;background:#000}
+.memcount{font-size:11px;color:#ffffff99;margin:2px 6px 10px}
+.mem{display:flex;gap:8px;align-items:center;padding:4px 6px;border-radius:6px;font-size:12.5px;cursor:pointer}
+.mem img.sh{width:14px;height:14px;filter:invert(.75);margin-left:auto}
+/* status dots: bigger (13px), variants proposed */
+.pdot{position:absolute;right:-1px;bottom:-1px;width:11px;height:11px;border-radius:50%;background:#45a366;border:none;animation:pulseRing 2.6s ease-out infinite}
+.pdot.live{background:#e5484d;animation:livePulse 1.5s ease-out infinite}
+.pdot{right:calc(14.6% - 5.5px);bottom:calc(14.6% - 5.5px)}
+.pdot.away{background:transparent;animation:none;width:17px;height:17px;right:calc(14.6% - 8.5px);bottom:calc(14.6% - 8.5px);display:flex;align-items:center;justify-content:center}
+.pdot.away svg{width:15px;height:15px;fill:#f5b83d;display:block}
+.pdot.busy{background:#e5484d;animation:none;-webkit-mask-image:linear-gradient(to bottom,#000 0 36%,transparent 36% 64%,#000 64% 100%),linear-gradient(to right,#000 0 20%,transparent 20% 80%,#000 80% 100%);mask-image:linear-gradient(to bottom,#000 0 36%,transparent 36% 64%,#000 64% 100%),linear-gradient(to right,#000 0 20%,transparent 20% 80%,#000 80% 100%)}
+.pdot.invisible{width:11px;height:11px;background:transparent;border:3.5px solid #666e78;animation:none}
+.pdot.big{width:13px;height:13px;right:calc(14.6% - 6.5px);bottom:calc(14.6% - 6.5px)}
+.avwrap{position:relative;display:inline-flex;line-height:0;flex:none}
+.avwrap .av{-webkit-mask-image:radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%),transparent 0 7px,#000 8px);mask-image:radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%),transparent 0 7px,#000 8px)}
+.avwrap.big .av{-webkit-mask-image:radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%),transparent 0 8px,#000 9px);mask-image:radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%),transparent 0 8px,#000 9px)}
+.pdot.offline{display:none}
+/* you-bar */
+.youbar{display:flex;align-items:center;gap:10px;background:#1f2023cc;border:1px solid #ffffff26;border-radius:28px;padding:6px 6px 6px 6px;width:340px;margin:12px}
+.youbar .av{width:42px;height:42px;cursor:default}
+.youbar .nm{font-weight:700;font-size:13px;line-height:1.15}
+.youbar .st{font-family:ui-monospace,Menlo,monospace;font-size:10px;color:#ffffff99}
+.setbtn{margin-left:auto;width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s ease;flex:none}
+.setbtn:hover{background:#ffffff1f}
+.setbtn img{width:20px;height:20px;filter:invert(.9);display:block}
+.statusrow{display:flex;gap:22px;flex-wrap:wrap;padding:14px 16px 16px}
+.stitem{display:flex;flex-direction:column;gap:7px;align-items:center;font-size:11px;color:#c6cdd6}
+.stitem .mono{font-size:9.5px;color:#ffffff59}
+.stitem .av{cursor:default}
+/* controls */
+.btn{font-size:12.5px;font-weight:600;border-radius:8px;padding:8px 14px;border:1px solid #ffffff33;color:#fff;transition:background .15s ease,border-color .15s ease,opacity .15s ease,transform .15s ease;cursor:pointer;background:transparent;position:relative;overflow:hidden}
+.btn:hover{border-color:#ffffff80}
+.btn:active{transform:scale(.97)}
+.btn.prim{background:#fff;color:#000;border-color:#fff;font-weight:700}
+.btn.prim:hover{background:#ccc;border-color:#ccc}
+.btn.dis{opacity:.38;cursor:not-allowed}
+.btn.mini{font-size:11px;padding:5px 10px;border-radius:7px}
+.btn.ghostb{border-color:transparent;color:#ffffff80;font-weight:400;padding-left:2px}
+.btn.ghostb:hover{text-decoration:underline;text-underline-offset:3px;border-color:transparent}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.toggle{width:44px;height:24px;border-radius:999px;background:#fff;position:relative;cursor:pointer;flex:none;transition:background .18s ease}
+.toggle::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#000;transform:translateX(20px);transition:transform .22s cubic-bezier(.34,1.45,.64,1)}
+.toggle.off{background:#ffffff26}
+.toggle.off::after{transform:translateX(0);background:#ffffff99}
+.inp2{background:#ffffff14;border:1px solid #ffffff38;border-radius:8px;padding:9px 12px;font-size:13px;color:#fff;max-width:300px;transition:border-color .18s ease,background .18s ease;cursor:text}
+.inp2.focused{border-color:#fff;background:#ffffff1f}
+.inp2 .dim{color:#ffffff8c}
+.radio{display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0;cursor:pointer}
+.rdot{width:15px;height:15px;border-radius:50%;border:1px solid #ffffff73;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.rdot.on::after{content:"";width:7px;height:7px;border-radius:50%;background:#fff}
+/* cards, popover, profile */
+.card{position:relative;border:1px solid #ffffff26;border-radius:8px;padding:11px 13px;background:#000}
+.pop{width:320px;border:1px solid #ffffff33;border-radius:12px;overflow:hidden;background:#0d0f12;animation:popIn .18s cubic-bezier(.2,.9,.3,1.05) both;transform-origin:top left}
+.popb{height:70px;background:linear-gradient(100deg,#4c1d95,#be185d 55%,#0f766e);background-size:180% 100%;animation:gradShift 7s ease-in-out infinite alternate}
+.popbody{padding:0 14px 12px}
+.pav{width:62px;height:62px;font-size:20px;margin-top:-24px;border:3px solid #0d0f12;background:hsl(150 40% 32%)}
+.rolechip{display:inline-flex;gap:6px;align-items:center;border:1px solid #ffffff2e;border-radius:999px;font-size:11px;padding:2px 9px;color:#d6dce3}
+.rolechip i{width:7px;height:7px;border-radius:50%;flex:none}
+.ricon{display:inline-block;width:11px;height:11px;flex:none;-webkit-mask:url(icon-sheet/shield.svg) center/contain no-repeat;mask:url(icon-sheet/shield.svg) center/contain no-repeat}
+.pubwrap{background-color:#050607;background-image:radial-gradient(#ffffff14 1px,transparent 1px);background-size:22px 22px;padding:24px 18px 6px}
+.pub{max-width:640px;margin:0 auto;border:1px solid #ffffff24;border-radius:16px;overflow:hidden;background:#000}
+.pubbanner{height:168px;background:linear-gradient(100deg,#1e3a5f,#155e75 55%,#115e59)}
+.pubbody{padding:0 26px 26px}
+.pubav{width:96px;height:96px;font-size:32px;margin-top:0;border:4px solid #000;background:hsl(210 45% 40%);animation:morphAv 9s ease-in-out infinite alternate}
+@keyframes morphAv{0%{border-radius:52% 48% 55% 45%/50% 54% 46% 50%}50%{border-radius:47% 53% 48% 52%/55% 47% 53% 45%}100%{border-radius:54% 46% 50% 50%/48% 52% 48% 52%}}
+.pubname{font-size:24px;font-weight:700;margin-top:10px;color:#7dd3fc}
+.pubhandle{color:#ffffff99;font-size:13px}
+.pubbio{font-size:14.5px;margin-top:14px}
+.sect{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#ffffff99;margin:22px 0 8px}
+.about{font-size:14.5px;line-height:1.6;color:#f2f5f8}.about p{margin:0 0 10px}.about ul{margin:0 0 10px;padding-left:20px}.about a{color:#7dd3fc}
+.anon{border:1px solid #ffffff26;border-radius:12px;padding:16px;margin-top:8px;background:#ffffff06}
+.field{font-size:11px;font-weight:700;color:#ffffffa6;margin:12px 0 5px}
+.inp3{background:#ffffff14;border:1px solid #ffffff38;border-radius:8px;padding:10px 12px;font-size:13.5px;color:#ffffff66}
+textarea.inp3{display:block;width:100%;min-height:74px;resize:vertical;font:inherit}
+.anonnote{font-size:11.5px;color:#ffffff80;margin-top:10px}
+.og{max-width:760px;border-radius:12px;overflow:hidden;position:relative;background:#0a0b0d;border:1px solid #ffffff2e;display:flex;align-items:center;padding:20px 26px;gap:18px}
+.ogline{position:absolute;top:0;left:0;right:0;height:4px;background:linear-gradient(90deg,#1e3a5f,#155e75 55%,#115e59)}
+.og .av{width:72px;height:72px;font-size:26px;background:hsl(210 45% 40%);cursor:default;flex:none}
+.og .nm{font-size:25px;font-weight:700;color:#7dd3fc;line-height:1.1}
+.og .hd{font-size:14px;color:#ffffff99;margin-top:1px}
+.og .bio{font-size:14px;color:#d6dce3;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:480px}
+.og .wm{position:absolute;right:20px;bottom:14px;font-weight:800;font-size:13px;color:#fff;opacity:.85}
+/* files */
+.ffcard{position:relative;display:flex;gap:14px;align-items:flex-start;background:linear-gradient(180deg,#ffffff0d,#ffffff06);border:1px solid #ffffff20;border-radius:12px;padding:14px 16px;max-width:560px;transition:border-color .2s ease}
+.ffcard:hover{border-color:#ffffff4d}
+.ficon{width:44px;height:44px;border-radius:11px;background:#17191d;border:1px solid #ffffff26;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;flex:none}
+.fname{font-weight:600;font-size:14px}
+.fmeta{font-size:11.5px;color:#ffffff99;margin-top:1px;line-height:1.55}
+.filecard{position:relative;display:grid;grid-template-columns:44px 1fr;gap:2px 14px;background:linear-gradient(180deg,#ffffff0c,#ffffff05);border:1px solid #ffffff20;border-radius:14px;padding:16px;max-width:600px;transition:border-color .2s ease}
+.filecard:hover{border-color:#ffffff4d}
+.filecard{align-items:start}
+.filecard .ficon{grid-column:1;grid-row:1;width:44px;height:44px}
+.filecard>div{grid-column:2;grid-row:1}
+.filecard .fc-foot,.filecard .fc-prog{grid-column:1/-1;grid-row:auto}
+.fc-name{font-size:15px;font-weight:700;display:flex;gap:8px;align-items:baseline;line-height:1.25}
+.fc-size{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#ffffff99;font-weight:400}
+.fc-meta{font-size:12px;color:#ffffff8c;margin-top:2px}
+.fc-status{font-size:11.5px;color:#9fd8ae;margin-top:4px}
+.fc-foot{grid-column:1/-1;display:flex;align-items:center;gap:8px;border-top:1px solid #ffffff14;margin-top:12px;padding-top:12px}
+.fc-exp{font-size:11.5px;color:#ffffff99;margin-right:auto}
+.fc-prog{grid-column:1/-1;margin-top:10px;font-size:12px;color:#ffffffb3}
+.ffoot{display:flex;justify-content:space-between;gap:12px;font-size:11px;color:#ffffff80;margin-top:10px}
+.ffoot .ok{color:#9fd8ae}
+.statecard{opacity:.6}.deadcard{opacity:.45}
+.progress{height:4px;border-radius:2px;background:#ffffff1f;margin-top:10px;overflow:hidden;max-width:420px}
+.progress i{display:block;height:100%;background:#fff;width:62%}
+.attachbox{border:1px solid #ffffff33;border-radius:8px;background:#ffffff10;margin:0 14px 14px;overflow:hidden}
+.attachrow{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid #ffffff1a;font-size:12.5px}
+.attachfoot{display:flex;gap:8px;align-items:center;padding:8px 12px;font-size:11.5px;color:#ffffff99}
+.attachfoot .btn{margin-left:auto}
+.imgph{width:280px;height:150px;border-radius:8px;background:linear-gradient(135deg,#26334d,#101827);display:flex;align-items:flex-end;padding:9px;font-family:ui-monospace,Menlo,monospace;font-size:10px;color:#ffffff99}
+/* ai panel */
+.panel{width:304px;flex:none;border-left:1px solid #ffffff33;background:#000;display:flex;flex-direction:column}
+.phead{display:flex;align-items:center;gap:9px;padding:10px 12px;border-bottom:1px solid #ffffff1a}
+.phead .av{width:34px;height:34px;background:#1f2023;cursor:default}.phead .av img{width:19px;height:19px;filter:invert(1)}
+.phead .nm{font-weight:700;font-size:13.5px}
+.xbtn{margin-left:auto;width:29px;height:29px;border-radius:7px;border:1px solid #ffffff26;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer}
+.xbtn img{width:15px;height:15px;filter:invert(1)}
+.thread{flex:1;padding:26px 18px;text-align:center;color:#ffffff80}
+.thread img{width:36px;height:36px;filter:invert(.55);opacity:.6}
+.pcomposer{flex:none;padding:0 12px 12px}
+.pinput{display:flex;align-items:center;gap:5px;background:#ffffff14;border:1px solid #ffffff40;border-radius:8px;padding:4px;transition:border-color .18s ease,background .18s ease}
+.pinput:focus-within{border-color:#fff;background:#ffffff1a}
+.pinput .ph2{flex:1;font-size:12.5px;color:#ffffff59;padding:6px 3px}
+.pinput .send{width:30px;height:30px;border-radius:7px;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:13px;flex:none;cursor:pointer}
+.dmav{width:26px;height:26px;border-radius:50%;background:#1f2023;display:flex;align-items:center;justify-content:center;flex:none}
+.dmav img{width:15px;height:15px;filter:invert(1)}
+.byokstrip{margin:10px 12px 0;border:1px solid #ffffff40;border-radius:8px;padding:8px 10px;font-size:11.5px;color:#fff;background:#ffffff10}
+.gridbg{background-image:radial-gradient(#ffffff14 1px,transparent 1px);background-size:22px 22px}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.note{background:#16181c;border:1px solid #262a30;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#c6cdd6}
+.note b{color:#fff}
+.liqblob{width:96px;height:96px;background:linear-gradient(130deg,#155e75,#4c1d95 55%,#be185d);background-size:180% 180%;animation:morph 7s ease-in-out infinite alternate,gradShift 6s ease-in-out infinite alternate;display:flex;align-items:center;justify-content:center;font-weight:900;color:#fff;font-size:22px}
+@keyframes morph{0%{border-radius:58% 42% 55% 45%/55% 48% 52% 45%}50%{border-radius:45% 55% 48% 52%/58% 42% 58% 42%}100%{border-radius:52% 48% 40% 60%/45% 58% 42% 55%}}
+.liqmini{width:64px;height:64px;background:linear-gradient(135deg,#ffffff,#c9ced6);display:flex;align-items:center;justify-content:center;animation:morph 6s ease-in-out infinite alternate}
+.liqmini img{width:32px;height:32px}
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes pulseRing{0%{box-shadow:0 0 0 0 rgba(69,163,102,.35)}70%{box-shadow:0 0 0 7px rgba(69,163,102,0)}100%{box-shadow:0 0 0 0 rgba(69,163,102,0)}}
+@keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(229,72,77,.45)}70%{box-shadow:0 0 0 8px rgba(229,72,77,0)}100%{box-shadow:0 0 0 0 rgba(229,72,77,0)}}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+@keyframes bounceDot{0%,60%,100%{transform:translateY(0);opacity:.35}30%{transform:translateY(-3px);opacity:1}}
+.tdot{display:inline-block;animation:bounceDot 1.2s ease-in-out infinite}
+.tdot:nth-of-type(2){animation-delay:.15s}.tdot:nth-of-type(3){animation-delay:.3s}
+@keyframes popIn{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes gradShift{from{background-position:0% 50%}to{background-position:100% 50%}}
+@keyframes prog{from{width:4%}to{width:96%}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+</style></head><body><div class="page">
+<h1>FLow: all-in-one board v2</h1>
+<p class="sub">One page, everything, revised after your review. Removed: connection indicator and sync text, space count in the titlebar, gutter numbers (old C7), status bar (old C14), prompt variant in the composer, FIG caption on files. Global rule applied: no long dashes in UI copy, bullet separator everywhere. English UI. Nothing is coded in the repo; mockups live in <code>storage/</code>.</p>
+<nav class="navchips"><a href="#da">DA C0 to C11</a><a href="#profile">Profile</a><a href="#files">FLow Files</a><a href="#ia">FLow AI space</a><a href="#todo">TODO</a></nav>
+
+<h2 id="da">DA board (animated)</h2>
+
+<h3><span class="num">C0</span>Titlebar: logo states, FAQ <span class="ing">click the F</span></h3>
+<div class="frame" style="padding-bottom:74px">
+<div class="tb"><span class="state">FLow server, connected</span><span class="mid">FLow</span><span class="r"><button class="logobtn" id="faqOpen" title="FLow server: FLow features">F</button><span class="sep">•</span><span>flow.wixonic.fr</span></span></div>
+<div class="tb"><span class="state">Other server</span><span class="mid">FLow</span><span class="r"><span class="logobtn notflow" title="Not a FLow server">F</span><span class="sep">•</span><span>matrix.org</span></span></div>
+<div class="tb"><span class="state">Disconnected (hover pop)</span><span class="mid">FLow</span><span class="r"><span class="logobtn disc" title="Disconnected">F</span><span class="sep">•</span><span class="domdisc">flow.wixonic.fr</span></span></div>
+<div class="discpop"><b>Disconnected</b> from flow.wixonic.fr<div class="mono" style="margin-top:3px">RETRYING IN 5s • your messages stay queued</div></div>
+<div class="faqpanel" id="faqPanel" role="dialog" aria-label="FLow features FAQ"><div style="display:flex;align-items:center;gap:10px"><b>FLow features</b><span class="mono" style="font-size:10px;color:#ffffff80">flow.wixonic.fr/features • public page, rendered in-app</span><button class="btn mini" id="faqClose" style="margin-left:auto">Close</button></div>
+<ul><li><b>Customizable profile</b>: name colour, banner, gradient, bio, About me, public page.</li><li><b>Rich presence</b>: status and custom status (activities later).</li><li><b>FLow Files (FIFO)</b>: big files by public link, expiry that cannot be bypassed, re-request from a client.</li><li><b>FLow AI (soon)</b>: your agent ghost, private space above DMs, side panel.</li></ul></div>
+</div>
+<p style="margin:8px 0 0;font-size:12px;color:#9aa3ad">No sync indicator, no space count, FLow centred with normal spacing. Logo always present before the domain: white discreet on a FLow server (click opens the FAQ, same component as the public page, no iframe), red on any other server, dark red with a hover popover when disconnected. Real logo still TBD, placeholder F.</p>
+<p style="margin:10px 0 0"><button class="btn mini" id="replayBtn">Replay entrances</button> <span style="font-size:11.5px;color:#9aa3ad">Hover or tap components below: sections collapse, toggles flip, message actions appear on hover.</span></p>
+
+<h3><span class="num">C1</span>Rail: spaces only</h3>
+<div class="frame" style="padding:14px"><div class="railrow"><span class="sp"><img src="icon-sheet/chats.svg" alt="DMs"></span><span class="sp sel">W</span><span class="sp">Δ</span><span class="sp">+</span><span class="sp"><img src="icon-sheet/compass.svg" alt="Explore"></span><span style="font-size:12px;color:#9aa3ad;padding-top:10px">DMs top (existing) • selected space • create and explore. <b style="color:#fff">No list, no robot in the rail.</b> Mobile: list lives in the titlebar only.</span></div></div>
+
+<h3><span class="num">C2</span>You-bar: fixed settings button, proposed statuses <span class="ing">to validate</span></h3>
+<div class="frame"><div class="youbar"><span class="avwrap"><span class="av" style="background:hsl(210 45% 40%)">W</span><span class="pdot"></span></span><span><div class="nm">Wixonic</div><div class="st">@wixonic:flow.wixonic.fr</div></span><span class="setbtn" title="Settings"><img src="icon-sheet/gear.svg" alt="Settings"></span></div>
+<div class="statusrow">
+<div class="stitem"><span class="avwrap"><span class="av" style="background:hsl(210 45% 40%)">W</span><span class="pdot"></span></span>Online<span class="mono">green • soft pulse 2.6s</span></div>
+<div class="stitem"><span class="avwrap"><span class="av" style="background:hsl(280 40% 35%)">K</span><span class="pdot live"></span></span>Live<span class="mono">red • faster pulse 1.5s</span></div>
+<div class="stitem"><span class="avwrap"><span class="av" style="background:hsl(150 40% 32%)">M</span><span class="pdot away"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z"/></svg></span></span>Idle<span class="mono">yellow crescent only • transparent</span></div>
+<div class="stitem"><span class="avwrap"><span class="av" style="background:hsl(20 40% 35%)">T</span><span class="pdot busy"></span></span>Busy<span class="mono">red disc • transparent mask slot</span></div>
+<div class="stitem"><span class="avwrap"><span class="av" style="background:hsl(240 30% 35%)">S</span><span class="pdot invisible"></span></span>Invisible<span class="mono">thick hollow ring • same size</span></div>
+<div class="stitem"><span class="av" style="background:hsl(240 30% 35%);opacity:.55">S<span class="pdot offline"></span></span>Offline<span class="mono">no dot • dimmed</span></div>
+</div>
+<p style="margin:0 16px 14px;font-size:12px;color:#9aa3ad">Settings fix: a real 38px round button with centred gear and hover background, instead of a bare faded icon. Indicators are 11px (13px on large avatars), dots pulled in onto the avatar edge with a small clearance in the cutout: Idle is a yellow crescent alone on transparent, bigger than the dot cutout, Busy is a solid red disc with the bar cut through it as a transparent mask slot contained inside the disc, Invisible keeps the same outer size with a darker grey ring extending inward. The avatar itself is cut out at the indicator with a mask (visible here on coloured avatars: no black backing disc, the page shows through the notch).</p></div>
+
+<h3><span class="num">C3</span>Room list <span class="ing">click a section</span></h3>
+<div class="frame" style="padding:6px 14px 14px"><div class="rooms" id="roomsBox" style="border:none;padding-left:2px">
+<div class="sec" id="secToggle" style="margin-top:4px"><img src="icon-sheet/caret-down.svg" alt="">Spaces</div>
+<div class="room sel"><img class="ic" src="icon-sheet/hash.svg" alt="">general</div>
+<div class="room unread"><img class="ic" src="icon-sheet/hash.svg" alt="">announcements<span class="unreaddot"></span></div>
+<div class="room unread"><img class="ic" src="icon-sheet/hash.svg" alt="">releases<span class="badge">2</span></div>
+<div class="room unread"><img class="ic" src="icon-sheet/hash.svg" alt="">media<span class="badge">1</span></div>
+<div class="sec"><img src="icon-sheet/caret-down.svg" alt="">Wixonic</div>
+<div class="room"><img class="ic" src="icon-sheet/hash.svg" alt="">pont-discord<span class="join">Join</span></div>
+</div>
+<p style="margin:4px 2px 0;font-size:12px;color:#9aa3ad">No counts on categories. No special badge styles: unread is a simple discreet dot, mentions and replies get a plain number badge like classic unread counts. pont-discord uses the same row design as every other room, Join pill kept.</p></div>
+
+<h3><span class="num">C4</span>Room header: bullet topic, no member count <span class="ing">click robot</span></h3>
+<div class="frame"><div class="rhead"><b>#</b><b>general</b><span class="topic">• Main discussion</span><span class="hgroup"><span class="hbtn ia" id="robotToggle" title="FLow AI (soon)"><img src="icon-sheet/robot.svg" alt=""></span><span class="hbtn"><img src="icon-sheet/user-list.svg" alt=""></span></span></div>
+<p style="margin:10px 14px 12px;font-size:12px;color:#9aa3ad">Member count lives only in the members panel (C8). Robot toggles the AI panel and shows the active state while open.</p></div>
+
+<h3><span class="num">C5</span>Messages: short timestamps, links and names, quote vs footnote</h3>
+<div class="frame"><div class="msgs">
+<div class="msg"><span class="av" style="background:hsl(210 45% 40%)">W</span><div><span class="author">Wixonic</span><span class="ts">12:04</span><img class="locki" src="icon-sheet/lock-simple.svg" alt="" title="End-to-end encrypted • Verified"><span class="chip">ADMIN</span><div class="mtext">Pushed the fix • <span class="mention">@maya</span> can you test <a href="#">flow.wixonic.fr</a>?</div><span class="react sel">👍 3</span> <span class="react">👀 1</span></div><span class="hactions"><span>Reply</span><span>👍</span></span></div>
+<div class="msg"><span class="av" style="visibility:hidden">M</span><div class="mtext">Grouped follow-up, no header. <span class="edited">(edited)</span></div></div>
+<div class="msg hasreply"><span class="av" style="background:hsl(150 40% 32%)">M</span><div style="flex:1"><div class="reply"><span class="replyico"><img src="icon-sheet/share.svg" alt=""></span><b>Maya:</b> on my way</div><span class="author">Maya</span><span class="ts">12:11</span><div class="quote"><span class="who">Maya:</span> quoted text with a bar</div><div class="mtext">And my answer below.</div><div class="footnote">footnote line: very small, no bar, the -# syntax stays hidden once rendered</div></div></div>
+<div class="msg"><span class="av" style="background:hsl(150 40% 32%)">M</span><div class="msgeph" style="flex:1"><span class="author">Maya</span><span class="ts">12:14</span><span class="chip">EPHEMERAL</span><div class="mtext">This note disappears after reading.</div></div></div>
+<div class="msg"><span class="av" style="background:hsl(210 45% 40%)">W</span><div class="msgfail" style="flex:1"><span class="author">Wixonic</span><span class="ts">12:15</span><div class="failed" style="margin-top:2px">Not sent: check your connection</div><div class="btnrow" style="margin-top:8px"><span class="btn prim mini">Resend</span><span class="btn mini ghostb">Details</span></div></div></div>
+</div>
+<p style="margin:0 16px 14px;font-size:12px;color:#9aa3ad">Timestamps HH:MM only. Mentions: background only, no underline. Links: semi-transparent underline at rest, full on hover. Author names: underline on hover. Avatar top aligns with the author (the reply line above does not push it down). Quote keeps the left bar and hides its &gt; marker once rendered; the footnote renders tiny with no bar and no visible -# marker, hidden like bold syntax. Ephemeral messages get a light blue background, failed messages a light red background with a Resend action, and the lock by the timestamp signals an E2EE message from a verified identity. No border or frame on messages at hover.</p></div>
+
+<h3><span class="num">C6</span>Attachments: image, minimal file card <span class="ing">no FIG caption</span></h3>
+<div class="frame"><div class="msgs">
+<div class="msg"><span class="av" style="background:hsl(210 45% 40%)">W</span><div><div class="imgph">IMG_2041.JPG • 4032 × 3024</div></div></div>
+<div class="msg"><span class="av" style="background:hsl(210 45% 40%)">W</span><div style="flex:1;max-width:560px"><div class="fname">Wixonic <span class="ts">12:04</span></div>
+<div class="filecard" style="margin-top:6px"><span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span><span class="ficon">ZIP</span><div><div class="fc-name">archive-2026.zip<span class="fc-size">1.2 GiB</span></div><div class="fc-meta">@wixonic:flow.wixonic.fr</div><div class="fc-status">Re-uploaded by Karim • Dec 18</div></div><div class="fc-foot"><span class="fc-exp">Expires Dec 21, 12:04</span><span class="btn prim mini">Download</span><span class="btn mini">Copy link</span><span class="btn mini ghostb">Copy SHA-256</span></div></div></div></div>
+<p style="margin:0 16px 14px;font-size:12px;color:#9aa3ad">Totally reorganized card: icon tile, name with size at right, uploader line, hairline footer with expiry at left and actions at right, corner ticks kept. No FIG caption.</p></div></div>
+
+<h3><span class="num">C7</span>Composer: centred plus, reply bar, reworked typing indicator <span class="ing">current variant only</span></h3>
+<div class="frame" style="padding-top:14px">
+<div class="composerbar"><span class="replyico"><img src="icon-sheet/share.svg" alt="" style="width:15px;height:15px;filter:invert(.8)"></span><span style="flex:1">Replying to <b>Maya</b> • on my way</span><span class="x">×</span></div>
+<div class="typing2"><span class="av" style="background:hsl(150 40% 32%)">M</span><b>Maya</b><span><span class="tdot">•</span> <span class="tdot">•</span> <span class="tdot">•</span></span></div>
+<div class="input"><span class="iconbtn"><img src="icon-sheet/plus.svg" alt=""></span><span class="ph">Message #general</span><span class="iconbtn ia" title="FLow AI (soon)"><img src="icon-sheet/robot.svg" alt=""></span><span class="iconbtn send">↑</span></div>
+</div>
+
+<h3><span class="num">C8</span>Members: counts with dynamic plural</h3>
+<div class="frame" style="padding:12px"><div class="members" style="border:none;width:280px">
+<div class="memcount" data-m="128" data-o="12">128 members • 12 onlines</div>
+<div class="mem"><span class="avwrap"><span class="av" style="width:30px;height:30px;font-size:10px;background:hsl(210 45% 40%)">W</span><span class="pdot"></span></span>Wixonic<img class="sh" src="icon-sheet/shield.svg" alt="Admin"></div>
+<div class="mem"><span class="avwrap"><span class="av" style="width:30px;height:30px;font-size:10px;background:hsl(150 40% 32%)">M</span><span class="pdot"></span></span>Maya</div>
+<div class="mem" style="opacity:.55"><span class="av" style="width:30px;height:30px;font-size:10px;background:hsl(280 40% 35%)">K</span>Karim</div>
+</div>
+<p style="margin:8px 2px 0;font-size:12px;color:#9aa3ad">JS pluralization demo: <span class="memcount" data-m="1" data-o="1" style="display:inline;margin:0">1 member • 1 online</span> • singular drops the s on both words.</p></div>
+
+<h3><span class="num">C9</span>Profile popover: status dot, coloured roles <span class="ing">to validate</span></h3>
+<div class="frame" style="padding:18px"><div class="pop" style="position:relative">
+<div class="popb"></div><div class="popbody"><span class="avwrap big" style="margin-top:-24px"><span class="av pav" style="margin-top:0">M</span><span class="pdot big"></span></span>
+<div style="font-weight:700;color:#f0abfc;margin-top:6px;font-size:17px">Maya</div><div class="mono" style="font-size:10.5px;color:#ffffff80">@maya:flow.wixonic.fr</div>
+<div style="font-size:13px;margin-top:9px;line-height:1.45">Developer • photos and coffee<br><a href="#" style="color:#7dd3fc;text-decoration:none">maya.example</a></div>
+<div style="margin-top:9px;display:flex;gap:6px;flex-wrap:wrap"><span class="rolechip"><span class="ricon" style="background:#f09294"></span><span>Administrator</span></span><span class="rolechip"><span class="mono" style="font-size:10px;color:#c4b5fd">&lt;/&gt;</span><span>Developer</span></span></div>
+<div style="font-size:12.5px;color:#ffffffb3;margin-top:10px;line-height:1.5">About: I build open tools… <b style="color:#fff">Read more</b></div>
+<div class="btnrow" style="margin-top:14px"><span class="btn prim mini">Send a DM</span><span class="btn mini">Public page</span></div>
+<div class="quicklink"><span>↗</span><span>maya.example</span><span class="dim">WEBSITE</span></div></div></div>
+<p style="margin:12px 0 0;font-size:12px;color:#9aa3ad">Status dot enlarged (16px) and centred on the avatar corner, animated like C2, no Online text. Roles can carry colours and icons instead of a plain dot: shield for Administrator, code brackets for Developer, colour on the icon itself and neutral labels (name colour stays the profile choice). The user's website sits as a quick link row at the very bottom; other connections (YouTube, Discord, GitHub and more) join the same row system later.</p></div>
+
+<h3><span class="num">C10</span>Controls: cursors, Flow-y primary, toggle spring, input focus</h3>
+<div class="frame" style="padding:16px"><div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+<div><div class="btnrow"><span class="btn prim">Primary</span><span class="btn">Secondary</span><span class="btn dis">Disabled</span></div>
+<p style="font-size:11.5px;color:#9aa3ad;margin:8px 0 0">Hover the primary: simple #FFF to #CCC background shift, nothing more. Press: slight scale down. All buttons get pointer cursor.</p>
+<div style="margin-top:16px;display:flex;gap:14px;align-items:center"><span class="toggle"></span><span class="toggle off"></span><span style="font-size:11px;color:#9aa3ad">click: knob slides with a small spring overshoot</span></div></div>
+<div><div class="inp2">wixonic<span class="dim">@flow.wixonic.fr</span></div>
+<div class="radio" style="margin-top:10px"><span class="rdot on"></span>flow.wixonic.fr</div><div class="radio"><span class="rdot"></span>matrix.org</div>
+<div class="inp2 focused" style="margin-top:10px">Focused: border and background animate in, no outside ring</div></div>
+</div></div>
+
+<h3><span class="num">C11</span>Empty state: dot grid, same font</h3>
+<div class="frame gridbg" style="padding:30px;text-align:center"><div style="font-size:15px">Welcome to #general</div><div style="font-size:12px;color:#ffffff80;margin-top:4px">This is the beginning of the history for this room.</div></div>
+
+<h3><span class="num">C12</span>Liquid morph: agent avatar only, white blob, black icon</h3>
+<div class="frame" style="padding:20px"><div style="display:flex;gap:30px;align-items:flex-start;flex-wrap:wrap">
+<div style="text-align:center"><span class="liqmini"><img src="icon-sheet/robot.svg" alt=""></span><div class="mono" style="font-size:9.5px;color:#ffffff80;margin-top:10px">FLow AI AGENT • MORPH KEPT</div></div>
+</div>
+<p style="margin:16px 0 0;font-size:12px;color:#9aa3ad">Correction applied: the morph is for the agent avatar only, not for large profiles (hero demo removed). The blob is white and morphing, with the black robot icon on top. Removed after your review: the liquid fill button (broken) and the liquid file card demo (rejected).</p></div>
+
+<h2 id="profile">Profile: popover triggers and public page</h2>
+<p class="sub" style="margin-top:0">Triggers: member row, author name, mention, avatar (already pointer today). Actions: Send a DM (to create) plus Public page. Self view: DM becomes Edit profile. <b>The status dot is always shown (online and the other states); detailed presence (custom status and activities) is not shown in v1.</b> Roles can have colours (see C9), same chips under the handle here. In the anonymous form, a signed-in visitor's nickname field is replaced by their account identity.</p>
+<div class="pubwrap frame">
+<div class="pub"><div class="pubbanner"></div><div class="pubbody">
+<div style="margin-top:-40px"><span class="avwrap big"><span class="av pubav" style="margin-top:0">W</span><span class="pdot big"></span></span></div>
+<div class="pubname">Wixonic</div><div class="pubhandle">@wixonic:flow.wixonic.fr</div>
+<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><span class="rolechip"><span class="ricon" style="background:#f09294"></span><span>Administrator</span></span><span class="rolechip"><span class="mono" style="font-size:10px;color:#7dd3fc">&lt;/&gt;</span><span>Developer</span></span></div>
+<div class="pubbio">Developer • Matrix and Discord bridge • <span style="color:#7dd3fc">flow.wixonic.fr</span></div>
+<div class="sect">About</div>
+<div class="about"><p>I build <b>FLow</b>, a Matrix homeserver with exclusive features: customizable profiles, FIFO file sharing and a dedicated assistant.</p><ul><li>Matrix, federation, E2EE</li><li>Music, film photography, coffee</li><li><a href="#">My creations</a></li></ul></div>
+<div class="sect">Send a message</div>
+<div class="anon"><div class="field" style="margin-top:0">YOUR ACCOUNT</div><div style="display:flex;gap:10px;align-items:center"><span class="av" style="width:32px;height:32px;font-size:11px;background:hsl(210 45% 40%);cursor:default">W</span><span style="flex:1;font-size:13px">Wixonic <span style="color:#ffffff80">@wixonic:flow.wixonic.fr</span></span><span class="chip" style="margin:0">CONNECTED</span></div>
+<div class="field">MESSAGE</div><textarea class="inp3" placeholder="Write your message…"></textarea>
+<div class="anonnote">Only Wixonic reads this. Replies stay in this browser thread.</div>
+<div style="display:flex;justify-content:flex-end;margin-top:12px"><span class="btn prim">Send</span></div></div>
+<div class="quicklink" style="margin-top:22px"><span>↗</span><span style="color:#7dd3fc">flow.wixonic.fr</span><span class="dim">WEBSITE</span></div>
+</div></div>
+</div>
+<div class="notes"><div class="note"><b>Later sections absent when empty</b>: music, films, games (durable favorites), creations, mini-blog. Never empty boxes.</div><div class="note"><b>Footer removed</b>: no FLow tagline on the public page. Anonymous block shortened to the essentials; signed-in visitors see their account, signed-out visitors keep the optional nickname field.</div></div>
+
+<h3>OG card: minimal redesign <span class="ing">to validate</span></h3>
+<div class="og" style="background-image:radial-gradient(#ffffff14 1px,transparent 1px);background-size:22px 22px"><span class="av">W</span><span style="min-width:0"><div class="nm">Wixonic</div><div class="hd">@wixonic:flow.wixonic.fr</div><div class="bio">Developer • Matrix and Discord bridge • profiles, FIFO files, assistant</div></span><div class="wm">FLow</div></div>
+<p style="margin:8px 0 0;font-size:12px;color:#9aa3ad">Redo as a nameplate: wide short plate (1200×380), tight spacing, avatar left, coloured name and handle stacked, bio on one truncated line, flat black over a dot grid, no gradient and no top bar. Server-generated, versioned by profile update.</p>
+
+<h2 id="files">FLow Files: timeline card (all states, minimal design)</h2>
+<p class="sub" style="margin-top:0">Room only • automatic above 256 MiB • expiry is a free future date at deposit, never circumventable for the same content (permanent SHA-256 registry) • about 150 GiB global FIFO, evicted files can be re-requested by any current member. Progress bar appears only while downloading.</p>
+
+<h3>At deposit: attached in the composer</h3>
+<div class="input" style="flex-direction:column;align-items:stretch">
+<div style="display:flex;gap:8px;align-items:center;padding:6px 8px 9px;border-bottom:1px solid #ffffff1a;font-size:12px"><span class="ficon" style="width:28px;height:28px;font-size:9px;border-radius:7px">ZIP</span><span style="flex:1"><b>archive-2026.zip</b> <span style="color:#ffffff99">• 1.2 GiB</span></span><span style="font-size:11px;color:#ffffff80">expires Dec 28</span><span style="color:#ffffff80;cursor:pointer;font-size:15px">×</span></div>
+<div style="display:flex;align-items:center;gap:3px;padding-top:2px"><span class="iconbtn"><img src="icon-sheet/plus.svg" alt=""></span><span class="ph">Add a message…</span><span class="iconbtn send">↑</span></div>
+</div>
+
+<h3>Pasting a Files link: it becomes a file card</h3>
+<div class="frame" style="padding:18px"><div class="msg"><span class="av" style="background:hsl(210 45% 40%)">W</span><div style="flex:1"><span class="author">Wixonic</span><span class="ts">12:04</span><div class="mtext">Full archive:</div>
+<div class="filecard" style="margin-top:8px;max-width:none"><span class="ficon">ZIP</span><div><div class="fc-name">archive-2026.zip<span class="fc-size">1.2 GiB</span></div><div class="fc-meta">@wixonic:flow.wixonic.fr</div></div><div class="fc-foot"><span class="fc-exp">Expires Dec 21, 12:04</span><span class="btn prim mini">Download</span><span class="btn mini">Copy link</span><span class="btn mini ghostb">Copy SHA-256</span></div></div></div></div></div>
+<p style="margin:10px 2px 0;font-size:12px;color:#9aa3ad">The pasted link disappears once unfurled: the card replaces it in the message.</p>
+
+<h3>Downloading: progress bar only here</h3>
+<div class="frame" style="padding:18px"><div class="filecard" style="max-width:none"><span class="ficon">ZIP</span><div><div class="fc-name">archive-2026.zip<span class="fc-size">1.2 GiB</span></div><div class="fc-meta">@wixonic:flow.wixonic.fr</div></div><div class="fc-prog">Downloading • <b style="color:#fff">62%</b><div class="progress" style="max-width:none;margin-top:8px"><i></i></div></div><div class="fc-foot"><span class="fc-exp">Expires Dec 21, 12:04</span><span class="btn mini">Cancel</span></div></div></div>
+
+<h3>Evicted (FIFO), then re-upload in progress</h3>
+<div class="frame" style="padding:18px;display:flex;flex-direction:column;gap:12px">
+<div class="filecard statecard" style="max-width:none"><span class="ficon">ZIP</span><div><div class="fc-name">archive-2026.zip<span class="fc-size">1.2 GiB</span></div><div class="fc-meta">@wixonic:flow.wixonic.fr • Expires Dec 21, 12:04</div></div><div class="fc-foot"><span class="fc-exp">Evicted</span><span class="btn prim mini">Request file</span></div></div>
+<div class="filecard statecard" style="max-width:none"><span class="ficon">ZIP</span><div><div class="fc-name">archive-2026.zip<span class="fc-size">1.2 GiB</span></div><div class="fc-meta">@wixonic:flow.wixonic.fr • Expires Dec 21, 12:04</div></div><div class="fc-foot"><span class="fc-exp" style="color:#9fd8ae">Reuploading…</span></div></div>
+</div>
+
+<h3>Re-upload requested: bottom-of-channel popup (holders only)</h3>
+<div class="frame" style="padding-top:14px">
+<div class="msgs" style="padding-bottom:2px"><div class="msg"><span class="av" style="background:hsl(150 40% 32%)">M</span><div><span class="author">Maya</span><span class="ts">12:20</span><div class="mtext">This file was evicted, can a holder re-upload it?</div></div></div></div>
+<div class="repopup"><span class="ficon" style="width:34px;height:34px;font-size:9px">ZIP</span><span style="flex:1"><b style="font-size:12.5px">Re-upload requested by @maya</b><br><span style="font-size:11.5px;color:#ffffff99">archive-2026.zip</span></span><span class="btn mini ghostb">Not now</span><span class="btn prim mini">Re-upload</span></div>
+<div class="input"><span class="iconbtn"><img src="icon-sheet/plus.svg" alt=""></span><span class="ph">Message #general</span><span class="iconbtn send">↑</span></div>
+</div>
+<p style="margin:8px 0 0;font-size:12px;color:#9aa3ad">Anchored at the bottom of the channel above the composer, like a reply bar, with no side accent bar. Only members who hold the file in their cache see this popup; everyone else sees nothing. Re-upload verifies the SHA-256 before the card comes back.</p>
+
+<h3>Expired or revoked: dead card, no button</h3>
+<div class="frame" style="padding:18px"><div class="filecard deadcard" style="max-width:none"><span class="ficon">ZIP</span><div><div class="fc-name">archive-2026.zip<span class="fc-size">1.2 GiB</span></div><div class="fc-meta">@wixonic:flow.wixonic.fr</div></div><div class="fc-foot"><span class="fc-exp">Expired</span></div></div></div>
+
+<h3>OG card for files: external platforms only <span class="ing">never shown in FLow</span></h3>
+<div class="og" style="background-image:radial-gradient(#ffffff14 1px,transparent 1px);background-size:22px 22px"><span class="ficon" style="width:72px;height:72px;font-size:15px;border-radius:14px">ZIP</span><span style="min-width:0"><div style="font-size:25px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:520px">archive-2026.zip</div><div style="font-size:14px;color:#ffffff99;margin-top:3px">1.2 GiB • @wixonic:flow.wixonic.fr • Expires Dec 21, 12:04</div></span><div class="wm">FLow Files</div></div>
+<div class="og" style="margin-top:12px;opacity:.8"><span class="ficon" style="width:72px;height:72px;font-size:17px;border-radius:14px">?</span><span style="min-width:0"><div style="font-size:25px;font-weight:700;line-height:1.15">Unavailable file</div><div style="font-size:14px;color:#ffffff99;margin-top:3px">This FLow Files link has expired or was revoked.</div></span><div class="wm">FLow Files</div></div>
+<p style="margin:8px 0 0;font-size:12px;color:#9aa3ad">Server-generated when a Files link is shared outside FLow (Discord, social apps, iMessage unfurls). Same nameplate language as the profile OG. After expiry or revocation the preview goes deliberately generic: no filename leaks once the file is dead. Inside FLow, the timeline card above is always used instead.</p>
+
+<h2 id="ia">FLow AI: side space (spec only, not v1)</h2>
+<p class="sub" style="margin-top:0">Ghost <code>@_agent_of_&lt;user&gt;:flow.wixonic.fr</code> (technical id only, never shown in the UI) • DM entry labelled <b>FLow AI</b>, no subtitle • panel replaces members when open • robot button in the room header when closed, active while open • context strip only in BYOK mode. Panel content deliberately minimal.</p>
+<div class="frame"><div class="rhead"><b>#</b><b>general</b><span class="topic">• Main discussion</span><span class="hgroup"><span class="hbtn ia active" id="robotToggle2" title="FLow AI (soon)"><img src="icon-sheet/robot.svg" alt=""></span><span class="count" style="font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:#ffffff80">128 members • 12 onlines</span></span></div>
+<div style="display:flex">
+<nav class="rooms" style="width:220px">
+<div class="lbl" style="margin:2px 6px 6px">FLow AI</div>
+<div class="room sel" style="opacity:1;height:36px;border-radius:8px"><span class="dmav"><img src="icon-sheet/robot.svg" alt=""></span><span style="flex:1">FLow AI</span><span class="badge">2</span></div>
+<div class="sec" style="cursor:default">Direct Messages</div>
+<div class="room"><span class="av" style="width:24px;height:24px;font-size:10px;background:hsl(150 40% 32%)">M</span>Maya</div>
+<div class="room"><span class="av" style="width:24px;height:24px;font-size:10px;background:hsl(280 40% 35%)">K</span>Karim</div>
+</nav>
+<div class="col"><div class="msgs"><div class="msg"><span class="av" style="background:hsl(210 45% 40%)">W</span><div><span class="author">Wixonic</span><span class="ts">12:04</span><div class="mtext">Welcome to FLow.</div></div></div></div>
+<div class="input"><span class="iconbtn"><img src="icon-sheet/plus.svg" alt=""></span><span class="ph">Message #general</span><span class="iconbtn ia" title="FLow AI (soon)"><img src="icon-sheet/robot.svg" alt=""></span><span class="iconbtn send">↑</span></div></div>
+<aside class="panel"><div class="phead"><span class="av"><img src="icon-sheet/robot.svg" alt=""></span><span class="nm">FLow AI</span><span class="xbtn"><img src="icon-sheet/x.svg" alt="Close"></span></div>
+<div class="thread"><img src="icon-sheet/robot.svg" alt=""><div style="margin-top:10px;font-size:12.5px">No messages yet with your agent.<br><span style="font-size:11.5px;color:#ffffff59">Ask below, answers stay in this panel.</span></div></div>
+<div class="pcomposer"><div class="pinput"><span class="ph2">Ask FLow AI…</span><span class="send">↑</span></div></div></aside>
+</div></div>
+<div class="note" style="margin-top:10px"><b>BYOK mode only:</b> a permanent strip appears at the top of this panel: “BYOK • prompts go to &lt;provider&gt;”. Local and FLow modes: no strip. Mode is the user's choice.</div>
+
+<h2 id="todo">Parked TODO</h2>
+<div class="notes" style="margin-top:0">
+<div class="note"><b>Onboarding: TODO, later.</b> Interactive feature presentation (skippable, replayable, resumable), detailed design parked by your decision. Recorded in <code>docs/roadmap.md</code>.</div>
+<div class="note"><b>Still open:</b> real FLow logo (TBD) • bio and About limits plus exact Markdown subset • automation execution location • presence friends definition and per-field visibility • which of the six proposed statuses you keep.</div>
+</div>
+</div>
+<script>
+const frames=[...document.querySelectorAll('.frame')];
+frames.forEach((f,i)=>{f.style.animationDelay=(i*50)+'ms';});
+document.getElementById('replayBtn')?.addEventListener('click',()=>{frames.forEach((f,i)=>{f.style.animation='none';void f.offsetWidth;f.style.animation='';f.style.animationDelay=(i*50)+'ms';});});
+const panel=document.getElementById('faqPanel');
+document.getElementById('faqOpen')?.addEventListener('click',()=>panel.classList.toggle('open'));
+document.getElementById('faqClose')?.addEventListener('click',()=>panel.classList.remove('open'));
+document.getElementById('secToggle')?.addEventListener('click',()=>document.getElementById('roomsBox').classList.toggle('collapsed'));
+document.querySelectorAll('.toggle').forEach(t=>t.addEventListener('click',()=>t.classList.toggle('off')));
+const rt=document.getElementById('robotToggle'); rt?.addEventListener('click',()=>rt.classList.toggle('active'));
+document.querySelectorAll('.memcount').forEach(el=>{const m=+el.dataset.m,o=+el.dataset.o;el.textContent=m+' member'+(m===1?'':'s')+' • '+o+' online'+(o===1?'':'s');});
+</script>
+</body></html>

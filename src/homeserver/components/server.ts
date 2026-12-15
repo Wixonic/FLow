@@ -118,7 +118,7 @@ export class Server extends BaseComponent {
 		Route.get("/_matrix/federation/v1/media/thumbnail/:mediaIdentifier", FederationHandlers.handleMediaThumbnail, true, false),
 
 		Route.post("/_matrix/media/v3/upload", Server.handleMediaUpload),
-		Route.get("/_matrix/media/v3/config", Server.handleMediaConfig, true, false),
+		Route.get("/_matrix/media/v3/config", Server.handleMediaConfig),
 		Route.get("/_matrix/media/v3/download/:serverName/:mediaIdentifier", Server.handleMediaDownload, true, false),
 		Route.get("/_matrix/media/v3/download/:serverName/:mediaIdentifier/:fileName", Server.handleMediaDownload, true, false),
 		Route.get("/_matrix/media/v3/thumbnail/:serverName/:mediaIdentifier", Server.handleMediaThumbnail, true, false),
@@ -441,14 +441,11 @@ export class Server extends BaseComponent {
 		return Server.createSessionResponse(user, body, logger);
 	};
 
-	private static async verifyAccountPassword(body: Record<string, unknown>, client: Client): Promise<void> {
-		const auth = Uia.authenticate(body, ["m.login.password"]);
-
+	private static async verifyAccountPassword(auth: Record<string, unknown>, client: Client): Promise<void> {
+		const stages = ["m.login.password"] as const;
 		const password = auth.password;
 
-		if (typeof password !== "string") throw new ErrorResponse("Missing password.", {
-			errcode: ErrorCode.Forbidden
-		});
+		if (typeof password !== "string") throw Uia.reject(auth, stages, "Missing password.");
 
 		const userIdentifier = Server.readLoginIdentifier(auth);
 		const user = User.resolve(userIdentifier);
@@ -456,22 +453,20 @@ export class Server extends BaseComponent {
 		if (!user || user.userIdentifier !== client.userIdentifier || user.isGhost || user.isDeactivated || user.passwordHash === null) {
 			await verifyPassword(password, await getDummyPasswordHash());
 
-			throw new ErrorResponse("Invalid password.", {
-				errcode: ErrorCode.Forbidden
-			});
+			throw Uia.reject(auth, stages, "Invalid password.");
 		}
 
-		if (!await verifyPassword(password, user.passwordHash)) throw new ErrorResponse("Invalid password.", {
-			errcode: ErrorCode.Forbidden
-		});
+		if (!await verifyPassword(password, user.passwordHash)) throw Uia.reject(auth, stages, "Invalid password.");
 	};
 
 	private static async handleChangePassword(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
 		const client = Client.require(request);
 		const body = await readJsonObject(request);
+		const auth = Uia.authenticate(body, ["m.login.password"]);
 		const newPassword = User.validatePassword(body.new_password);
 
-		await Server.verifyAccountPassword(body, client);
+		await Server.verifyAccountPassword(auth, client);
+		Uia.complete(auth);
 
 		User.updatePassword(client.userIdentifier, await hashPassword(newPassword));
 		Client.revokeAllExceptDevice(client.userIdentifier, client.deviceIdentifier);
@@ -482,8 +477,10 @@ export class Server extends BaseComponent {
 	private static async handleAccountDeactivation(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
 		const client = Client.require(request);
 		const body = await readJsonObject(request, true);
+		const auth = Uia.authenticate(body, ["m.login.password"]);
 
-		await Server.verifyAccountPassword(body, client);
+		await Server.verifyAccountPassword(auth, client);
+		Uia.complete(auth);
 
 		Presence.set(client.userIdentifier, "offline", null, false);
 		User.deactivate(client.userIdentifier);
@@ -809,6 +806,7 @@ export class Server extends BaseComponent {
 			errcode: ErrorCode.InvalidParameter
 		});
 
+
 		AccountData.set(client.userIdentifier, type, await readJsonObject(request));
 
 		return Response.json({});
@@ -868,20 +866,21 @@ export class Server extends BaseComponent {
 	private static async handleDeleteDevices(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
 		const client = Client.require(request);
 		const body = await readJsonObject(request);
-		const devices = Server.readStringArray(body.devices, "devices");
+		const auth = Uia.authenticate(body, ["m.login.password"]);
 
 		if (body.devices === undefined) throw new ErrorResponse("Missing devices.", {
 			errcode: ErrorCode.BadJson
 		});
 
-		await Server.verifyAccountPassword(body, client);
+		const devices = Server.readStringArray(body.devices, "devices").map((rawDeviceIdentifier) => Device.validateIdentifier(rawDeviceIdentifier));
+
+		await Server.verifyAccountPassword(auth, client);
+		Uia.complete(auth);
 
 		const deletedDevices: string[] = [];
 
 		database.transaction(() => {
-			for (const rawDeviceIdentifier of devices) {
-				const deviceIdentifier = Device.validateIdentifier(rawDeviceIdentifier);
-
+			for (const deviceIdentifier of devices) {
 				if (!Device.find(client.userIdentifier, deviceIdentifier)) continue;
 
 				Client.revokeDevice(client.userIdentifier, deviceIdentifier);
@@ -991,8 +990,16 @@ export class Server extends BaseComponent {
 
 	private static async handleDeviceSigningUpload(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
 		const client = Client.require(request);
+		const body = await readJsonObject(request);
 
-		Encryption.storeCrossSigning(client.userIdentifier, await readJsonObject(request));
+		if (Encryption.crossSigningUploadRequiresUia(client.userIdentifier, body)) {
+			const auth = Uia.authenticate(body, ["m.login.password"]);
+
+			await Server.verifyAccountPassword(auth, client);
+			Uia.complete(auth);
+		}
+
+		Encryption.storeCrossSigning(client.userIdentifier, body);
 
 		return Response.json({});
 	};
@@ -1000,9 +1007,7 @@ export class Server extends BaseComponent {
 	private static async handleSignaturesUpload(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
 		const client = Client.require(request);
 
-		Encryption.storeSignatures(client.userIdentifier, await readJsonObject(request));
-
-		return Response.json({});
+		return Response.json(Encryption.storeSignatures(client.userIdentifier, await readJsonObject(request)));
 	};
 
 	private static handleGetRoomKeysVersion(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
@@ -1077,23 +1082,31 @@ export class Server extends BaseComponent {
 
 	private static async handleMediaUpload(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
 		const client = Client.require(request);
-		const url = new URL(request.url);
-		const filename = Media.validateFilename(url.searchParams.get("filename"));
-		const declaredContentType = Media.validateDeclaredContentType(request.headers.get("content-type"));
-		const contentLength = request.headers.get("content-length");
-		const declaredLength = contentLength === null ? undefined : Number(contentLength);
 
-		const result = await Media.upload({
-			uploader: client.userIdentifier,
-			filename,
-			declaredContentType,
-			declaredLength: declaredLength !== undefined && Number.isSafeInteger(declaredLength) && declaredLength >= 0 ? declaredLength : undefined,
-			body: request.body
-		});
+		try {
+			const url = new URL(request.url);
+			const filename = Media.validateFilename(url.searchParams.get("filename"));
+			const declaredContentType = Media.validateDeclaredContentType(request.headers.get("content-type"));
+			const contentLength = request.headers.get("content-length");
+			const declaredLength = contentLength === null ? undefined : Number(contentLength);
 
-		return Response.json({
-			content_uri: result.contentUri
-		});
+			const result = await Media.upload({
+				uploader: client.userIdentifier,
+				filename,
+				declaredContentType,
+				declaredLength: declaredLength !== undefined && Number.isSafeInteger(declaredLength) && declaredLength >= 0 ? declaredLength : undefined,
+				body: request.body
+			});
+
+			return Response.json({
+				content_uri: result.contentUri
+			});
+		} catch (error) {
+			// Drain/cancel an unread body so rejected uploads do not stall the connection.
+			await request.body?.cancel().catch(() => undefined);
+
+			throw error;
+		}
 	};
 
 	private static handleMediaConfig(logger: Logger, server: Server, request: HomeserverRequest): Response {
@@ -1116,10 +1129,7 @@ export class Server extends BaseComponent {
 	private static async handleMediaThumbnail(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
 		const serverName = parameters.serverName ?? "";
 		const mediaIdentifier = parameters.mediaIdentifier ?? "";
-		const url = new URL(request.url);
-		const width = Server.readIntegerQuery(url, "width", configuration.media.thumbnail.defaultWidth, 1, configuration.media.thumbnail.maximumWidth);
-		const height = Server.readIntegerQuery(url, "height", configuration.media.thumbnail.defaultHeight, 1, configuration.media.thumbnail.maximumHeight);
-		const method = url.searchParams.get("method") === "crop" ? "crop" : "scale";
+		const { width, height, method } = Media.parseThumbnailQuery(new URL(request.url));
 
 		if (!Identifiers.isLocalServer(serverName)) return Federation.fetchMedia(serverName, mediaIdentifier, undefined, {
 			width,

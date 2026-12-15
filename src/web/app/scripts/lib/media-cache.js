@@ -291,6 +291,81 @@ export const createFetchBytes = ({ accessToken } = {}) => async (url) => {
 	return { bytes: new Uint8Array(await response.arrayBuffer()), contentType: response.headers.get("content-type") };
 };
 
+// Matrix encrypted attachment decryption (AES-CTR, key/iv/hashes from
+// content.file). The counter increments the last 64 bits (spec); if a
+// sha256 hash is present it is verified, with a 128-bit fallback.
+const base64UrlToBytes = (value) => {
+	const base64 = value.replaceAll("-", "+").replaceAll("_", "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+	return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+};
+
+export const decryptAttachment = async (ciphertext, encryptedFile) => {
+	const subtle = globalThis.crypto?.subtle;
+	if (!subtle || !encryptedFile?.key?.k || !encryptedFile?.iv) {
+		throw new Error("media-cache: cannot decrypt attachment (missing key/iv)");
+	}
+	const key = await subtle.importKey(
+		"jwk",
+		{ kty: "oct", k: encryptedFile.key.k },
+		{ name: "AES-CTR" },
+		false,
+		["decrypt"]
+	);
+	const iv = base64UrlToBytes(encryptedFile.iv);
+	const expectedHash = encryptedFile.hashes?.sha256;
+	const expected = expectedHash ? base64UrlToBytes(expectedHash) : null;
+	const matchesHash = async (bytes) => {
+		if (!expected) return true;
+		const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
+		return expected.length === digest.length && expected.every((byte, index) => byte === digest[index]);
+	};
+
+	const viaWebCrypto = async () => new Uint8Array(await subtle.decrypt({ name: "AES-CTR", counter: iv, length: 64 }, key, ciphertext));
+
+	// Manual CTR with a little-endian 64-bit counter (bytes 8..15,
+	// least significant first): some senders use this instead of the
+	// WebCrypto big-endian increment. Per-block AES via length:0
+	// (counter used as-is for a single block), XOR locally.
+	const viaLittleEndian64 = async () => {
+		const plain = new Uint8Array(ciphertext.length);
+		const counter = new Uint8Array(iv);
+		const zeroes = new Uint8Array(16);
+		for (let offset = 0; offset < ciphertext.length; offset += 16) {
+			const keystream = new Uint8Array(await subtle.encrypt({ name: "AES-CTR", counter, length: 0 }, key, zeroes));
+			const block = ciphertext.slice(offset, offset + 16);
+			for (let i = 0; i < block.length; i++) plain[offset + i] = block[i] ^ keystream[i];
+			for (let i = 8; i < 16; i++) {
+				counter[i] += 1;
+				if (counter[i] !== 0) break;
+			}
+		}
+		return plain;
+	};
+
+	let lastError = null;
+	// Fast path first (spec-mode increment, single call).
+	try {
+		const plain = await viaWebCrypto();
+		if (!expected || await matchesHash(plain)) return plain;
+		// Some senders hash the ciphertext by mistake; if that hash
+		// matches, the decryption above is still the right plaintext.
+		if (await matchesHash(ciphertext)) {
+			console.warn("media-cache: attachment hash covers ciphertext, accepting decryption");
+			return plain;
+		}
+		lastError = new Error("media-cache: attachment hash mismatch");
+	} catch (error) {
+		lastError = error;
+	}
+	try {
+		const plain = await viaLittleEndian64();
+		if (!expected || await matchesHash(plain)) return plain;
+	} catch (error) {
+		lastError = error;
+	}
+	throw lastError ?? new Error("media-cache: attachment decryption failed");
+};
+
 // ---- MediaCache --------------------------------------------------------
 
 export class MediaCache {
@@ -500,7 +575,12 @@ export class MediaCache {
 
 			const fetched = await this.fetchBytes(descriptor.fetchUrl);
 			const isRecord = fetched && typeof fetched === "object" && "bytes" in fetched;
-			const bytes = await toUint8Array(isRecord ? fetched.bytes : fetched);
+			let bytes = await toUint8Array(isRecord ? fetched.bytes : fetched);
+			// E2EE attachments arrive as ciphertext: decrypt before
+			// caching/serving so the cache only holds plaintext.
+			if (descriptor.encryptedFile) {
+				bytes = await decryptAttachment(bytes, descriptor.encryptedFile);
+			}
 			const contentType = descriptor.contentType ?? (isRecord ? fetched.contentType : null) ?? null;
 
 			if (descriptor.encryptedSource && !this.settings.encryptionEnabled) {
@@ -567,8 +647,9 @@ export class MediaCache {
 				img.src = url;
 				return true;
 			}
-		} catch {
+		} catch (error) {
 			// Cache failure: fall through to the direct URL.
+			if (descriptor.encryptedFile) console.warn("media-cache: encrypted bindImage failed, falling back to direct URL", error);
 		}
 		img.src = fetchUrl;
 		return false;

@@ -91,7 +91,9 @@ export class Synchronizer extends BaseComponent {
 		const nextBatch = stream.current();
 		const accountDataEvents = AccountData.list(options.userIdentifier, options.since, nextBatch);
 		const toDeviceEvents = Encryption.takeToDevice(options.userIdentifier, options.deviceIdentifier, options.since);
-		const deviceLists = Encryption.listDeviceListChanges(options.userIdentifier, options.since);
+		const deviceLists = options.since === undefined
+			? { changed: [], left: [] }
+			: Encryption.listDeviceListChanges(options.userIdentifier, options.since);
 		const presenceEvents = Presence.eventsFor(options.userIdentifier, options.since);
 
 		const join: Record<string, unknown> = {};
@@ -116,7 +118,7 @@ export class Synchronizer extends BaseComponent {
 			hasChanges ||= result.hasChanges;
 		}
 
-		if (options.filter.includeLeave) for (const roomIdentifier of Room.leftRoomIdentifiers(options.userIdentifier)) {
+		if (options.since !== undefined || options.filter.includeLeave) for (const roomIdentifier of Room.leftRoomIdentifiers(options.userIdentifier)) {
 			const result = this.buildLeftRoom(roomIdentifier, options);
 
 			if (result === undefined) continue;
@@ -166,12 +168,12 @@ export class Synchronizer extends BaseComponent {
 		const membershipEvent = membership === undefined ? undefined : Event.find(roomIdentifier, membership.event_identifier);
 
 		const newlyJoined = options.since !== undefined && membershipEvent !== undefined && membershipEvent.streamOrdering > options.since;
+		const redactedEventIdentifiers = Event.listRedactedEventIdentifiers(roomIdentifier);
 
-		const stateEvents = this.buildState(roomIdentifier, options, timeline.events, newlyJoined);
+		const stateEvents = this.buildState(roomIdentifier, options, timeline.events, newlyJoined, redactedEventIdentifiers);
 		const ephemeralEvents = this.buildEphemeral(roomIdentifier, options, nextBatch);
 		const roomAccountDataEvents = RoomAccountData.list(options.userIdentifier, roomIdentifier, options.since, nextBatch);
 		const unreadNotifications = this.buildUnreadNotifications(roomIdentifier, options.userIdentifier);
-		const redactedEventIdentifiers = Event.listRedactedEventIdentifiers(roomIdentifier);
 		const membershipRows = database.connection.prepare(`
 			SELECT membership, COUNT(*) AS count
 			FROM room_members
@@ -281,8 +283,7 @@ export class Synchronizer extends BaseComponent {
 		if (filter.containsUrl) conditions.push("json_extract(content, '$.url') IS NOT NULL");
 	};
 
-	private buildState(roomIdentifier: string, options: SyncOptions, timelineEvents: readonly Event[], newlyJoined: boolean): Array<Record<string, unknown>> {
-		const redactedEventIdentifiers = Event.listRedactedEventIdentifiers(roomIdentifier);
+	private buildState(roomIdentifier: string, options: SyncOptions, timelineEvents: readonly Event[], newlyJoined: boolean, redactedEventIdentifiers: ReadonlySet<string>): Array<Record<string, unknown>> {
 		const allowedMembers = new Set<string>([
 			options.userIdentifier,
 			...timelineEvents.map((event) => event.sender)
@@ -311,7 +312,7 @@ export class Synchronizer extends BaseComponent {
 		const typingUsers = typing.getUsers(roomIdentifier);
 		const typingStreamOrdering = typing.getStreamOrdering(roomIdentifier);
 
-		if (typingStreamOrdering > 0 && (options.since === undefined || typingStreamOrdering > options.since)) events.push({
+		if (typingStreamOrdering > 0 && typingStreamOrdering <= nextBatch && (options.since === undefined || typingStreamOrdering > options.since)) events.push({
 			type: "m.typing",
 			content: {
 				user_ids: typingUsers
@@ -349,8 +350,13 @@ export class Synchronizer extends BaseComponent {
 
 		const row = database.connection.prepare(`
 			SELECT COUNT(*) AS count
-			FROM events
-			WHERE room_identifier = ? AND type = 'm.room.message' AND sender != ? AND stream_ordering > ?
+			FROM events e
+			WHERE e.room_identifier = ? AND e.type IN ('m.room.message', 'm.room.encrypted') AND e.sender != ? AND e.stream_ordering > ?
+				AND NOT EXISTS (
+					SELECT 1
+					FROM events r
+					WHERE r.room_identifier = e.room_identifier AND r.redacts = e.event_identifier
+				)
 		`).get(roomIdentifier, userIdentifier, lastRead) as unknown as UnreadCountRow | undefined;
 
 		return {
@@ -366,16 +372,14 @@ export class Synchronizer extends BaseComponent {
 
 		const inviteEvent = Event.find(roomIdentifier, membership.event_identifier);
 
-		if (options.since !== undefined && inviteEvent && inviteEvent.streamOrdering <= options.since) return undefined;
+		if (options.since !== undefined && (inviteEvent === undefined || inviteEvent.streamOrdering <= options.since)) return undefined;
 
-		const redactedEventIdentifiers = Event.listRedactedEventIdentifiers(roomIdentifier);
+		// Invite state uses StrippedStateEvent objects (no event_id/unsigned).
 		const stateEvents: Array<Record<string, unknown>> = [];
 		const seenState = new Set<string>();
 
 		for (const event of Event.currentState(roomIdentifier).filter((item) => this.isInviteStateEvent(item, options.userIdentifier, inviteEvent?.sender))) {
-			stateEvents.push(event.toClientEvent({
-				redactedEventIdentifiers
-			}));
+			stateEvents.push(event.toStrippedState());
 
 			seenState.add(`${event.type}\u0000${event.stateKey ?? ""}`);
 		}
@@ -407,7 +411,7 @@ export class Synchronizer extends BaseComponent {
 
 		const leaveEvent = Event.find(roomIdentifier, membership.event_identifier);
 
-		if (options.since !== undefined && leaveEvent && leaveEvent.streamOrdering <= options.since) return undefined;
+		if (options.since !== undefined && (leaveEvent === undefined || leaveEvent.streamOrdering <= options.since)) return undefined;
 
 		const until = leaveEvent?.streamOrdering ?? stream.current();
 

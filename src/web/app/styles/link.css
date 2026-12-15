@@ -5,6 +5,10 @@
 	color: hsl(var(--text));
 	text-decoration: none;
 
+	/* The host stylesheet leaks a permanent border-bottom onto links;
+	   on hover it stacks with the underline into a double line. */
+	border-bottom: none;
+
 	cursor: pointer;
 }
 

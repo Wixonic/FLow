@@ -120,8 +120,8 @@ export class FederationOutbox {
 			SELECT DISTINCT substr(other.user_identifier, instr(other.user_identifier, ':') + 1) AS server_name
 			FROM room_members mine
 			JOIN room_members other ON other.room_identifier = mine.room_identifier
-			WHERE mine.user_identifier = ? AND mine.membership IN ('join', 'invite')
-				AND other.membership IN ('join', 'invite') AND other.user_identifier != ?
+			WHERE mine.user_identifier = ? AND mine.membership = 'join'
+				AND other.membership = 'join' AND other.user_identifier != ?
 			ORDER BY server_name
 		`).all(userIdentifier, userIdentifier) as unknown as DestinationRow[];
 
@@ -134,7 +134,7 @@ export class FederationOutbox {
 				next_attempt_at, attempts, sent_at, last_error
 			FROM federation_outbox
 			WHERE sent_at IS NULL AND next_attempt_at <= ?
-			ORDER BY outbox_identifier
+			ORDER BY next_attempt_at, outbox_identifier
 			LIMIT ?
 		`).all(now, limit) as unknown as FederationOutboxRow[];
 	};
@@ -154,6 +154,17 @@ export class FederationOutbox {
 		const attempts = Number(row.attempts) + 1;
 		const delay = Math.min(1_000 * 2 ** Math.min(attempts, 10), configuration.federation.outboxMaximumBackoffMilliseconds);
 		const message = error instanceof Error ? error.message : String(error);
+
+		if (attempts >= configuration.federation.outboxMaximumAttempts) {
+			// Give up rather than retrying a permanently undeliverable event forever.
+			database.connection.prepare(`
+				UPDATE federation_outbox
+				SET attempts = ?, sent_at = ?, last_error = ?
+				WHERE outbox_identifier = ?
+			`).run(attempts, now, message.slice(0, 1024), row.outbox_identifier);
+
+			return;
+		}
 
 		database.connection.prepare(`
 			UPDATE federation_outbox
@@ -179,7 +190,10 @@ export class FederationOutbox {
 			INSERT INTO federation_pending_events (event_identifier, origin, room_identifier, pdu, attempts, next_attempt_at, created_at, last_error)
 			VALUES (?, ?, ?, ?, 0, ?, ?, ?)
 			ON CONFLICT (event_identifier) DO UPDATE SET
+				origin = excluded.origin,
+				room_identifier = excluded.room_identifier,
 				pdu = excluded.pdu,
+				attempts = 0,
 				next_attempt_at = excluded.next_attempt_at,
 				last_error = excluded.last_error
 		`).run(eventIdentifier, origin, roomIdentifier, JSON.stringify(pdu), now + 1_000, now, error instanceof Error ? error.message.slice(0, 1024) : String(error).slice(0, 1024));
@@ -201,9 +215,14 @@ export class FederationOutbox {
 
 	static markPendingFailed(row: FederationPendingRow, error: unknown, now: number): void {
 		const attempts = Number(row.attempts) + 1;
-		const delay = attempts >= configuration.federation.maximumPendingEventAttempts
-			? 24 * 60 * 60_000
-			: Math.min(1_000 * 2 ** Math.min(attempts, 10), configuration.federation.outboxMaximumBackoffMilliseconds);
+
+		if (attempts >= configuration.federation.maximumPendingEventAttempts) {
+			FederationOutbox.deletePending(row.event_identifier);
+
+			return;
+		}
+
+		const delay = Math.min(1_000 * 2 ** Math.min(attempts, 10), configuration.federation.outboxMaximumBackoffMilliseconds);
 
 		database.connection.prepare(`
 			UPDATE federation_pending_events
@@ -318,9 +337,11 @@ export class FederationOutbox {
 	private static matchesServer(pattern: string, serverName: string): boolean {
 		if (pattern === "*") return true;
 
-		const normalizedPattern = pattern.replace(/^\*\./, "");
+		// Server ACL entries are glob patterns where * matches any sequence
+		// and ? matches a single character.
+		const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
 
-		return serverName === normalizedPattern || (pattern.startsWith("*.") && serverName.endsWith(`.${normalizedPattern}`));
+		return new RegExp(`^${escaped}$`).test(serverName);
 	};
 
 	private static hostOf(serverName: string): string {

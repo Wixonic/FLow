@@ -2,8 +2,8 @@
 	cursor: pointer;
 }
 
-/* The Website shared button.css scales every button on hover; FLow only
-   scales space icons (see sidebar.css). */
+/* The Website shared button.css scales every button on hover; FLow
+   never scales (buttons or space icons). */
 .flow-app button:hover {
 	transform: none;
 }

@@ -1,6 +1,6 @@
 .flow-app .you-bar {
 	display: grid;
-	grid-template-columns: 3.5rem 1fr 2.5rem;
+	grid-template-columns: 2.5rem minmax(0, 1fr) 2.375rem;
 	grid-template-rows: 2.5rem;
 
 	position: fixed;
@@ -30,24 +30,14 @@
 	grid-column: 1;
 	grid-row: 1;
 
-	position: absolute;
-	top: -0.5rem;
-	left: -0.5rem;
+	position: relative;
 
-	width: 3.5rem;
-	height: 3.5rem;
+	width: 2.5rem;
+	height: 2.5rem;
 
 	overflow: visible;
 
 	font-size: 1.1rem;
-}
-
-.flow-app .you-bar .avatar .presence {
-	bottom: 0.15rem;
-	right: 0.15rem;
-
-	width: 1rem;
-	height: 1rem;
 }
 
 .flow-app .you-bar .state {
@@ -61,12 +51,18 @@
 	width: 100%;
 	height: 100%;
 
+	/* minmax(0,...) track above + min-width:0 here let long names
+	   ellipsize instead of running under the settings button. */
+	min-width: 0;
+
 	margin-left: 0.5rem;
 
 	white-space: nowrap;
 }
 
 .flow-app .you-bar .state .name {
+	min-width: 0;
+
 	font-weight: 700;
 
 	text-overflow: ellipsis;
@@ -75,6 +71,8 @@
 }
 
 .flow-app .you-bar .state .status {
+	min-width: 0;
+
 	font-size: 0.75rem;
 
 	opacity: 0.6;
@@ -89,6 +87,8 @@
 	grid-row: 1;
 
 	display: flex;
+	align-items: center;
+	justify-content: center;
 
 	width: 100%;
 	height: 100%;
@@ -103,8 +103,8 @@
 
 	position: relative;
 
-	width: 2.5rem;
-	height: 100%;
+	width: 2.375rem;
+	height: 2.375rem;
 
 	background: transparent;
 
@@ -117,20 +117,24 @@
 	margin: 0;
 	padding: 0;
 
-	opacity: 0.5;
+	opacity: 0.9;
 
-	transition: transform 0.2s ease-in-out, opacity 0.2s ease-in-out;
+	transition: background 0.15s ease-in-out, transform 0.15s ease-in-out, opacity 0.15s ease-in-out;
 }
 
 .flow-app .you-bar .toolbar button:hover {
+	background: hsla(var(--text), 10%);
+
 	opacity: 1;
 }
 
-.flow-app .you-bar .toolbar button .icon {
-	width: 2rem;
-	height: 2rem;
+.flow-app .you-bar .toolbar button:active {
+	transform: scale(0.97);
+}
 
-	border-radius: 0.5rem;
+.flow-app .you-bar .toolbar button .icon {
+	width: 1.25rem;
+	height: 1.25rem;
 }
 
 

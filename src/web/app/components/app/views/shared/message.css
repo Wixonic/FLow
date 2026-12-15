@@ -6,6 +6,9 @@
 	width: 100%;
 	min-height: 100%;
 
+	/* Breathing room below the last message (not glued to composer). */
+	padding-bottom: 1rem;
+
 	overflow: visible;
 }
 
@@ -97,12 +100,26 @@
 
 .flow-app .author:hover {
 	text-decoration: underline;
+	text-underline-offset: 3px;
 }
 
 .flow-app .timestamp {
 	font-size: 0.75rem;
 
-	opacity: 0.4;
+	opacity: 0.55;
+}
+
+/* The header row (author/timestamp) and reply preview must not trap
+   wheel scrolling in WebKit-based browsers: the global * rule gives
+   them overflow:hidden and text selection inherits from the timeline
+   scroller. Only message content is selectable. */
+.flow-app .message-header,
+.flow-app .message-header > *,
+.flow-app .reply {
+	overflow: visible;
+
+	-webkit-user-select: none;
+	user-select: none;
 }
 
 .flow-app .message .content {
@@ -118,14 +135,10 @@
 
 .flow-app .message .content .muted {
 	font-style: italic;
-
-	opacity: 0.55;
 }
 
 .flow-app .mention {
-	background: hsla(var(--accent), 10%);
-
-	color: var(--text-link);
+	background: hsla(var(--text), 12%);
 
 	border-radius: 0.2rem;
 
@@ -135,7 +148,150 @@
 }
 
 .flow-app .mention:hover {
-	background: hsla(var(--accent), 15%);
+	background: hsla(var(--text), 18%);
+}
+
+.flow-app .message .content blockquote {
+	border-left: 2px solid hsla(var(--text), 25%);
+
+	margin: 0.25rem 0;
+	padding-left: 0.625rem;
+}
+
+.flow-app .message .content .footnote {
+	font-size: 0.9em;
+
+	margin-top: 0.375rem;
+
+	opacity: 0.8;
+}
+
+.flow-app .message .message-image {
+	border-radius: 0.5rem;
+}
+
+.flow-app .message-image-failed {
+	display: inline-flex;
+	align-items: center;
+
+	max-width: 400px;
+	height: 120px;
+
+	background: hsla(var(--text), 4%);
+
+	font-size: 0.75rem;
+
+	color: hsla(var(--text), 60%);
+
+	border: 1px dashed hsla(var(--text), 25%);
+	border-radius: 0.5rem;
+
+	padding: 0 1rem;
+	margin: 0;
+
+	cursor: pointer;
+}
+
+.flow-app .message-image-failed:hover {
+	color: hsl(var(--text));
+
+	border-color: hsla(var(--text), 50%);
+}
+
+/* Fullscreen image viewer: click toggles x2 zoom (scrollable). */
+.flow-app .image-viewer {
+	position: fixed;
+	inset: 0;
+
+	display: flex;
+	flex-direction: column;
+
+	background: rgba(0, 0, 0, 0.93);
+
+	z-index: 30;
+}
+
+.flow-app .image-viewer-stage {
+	flex: 1;
+
+	display: flex;
+	align-items: center;
+	justify-content: center;
+
+	overflow: auto;
+
+	cursor: zoom-in;
+}
+
+.flow-app .image-viewer-img {
+	max-width: 100%;
+	max-height: 100%;
+
+	object-fit: contain;
+}
+
+.flow-app .image-viewer.zoomed .image-viewer-stage {
+	display: block;
+
+	cursor: zoom-out;
+}
+
+.flow-app .image-viewer.zoomed .image-viewer-img {
+	width: 200%;
+	max-width: none;
+	max-height: none;
+
+	margin: auto;
+}
+
+.flow-app .image-viewer-toolbar {
+	position: absolute;
+	top: 0.75rem;
+	right: 0.75rem;
+
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.flow-app .image-viewer-download {
+	background: hsl(var(--text));
+
+	color: hsl(var(--background));
+	font-size: 0.75rem;
+	font-weight: 700;
+	text-decoration: none;
+
+	border-radius: 0.5rem;
+
+	padding: 0.45rem 0.8rem;
+}
+
+.flow-app .image-viewer-download:hover {
+	background: #ccc;
+}
+
+.flow-app .image-viewer-close {
+	width: 2rem;
+	height: 2rem;
+
+	background: hsla(var(--text), 12%);
+
+	color: inherit;
+	font-size: 1.1rem;
+	line-height: 1;
+
+	border: 1px solid hsla(var(--text), 20%);
+	border-radius: 0.5rem;
+
+	margin: 0;
+	padding: 0;
+
+	cursor: pointer;
+}
+
+.flow-app .image-viewer-close:hover {
+	background: hsla(var(--text), 20%);
 }
 
 .flow-app .emoji {
@@ -149,13 +305,21 @@
 
 .flow-app .message .content a.link {
 	color: var(--text-link);
-	text-decoration: none;
+	text-decoration: underline;
+	text-decoration-color: hsla(var(--text), 35%);
+	text-underline-offset: 3px;
+
+	/* Beats the host's a:not(.unlink) border-bottom leak. */
+	border-bottom: none;
 }
 
 .flow-app .message .content a.link:hover {
-	text-decoration: underline;
+	text-decoration-color: hsl(var(--text));
 }
 
+/* Reply preview (board C5): flipped share icon, small avatar of the
+   replied-to author, bold "Name:", truncated text. The whole preview
+   is the jump-to-message target; author/avatar open that profile. */
 .flow-app .reply {
 	grid-area: reply;
 
@@ -163,32 +327,69 @@
 	align-items: center;
 	gap: 0.35rem;
 
-	font-size: 0.8rem;
+	font-size: 0.72rem;
 
-	border-left: 2px solid hsla(var(--text), 20%);
+	color: hsla(var(--text), 55%);
+
+	border-left: 2px solid hsla(var(--text), 25%);
+	border-radius: 0 0.375rem 0.375rem 0;
 
 	margin-bottom: 0.25rem;
-	padding-left: 0.25rem;
+	padding-left: 0.5rem;
 
-	opacity: 0.7;
+	cursor: pointer;
 }
 
-.flow-app .reply-avatar {
-	display: flex;
-	justify-content: center;
-	align-items: center;
+.flow-app .reply:hover {
+	background: hsla(var(--text), 4%);
 
-	width: 16px;
-	height: 16px;
+	color: hsl(var(--text));
+}
 
-	border-radius: 50%;
+.flow-app .reply-icon {
+	display: inline-flex;
+	flex: none;
 
-	font-size: 0.5rem;
-	font-weight: 700;
+	width: 14px;
+	height: 14px;
+
+	opacity: 0.75;
+
+	transform: scaleX(-1);
+}
+
+.flow-app .reply-icon svg {
+	width: 100%;
+	height: 100%;
+}
+
+/* Specificity must beat .message .avatar (40px) above. */
+.flow-app .message .reply-avatar {
+	display: inline-flex;
+	flex: none;
+
+	width: 14px;
+	height: 14px;
+
+	font-size: 7px;
+
+	cursor: pointer;
+}
+
+.flow-app .reply-avatar:hover,
+.flow-app .reply-author:hover {
+	text-decoration: underline;
+	text-underline-offset: 3px;
 }
 
 .flow-app .reply-author {
 	font-weight: 600;
+
+	color: hsl(var(--text));
+
+	white-space: nowrap;
+
+	cursor: pointer;
 }
 
 .flow-app .reply-content {
@@ -198,9 +399,60 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	opacity: 0.8;
-
 	overflow: hidden;
+}
+
+/* Jump-to-message flash (reply click, room.js). */
+@keyframes flow-message-flash {
+	from { background: hsla(var(--text), 14%); }
+	to { background: transparent; }
+}
+
+.flow-app .message.flash {
+	animation: flow-message-flash 1.4s ease-out;
+}
+
+/* E2EE lock by the timestamp + header chips (board C5). */
+.flow-app .message-lock {
+	display: inline-flex;
+	align-items: center;
+	align-self: center;
+	flex: none;
+
+	width: 0.6875rem;
+	height: 0.6875rem;
+
+	opacity: 0.65;
+}
+
+.flow-app .message-lock svg {
+	width: 100%;
+	height: 100%;
+}
+
+.flow-app .message .chip {
+	display: inline-flex;
+	align-items: center;
+	align-self: center;
+
+	font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+	font-size: 9px;
+
+	border: 1px solid hsla(var(--text), 19%);
+	border-radius: 3px;
+
+	padding: 0 5px;
+
+	color: hsla(var(--text), 70%);
+}
+
+/* Ephemeral (board C5): light blue wash on the message body. */
+.flow-app .message.ephemeral .message-body {
+	background: hsla(217, 84%, 56%, 0.1);
+
+	border-radius: 8px;
+
+	padding: 0.5rem 0.7rem;
 }
 
 .flow-app .attachments {
@@ -221,27 +473,189 @@
 	object-fit: contain;
 }
 
-.flow-app .file-attachment {
-	display: inline-flex;
+.flow-app .file-card {
+	position: relative;
+
+	display: grid;
+	grid-template-columns: 44px 1fr;
+	align-items: start;
+	gap: 2px 14px;
+
+	max-width: 600px;
+
+	background: linear-gradient(180deg, hsla(var(--text), 5%), hsla(var(--text), 2%));
+
+	border: 1px solid hsla(var(--text), 12%);
+	border-radius: 14px;
+
+	padding: 16px;
+
+	transition: border-color 0.2s ease;
+}
+
+.flow-app .file-card:hover {
+	border-color: hsla(var(--text), 30%);
+}
+
+/* Corner ticks kept from the board (C6). */
+.flow-app .file-card-tick {
+	position: absolute;
+
+	width: 10px;
+	height: 10px;
+
+	border-color: hsla(var(--text), 30%);
+	border-style: solid;
+	border-width: 0;
+
+	pointer-events: none;
+}
+
+.flow-app .file-card-tick.tl {
+	top: 6px;
+	left: 6px;
+
+	border-top-width: 1px;
+	border-left-width: 1px;
+}
+
+.flow-app .file-card-tick.tr {
+	top: 6px;
+	right: 6px;
+
+	border-top-width: 1px;
+	border-right-width: 1px;
+}
+
+.flow-app .file-card-tick.bl {
+	bottom: 6px;
+	left: 6px;
+
+	border-bottom-width: 1px;
+	border-left-width: 1px;
+}
+
+.flow-app .file-card-tick.br {
+	bottom: 6px;
+	right: 6px;
+
+	border-bottom-width: 1px;
+	border-right-width: 1px;
+}
+
+.flow-app .file-card-icon {
+	grid-column: 1;
+	grid-row: 1;
+
+	display: flex;
+	justify-content: center;
 	align-items: center;
-	gap: 0.5rem;
 
-	background: hsla(var(--text), 6%);
+	width: 44px;
+	height: 44px;
 
-	border-radius: 0.5rem;
+	background: hsla(var(--text), 8%);
 
-	padding: 0.5rem 0.75rem;
+	font-size: 11px;
+	font-weight: 800;
+
+	border: 1px solid hsla(var(--text), 15%);
+	border-radius: 11px;
 }
 
-.flow-app .file-attachment .file-name {
-	color: var(--text-link);
-	font-weight: 500;
+.flow-app .file-card-main {
+	grid-column: 2;
+	grid-row: 1;
+
+	min-width: 0;
 }
 
-.flow-app .file-attachment .file-size {
-	font-size: 0.75rem;
+.flow-app .file-card-name {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
 
-	opacity: 0.5;
+	font-size: 15px;
+	font-weight: 700;
+	line-height: 1.25;
+
+	overflow-wrap: anywhere;
+}
+
+.flow-app .file-card-size {
+	font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+	font-size: 11px;
+	font-weight: 400;
+
+	color: hsla(var(--text), 60%);
+
+	flex-shrink: 0;
+}
+
+.flow-app .file-card-meta {
+	font-size: 12px;
+
+	color: hsla(var(--text), 55%);
+
+	margin-top: 2px;
+
+	overflow-wrap: anywhere;
+}
+
+.flow-app .file-card-foot {
+	grid-column: 1 / -1;
+
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+
+	border-top: 1px solid hsla(var(--text), 8%);
+
+	margin-top: 12px;
+	padding-top: 12px;
+}
+
+.flow-app .file-card-download,
+.flow-app .file-card-copy {
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.2;
+	text-decoration: none;
+
+	border-radius: 8px;
+
+	padding: 6px 12px;
+
+	cursor: pointer;
+}
+
+.flow-app .file-card-download {
+	background: hsl(var(--text));
+
+	color: hsl(var(--background));
+
+	border: 1px solid hsl(var(--text));
+	border-bottom: 1px solid hsl(var(--text));
+}
+
+.flow-app .file-card-download:hover {
+	background: #ccc;
+	border-color: #ccc;
+}
+
+.flow-app .file-card-copy {
+	background: transparent;
+
+	color: inherit;
+
+	border: 1px solid hsla(var(--text), 20%);
+
+	margin: 0;
+}
+
+.flow-app .file-card-copy:hover {
+	border-color: hsla(var(--text), 50%);
 }
 
 /* Reactions: Matrix staple Mercury left as a TODO — minimal pills. */
@@ -281,19 +695,87 @@
 .flow-app .message .content .edited {
 	font-size: 0.7rem;
 
-	opacity: 0.45;
+	opacity: 0.55;
 }
 
-.flow-app .message.failed .content {
-	opacity: 0.6;
+/* Failed (board C5): light red wash on the message body, like the
+   ephemeral wash but in the error tint. */
+.flow-app .message.failed .message-body {
+	background: hsla(var(--error), 9%);
+
+	border-radius: 8px;
+
+	padding: 0.5rem 0.7rem;
 }
 
 .flow-app .send-failed {
-	color: var(--error);
+	color: #ff7a6b;
 
-	font-size: 0.75rem;
+	font-size: 0.72rem;
 
 	margin-top: 0.15rem;
+}
+
+.flow-app .send-failed-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+
+	margin-top: 0.5rem;
+}
+
+.flow-app .send-failed-action {
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.2;
+
+	border-radius: 7px;
+
+	padding: 5px 10px;
+
+	margin: 0;
+
+	cursor: pointer;
+}
+
+.flow-app .send-failed-action.primary {
+	background: hsl(var(--text));
+
+	color: hsl(var(--background));
+
+	border: 1px solid hsl(var(--text));
+}
+
+.flow-app .send-failed-action.primary:hover {
+	background: #ccc;
+	border-color: #ccc;
+}
+
+.flow-app .send-failed-action.ghost {
+	background: transparent;
+
+	color: hsla(var(--text), 50%);
+	font-weight: 400;
+
+	border: 1px solid transparent;
+}
+
+.flow-app .send-failed-action.ghost:hover {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+
+.flow-app .send-failed-detail {
+	font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+	font-size: 10px;
+
+	color: hsla(var(--text), 55%);
+
+	margin-top: 0.4rem;
+}
+
+.flow-app .send-failed-detail[hidden] {
+	display: none;
 }
 
 /* Hover actions sit above the message body, top-right. */
@@ -361,6 +843,11 @@
 
 	margin-bottom: 0.5rem;
 	padding: 1rem;
+
+	/* Empty state on the dot grid (board C11). */
+	background-color: #050607;
+	background-image: radial-gradient(hsla(var(--text), 8%) 1px, transparent 1px);
+	background-size: 22px 22px;
 }
 
 .flow-app .history-start h3 {
@@ -375,5 +862,5 @@
 
 	margin: 0.25rem 0 0;
 
-	opacity: 0.5;
+	opacity: 0.55;
 }

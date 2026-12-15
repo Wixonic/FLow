@@ -142,6 +142,9 @@ Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are loc
 | AD-15 | Tauri v2 for desktop and mobile, web first | Maximum UI reuse |
 | AD-16 | `WixiBot` is absorbed, then removed | One maintained Discord bridge |
 | AD-17 | `.well-known/matrix/client` is served by a FLow module | Removes the Firebase dependency for discovery; if Firebase fronts `flow.wixonic.fr`, it must proxy this path or reproduce the file |
+| AD-18 | Custom profile has one canonical server-side record, published via a custom `/_flow` API (account data is only a private mirror; standard/federation profile fields are opportunistic) | Account data is owner-private and cannot display anything to others; per-room state copies would cost O(users × rooms). See [Roadmap](roadmap.md#customization--profile-m8) |
+| AD-19 | FLow Files expiry is enforced by a permanent SHA-256 registry: identical bytes always restore or refuse under their original expiry | Makes expiry non-circumventable by re-upload, at the accepted cost that the hosting server can correlate identical files across rooms |
+| AD-20 | The FLow AI agent is a per-user server ghost (`@_agent_of_<localpart>:…`); server-tier model processing is an explicit, user-chosen exception to AD-10 opacity for submitted context only | The agent must act and answer server-side (mentions, private space); BYOK/external tiers require a warning because content leaves FLow entirely |
 
 ## Technical constraints
 
