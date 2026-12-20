@@ -110,11 +110,17 @@ export class InternalClient {
 		const headers = this.signHeaders("POST", pathname, Buffer.alloc(0));
 		headers.set("content-type", contentType);
 
-		const response = await fetch(`${this.baseUrl}${pathname}${query}`, {
-			method: "POST",
-			headers,
-			body: bytes as any
-		});
+		let response: Response;
+
+		try {
+			response = await fetch(`${this.baseUrl}${pathname}${query}`, {
+				method: "POST",
+				headers,
+				body: bytes as any
+			});
+		} catch (error) {
+			throw new InternalApiError(`Could not reach the FLow internal API at ${this.baseUrl}. Is the Server/homeserver running?`, 0, error);
+		}
 
 		const payload = await InternalClient.readPayload(response);
 		if (!response.ok) throw new InternalApiError(`Media upload failed (${response.status}).`, response.status, payload);
@@ -127,11 +133,17 @@ export class InternalClient {
 		const headers = this.signHeaders(method, signedPath, payload === undefined ? Buffer.alloc(0) : Buffer.from(payload));
 		if (payload !== undefined) headers.set("content-type", "application/json");
 
-		const response = await fetch(`${this.baseUrl}${pathname}`, {
-			method,
-			headers,
-			body: payload
-		});
+		let response: Response;
+
+		try {
+			response = await fetch(`${this.baseUrl}${pathname}`, {
+				method,
+				headers,
+				body: payload
+			});
+		} catch (error) {
+			throw new InternalApiError(`Could not reach the FLow internal API at ${this.baseUrl}. Is the Server/homeserver running?`, 0, error);
+		}
 
 		const result = await InternalClient.readPayload(response);
 		if (!response.ok) {

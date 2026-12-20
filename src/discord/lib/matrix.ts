@@ -100,14 +100,25 @@ export class MatrixSystemClient {
 	}
 
 	private async rawRequest<T = any>(method: string, pathname: string, body: unknown, authenticated: boolean): Promise<T> {
-		const response = await fetch(`${this.config.homeserverUrl}${pathname}`, {
-			method,
-			headers: {
-				...(body !== undefined ? { "content-type": "application/json" } : {}),
-				...(authenticated && this.accessToken ? { authorization: `Bearer ${this.accessToken}` } : {})
-			},
-			body: body === undefined ? undefined : JSON.stringify(body)
-		});
+		let response: Response;
+
+		try {
+			response = await fetch(`${this.config.homeserverUrl}${pathname}`, {
+				method,
+				headers: {
+					...(body !== undefined ? { "content-type": "application/json" } : {}),
+					...(authenticated && this.accessToken ? { authorization: `Bearer ${this.accessToken}` } : {})
+				},
+				body: body === undefined ? undefined : JSON.stringify(body)
+			});
+		} catch (error) {
+			throw new Error(
+				`Could not reach the Matrix homeserver at ${this.config.homeserverUrl} (${error instanceof Error ? error.message : String(error)}). ` +
+				"Is the Server/homeserver running? The default is https://api.<serverName> (production), http://localhost:3073 with CLIENT=dev. " +
+				"Override with flow.homeserverUrl in src/secrets.json.",
+				{ cause: error }
+			);
+		}
 
 		const text = await response.text();
 		let payload: any = {};

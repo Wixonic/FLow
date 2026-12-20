@@ -34,6 +34,7 @@ interface SecretsFile {
 		internalUrl?: string;
 		serverName?: string;
 		systemPassword?: string;
+		storageDirectory?: string;
 	};
 	[key: string]: unknown;
 }
@@ -50,19 +51,19 @@ export const readSecrets = (): SecretsFile => {
 
 export const loadConfig = (): BridgeConfig => {
 	const secrets = readSecrets();
-	const serverName = (secrets.flow?.serverName ?? process.env.FLOW_SERVER_NAME ?? "flow.wixonic.fr").trim().toLowerCase();
+	const serverName = (secrets.flow?.serverName ?? "flow.wixonic.fr").trim().toLowerCase();
 
 	return {
-		discordToken: secrets.discord?.token ?? process.env.DISCORD_TOKEN ?? "",
-		discordApplicationId: secrets.discord?.clientId ?? secrets.discord?.client_id ?? process.env.DISCORD_CLIENT_ID,
-		discordGuildId: secrets.discord?.guildId ?? secrets.discord?.guild_id ?? process.env.DISCORD_GUILD_ID,
-		homeserverUrl: (secrets.flow?.homeserverUrl ?? "http://localhost:3073").replace(/\/$/, ""),
+		discordToken: secrets.discord?.token ?? "",
+		discordApplicationId: secrets.discord?.clientId ?? secrets.discord?.client_id,
+		discordGuildId: secrets.discord?.guildId ?? secrets.discord?.guild_id,
+		homeserverUrl: (secrets.flow?.homeserverUrl ?? (process.env.CLIENT === "dev" ? "http://localhost:3073" : `https://api.${serverName}`)).replace(/\/$/, ""),
 		internalUrl: (secrets.flow?.internalUrl ?? "http://127.0.0.1:3074").replace(/\/$/, ""),
-		internalSecret: secrets.internal?.secret ?? process.env.FLOW_INTERNAL_SECRET ?? "",
+		internalSecret: secrets.internal?.secret ?? "",
 		serverName,
 		systemUserId: `@system:${serverName}`,
-		systemPassword: secrets.flow?.systemPassword ?? process.env.FLOW_SYSTEM_PASSWORD,
-		storageDirectory: process.env.FLOW_BRIDGE_STORAGE ?? path.resolve(import.meta.dirname, "../../storage"),
+		systemPassword: secrets.flow?.systemPassword,
+		storageDirectory: secrets.flow?.storageDirectory ?? path.resolve(import.meta.dirname, "../../storage"),
 		secretsPath
 	};
 };

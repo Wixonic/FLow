@@ -56,18 +56,16 @@ const loadSettings = (overrides: InternalSettingsOverrides = {}): InternalSettin
 	let file: InternalSecretsFile = {};
 
 	try {
-	// src/homeserver/lib -> src/secrets.json
-	file = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../secrets.json"), "utf8")) as InternalSecretsFile;
+		// src/homeserver/lib -> src/secrets.json
+		file = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../secrets.json"), "utf8")) as InternalSecretsFile;
 	} catch {
-		// No secrets file: fall back to environment variables below.
+		// No secrets file: the internal API stays disabled (see start()).
 	}
 
-	const envPort = process.env.FLOW_INTERNAL_PORT ? Number(process.env.FLOW_INTERNAL_PORT) : undefined;
-
 	return {
-		secret: overrides.secret ?? process.env.FLOW_INTERNAL_SECRET ?? file.internal?.secret,
-		killSwitch: overrides.killSwitch ?? (process.env.FLOW_BRIDGE_KILL_SWITCH === "true" || file.internal?.killSwitch === true),
-		port: overrides.port ?? (envPort !== undefined && Number.isInteger(envPort) ? envPort : file.internal?.port ?? configuration.internal.port)
+		secret: overrides.secret ?? file.internal?.secret,
+		killSwitch: overrides.killSwitch ?? file.internal?.killSwitch === true,
+		port: overrides.port ?? file.internal?.port ?? configuration.internal.port
 	};
 };
 
@@ -100,7 +98,7 @@ export class InternalApi {
 		InternalApi.settings = settings;
 
 		if (!settings.secret) {
-			internalLogger.warn("Internal API disabled: no secret configured (secrets.json internal.secret or FLOW_INTERNAL_SECRET).");
+			internalLogger.warn("Internal API disabled: no secret configured (set internal.secret in src/secrets.json).");
 			return;
 		}
 
