@@ -1,15 +1,15 @@
 import { MessageFlags, PermissionFlagsBits, SlashCommandBuilder, type GuildMember, type TextChannel } from "discord.js";
 
 import type { BridgeCommand } from "../lib/discord-client.ts";
-import { backfillChannel } from "../lib/mirror.ts";
+import { backfillChannel } from "../lib/bridge.ts";
 import { confirmDiscordLink, startDiscordLink, unlinkByDiscord } from "../lib/pairing.ts";
 
 const ephemeral = { flags: MessageFlags.Ephemeral } as const;
 
 export const command: BridgeCommand = {
 	data: new SlashCommandBuilder()
-		.setName("mirror")
-		.setDescription("Link this channel to a FLow Matrix room (bidirectional mirror)")
+		.setName("bridge")
+		.setDescription("Link this channel to a FLow Matrix room (bidirectional bridge)")
 		.addSubcommand((sub) => sub
 			.setName("link")
 			.setDescription("Start linking with a Matrix room (one-time code)"))
@@ -95,9 +95,9 @@ export const command: BridgeCommand = {
 						`\`${code}\``,
 						"",
 						"1. Invite `@system:flow.wixonic.fr` into the Matrix room to link.",
-						`2. In that Matrix room, send: \`!mirror link ${code}\``,
+						`2. In that Matrix room, send: \`!bridge link ${code}\``,
 						"3. @system will post a second code in that Matrix room chat.",
-						"4. Come back here with `/mirror confirm code:<code posted in the Matrix room>`."
+						"4. Come back here with `/bridge confirm code:<code posted in the Matrix room>`."
 					].join("\n"),
 					...ephemeral
 				});
@@ -134,7 +134,7 @@ export const command: BridgeCommand = {
 				await interaction.reply({
 					content: link
 						? `This channel is linked to \`${link.matrix_room_id}\` ${link.webhook_id ? "(via webhook)" : "(via the bot)"}; metadata sync is ${link.sync_metadata === 1 ? "enabled" : "disabled"}.`
-						: "This channel is not linked to any Matrix room. Use `/mirror link` to get started.",
+						: "This channel is not linked to any Matrix room. Use `/bridge link` to get started.",
 					...ephemeral
 				});
 				return;

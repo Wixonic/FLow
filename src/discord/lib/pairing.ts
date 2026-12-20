@@ -69,7 +69,7 @@ export const startDiscordLink = (ctx: BridgeContext, guildId: string, channelId:
 	return code;
 };
 
-// Step 2: the admin runs `!mirror link <Code D>` inside the Matrix room.
+// Step 2: the admin runs `!bridge link <Code D>` inside the Matrix room.
 // The reply (code M) is posted by @system in that same room chat.
 export const handleMatrixLink = async (ctx: BridgeContext, roomId: string, userId: string, rawCode: string): Promise<string> => {
 	const matrixError = await checkMatrixRoomForLink(ctx, roomId, userId);
@@ -78,16 +78,16 @@ export const handleMatrixLink = async (ctx: BridgeContext, roomId: string, userI
 	if (ctx.db.getByMatrixRoom(roomId)) return "This Matrix room is already linked to a Discord channel.";
 
 	const row = ctx.db.findCode(hashCode(normalizeCode(rawCode)), "discord");
-	if (!row) return "Invalid Discord code. Start again with /mirror link on Discord.";
+	if (!row) return "Invalid Discord code. Start again with /bridge link on Discord.";
 
 	if (row.expires_at <= Date.now()) {
 		ctx.db.deleteCode(row.code_hash);
-		return "Discord code expired. Start again with /mirror link on Discord.";
+		return "Discord code expired. Start again with /bridge link on Discord.";
 	}
 
 	if (row.attempts >= maxAttempts) {
 		ctx.db.deleteCode(row.code_hash);
-		return "Too many attempts for this code. Start again with /mirror link on Discord.";
+		return "Too many attempts for this code. Start again with /bridge link on Discord.";
 	}
 
 	if (ctx.db.getByDiscordChannel(row.discord_channel_id ?? "")) {
@@ -114,12 +114,12 @@ export const handleMatrixLink = async (ctx: BridgeContext, roomId: string, userI
 		"",
 		code,
 		"",
-		"Paste this code on Discord in the channel to link with: /mirror confirm code:<code>",
+		"Paste this code on Discord in the channel to link with: /bridge confirm code:<code>",
 		"The code expires in 10 minutes and can only be used once."
 	].join("\n");
 };
 
-// Step 4: the admin runs `/mirror confirm code:<Code M>` on Discord.
+// Step 4: the admin runs `/bridge confirm code:<Code M>` on Discord.
 export const confirmDiscordLink = async (
 	ctx: BridgeContext,
 	guild: Guild,
@@ -136,7 +136,7 @@ export const confirmDiscordLink = async (
 
 	if (row.expires_at <= Date.now()) {
 		ctx.db.deleteCode(row.code_hash);
-		return { ok: false, message: "Matrix code expired. Restart the linking flow (first /mirror link on Discord, then !mirror link <code> on Matrix)." };
+		return { ok: false, message: "Matrix code expired. Restart the linking flow (first /bridge link on Discord, then !bridge link <code> on Matrix)." };
 	}
 
 	if (row.attempts >= maxAttempts || row.guild_id !== guild.id || row.discord_channel_id !== channel.id || row.discord_user_id !== member.id) {
@@ -159,7 +159,7 @@ export const confirmDiscordLink = async (
 	let webhookToken: string | null = null;
 
 	try {
-		const webhook = await channel.createWebhook({ name: "FLow Mirror", reason: "Linking this channel to the FLow mirror (Matrix)" });
+		const webhook = await channel.createWebhook({ name: "FLow Bridge", reason: "Linking this channel to the FLow bridge (Matrix)" });
 		webhookId = webhook.id;
 		webhookToken = webhook.token;
 	} catch (error) {
@@ -186,7 +186,7 @@ export const confirmDiscordLink = async (
 
 const deleteWebhook = async (ctx: BridgeContext, webhookId: string | null): Promise<void> => {
 	if (!webhookId || !ctx.discord.client) return;
-	await ctx.discord.client.fetchWebhook(webhookId).then((webhook) => webhook.delete("FLow mirror removed")).catch(() => undefined);
+	await ctx.discord.client.fetchWebhook(webhookId).then((webhook) => webhook.delete("FLow bridge removed")).catch(() => undefined);
 };
 
 export const unlinkByDiscord = async (
@@ -203,7 +203,7 @@ export const unlinkByDiscord = async (
 	ctx.db.deleteChannel(channel.id);
 
 	if (link.linked_by_matrix) {
-		await sendRoomMessage(ctx, link.matrix_room_id, `The mirror for ${link.matrix_room_id} was removed from Discord.`).catch(() => undefined);
+		await sendRoomMessage(ctx, link.matrix_room_id, `The bridge for ${link.matrix_room_id} was removed from Discord.`).catch(() => undefined);
 	}
 
 	return { ok: true, message: "Link removed. The bot-created webhook was deleted." };
@@ -223,7 +223,7 @@ export const unlinkByMatrix = async (ctx: BridgeContext, roomId: string, userId:
 
 export const matrixLinkStatus = async (ctx: BridgeContext, roomId: string, userId: string): Promise<string> => {
 	const link = ctx.db.getByMatrixRoom(roomId);
-	if (!link) return "This Matrix room is not linked to any Discord channel. Use /mirror link on Discord to get started.";
+	if (!link) return "This Matrix room is not linked to any Discord channel. Use /bridge link on Discord to get started.";
 
 	void userId;
 	return `This room is linked to Discord channel ${link.discord_channel_id} (guild ${link.guild_id})${link.webhook_id ? " via webhook" : " via the bot"}.`;

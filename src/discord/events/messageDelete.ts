@@ -1,7 +1,7 @@
 import { Events, type Message } from "discord.js";
 
 import type { BridgeEvent } from "../lib/discord-client.ts";
-import { discordDeleteToMatrix } from "../lib/mirror.ts";
+import { discordDeleteToMatrix } from "../lib/bridge.ts";
 
 export const event: BridgeEvent = {
 	type: Events.MessageDelete,

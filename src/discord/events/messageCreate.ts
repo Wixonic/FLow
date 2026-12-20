@@ -1,7 +1,7 @@
 import { Events, type Message } from "discord.js";
 
 import type { BridgeEvent } from "../lib/discord-client.ts";
-import { discordMessageToMatrix } from "../lib/mirror.ts";
+import { discordMessageToMatrix } from "../lib/bridge.ts";
 
 export const event: BridgeEvent = {
 	type: Events.MessageCreate,

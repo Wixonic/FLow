@@ -78,7 +78,7 @@ const main = async (): Promise<void> => {
 	process.on("SIGINT", () => void stop());
 	process.on("SIGTERM", () => void stop());
 
-	// @system sync loop: invites, !mirror commands and Matrix -> Discord relay.
+	// @system sync loop: invites, !bridge commands and Matrix -> Discord relay.
 	while (!stopping) {
 		try {
 			const sync = await matrix.sync(since, 30_000);

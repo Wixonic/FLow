@@ -1,7 +1,7 @@
 import { Events, type GuildTextBasedChannel, type TextChannel } from "discord.js";
 
 import type { BridgeEvent } from "../lib/discord-client.ts";
-import { syncPinsToMatrix } from "../lib/mirror.ts";
+import { syncPinsToMatrix } from "../lib/bridge.ts";
 
 export const event: BridgeEvent = {
 	type: Events.ChannelPinsUpdate,

@@ -4,46 +4,46 @@ import {
 	matrixMessageToDiscord,
 	matrixPinsToDiscord,
 	syncMatrixMetadataToDiscord
-} from "./mirror.ts";
+} from "./bridge.ts";
 import { handleMatrixLink, matrixLinkStatus, sendRoomMessage, unlinkByMatrix } from "./pairing.ts";
 
-const isMirrorCommand = (body: string): boolean => body.startsWith("!mirror");
+const isBridgeCommand = (body: string): boolean => body.startsWith("!bridge");
 
-const handleMirrorCommand = async (ctx: BridgeContext, roomId: string, senderId: string, body: string): Promise<void> => {
-	ctx.logger.info(`!mirror command received from ${senderId} in ${roomId}: ${body}`);
+const handleBridgeCommand = async (ctx: BridgeContext, roomId: string, senderId: string, body: string): Promise<void> => {
+	ctx.logger.info(`!bridge command received from ${senderId} in ${roomId}: ${body}`);
 
 	const [command, ...args] = body.trim().split(/\s+/);
 	void command;
 
-	if (body.startsWith("!mirror link")) {
+	if (body.startsWith("!bridge link")) {
 		const code = args[1] ?? "";
 		const reply = code === ""
-			? "Usage: !mirror link <Discord code> (code obtained with /mirror link on Discord)."
+			? "Usage: !bridge link <Discord code> (code obtained with /bridge link on Discord)."
 			: await handleMatrixLink(ctx, roomId, senderId, code).catch((error) => {
-				ctx.logger.warn("!mirror link failed:", error);
+				ctx.logger.warn("!bridge link failed:", error);
 				return "Internal error while linking. Please try again in a moment.";
 			});
 		await sendRoomMessage(ctx, roomId, reply).catch((error) => ctx.logger.warn("Matrix room reply failed:", error));
 		return;
 	}
 
-	if (body.startsWith("!mirror unlink")) {
+	if (body.startsWith("!bridge unlink")) {
 		const reply = await unlinkByMatrix(ctx, roomId, senderId).catch((error) => {
-			ctx.logger.warn("!mirror unlink failed:", error);
+			ctx.logger.warn("!bridge unlink failed:", error);
 			return "Internal error while removing the link.";
 		});
 		await sendRoomMessage(ctx, roomId, reply).catch(() => undefined);
 		return;
 	}
 
-	if (body.startsWith("!mirror status")) {
+	if (body.startsWith("!bridge status")) {
 		const reply = await matrixLinkStatus(ctx, roomId, senderId).catch(() => "Status unavailable right now.");
 		await sendRoomMessage(ctx, roomId, reply).catch(() => undefined);
 	}
 };
 
 // Process one @system /sync payload: auto-join invites, learn direct rooms,
-// handle !mirror commands (replies are posted in the room chat) and
+// handle !bridge commands (replies are posted in the room chat) and
 // relay regular Matrix messages towards Discord.
 const processTimelineEvent = async (ctx: BridgeContext, roomId: string, isDirectRoom: boolean, event: any): Promise<void> => {
 	if (event.type === "m.room.pinned_events" && Array.isArray(event.content?.pinned)) {
@@ -62,8 +62,8 @@ const processTimelineEvent = async (ctx: BridgeContext, roomId: string, isDirect
 	const content = event.content ?? {};
 	const body = typeof content.body === "string" ? content.body : "";
 
-	if (isMirrorCommand(body) && content["m.relates_to"]?.rel_type !== "m.replace") {
-		await handleMirrorCommand(ctx, roomId, event.sender, body);
+	if (isBridgeCommand(body) && content["m.relates_to"]?.rel_type !== "m.replace") {
+		await handleBridgeCommand(ctx, roomId, event.sender, body);
 		if (typeof event.event_id === "string") ctx.db.markProcessedEvent(event.event_id);
 		return;
 	}

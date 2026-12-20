@@ -1,7 +1,7 @@
 import { loadConfig } from "./config.ts";
 import { BridgeDiscordClient } from "./lib/discord-client.ts";
 
-// One-shot registration of the /mirror slash commands. Normal startup in main.ts also registers them; this script is handy to force a refresh.
+// One-shot registration of the /bridge slash commands. Normal startup in main.ts also registers them; this script is handy to force a refresh.
 const config = loadConfig();
 
 if (!config.discordToken) throw new Error("Missing Discord token (secrets.json -> discord.token).");

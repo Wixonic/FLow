@@ -1,7 +1,7 @@
 import { Events, type TextChannel } from "discord.js";
 
 import type { BridgeEvent } from "../lib/discord-client.ts";
-import { syncDiscordMetadataToMatrix } from "../lib/mirror.ts";
+import { syncDiscordMetadataToMatrix } from "../lib/bridge.ts";
 
 export const event: BridgeEvent = {
 	type: Events.ChannelUpdate,
