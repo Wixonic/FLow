@@ -56,7 +56,8 @@ const loadSettings = (overrides: InternalSettingsOverrides = {}): InternalSettin
 	let file: InternalSecretsFile = {};
 
 	try {
-		file = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../secrets.json"), "utf8")) as InternalSecretsFile;
+	// src/homeserver/lib -> src/secrets.json
+	file = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../secrets.json"), "utf8")) as InternalSecretsFile;
 	} catch {
 		// No secrets file: fall back to environment variables below.
 	}
