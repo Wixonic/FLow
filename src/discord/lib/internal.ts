@@ -13,6 +13,8 @@ export interface InternalRoomInfo {
 	power_level?: number;
 }
 
+export type MatrixPresenceState = "online" | "offline" | "unavailable";
+
 export class InternalApiError extends Error {
 	readonly status: number;
 	readonly payload: unknown;
@@ -66,6 +68,14 @@ export class InternalClient {
 			avatar_url: avatarUrl
 		});
 		return result.user_id;
+	}
+
+	async setPresence(userId: string, presence: MatrixPresenceState, statusMessage?: string | null): Promise<void> {
+		await this.request("PUT", `/internal/users/${encodeURIComponent(userId)}/presence`, {
+			presence,
+			status_msg: statusMessage ?? null,
+			currently_active: presence === "online"
+		});
 	}
 
 	async roomInfo(roomId: string, userId?: string): Promise<InternalRoomInfo> {

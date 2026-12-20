@@ -3,6 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+	ActivityType,
 	Client as DiscordClient,
 	Events,
 	GatewayIntentBits,
@@ -50,9 +51,17 @@ export class BridgeDiscordClient {
 				GatewayIntentBits.Guilds,
 				GatewayIntentBits.GuildMessages,
 				GatewayIntentBits.MessageContent,
-				GatewayIntentBits.GuildModeration
+				GatewayIntentBits.GuildModeration,
+				// Privileged intent: required for presenceUpdate events
+				// (ghost presence sync). Must be enabled in the
+				// Developer Portal, like Message Content.
+				GatewayIntentBits.GuildPresences
 			],
-			partials: [Partials.Message, Partials.Channel, Partials.User]
+			partials: [Partials.Message, Partials.Channel, Partials.User],
+			presence: {
+				status: "online",
+				activities: [{ name: "Discord ↔ Matrix", type: ActivityType.Watching }]
+			}
 		});
 
 		this.client.on("error", (error) => ctx.logger.error("Discord client error:", error));

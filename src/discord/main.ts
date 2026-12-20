@@ -35,6 +35,9 @@ const main = async (): Promise<void> => {
 
 	await internal.ensureSystemUser(config.systemUserId, systemPassword);
 	await matrix.login(systemPassword);
+	// Mark @system present on Matrix while the bridge runs (the Discord
+	// bot presence is set on the client itself in discord-client.ts).
+	await internal.setPresence(config.systemUserId, "online", "FLow Bridge").catch((error) => logger.warn("Could not set @system presence:", error));
 	logger.info(`Logged into Matrix as ${config.systemUserId}.`);
 
 	await discord.init(ctx);
@@ -70,6 +73,12 @@ const main = async (): Promise<void> => {
 		if (stopping) return;
 		stopping = true;
 		logger.info("Stopping bridge...");
+		// Mark @system (and every ghost) offline so Matrix clients do
+		// not keep showing the bridge as present after shutdown.
+		await Promise.allSettled([
+			internal.setPresence(config.systemUserId, "offline"),
+			...db.listGhosts().map((ghost) => internal.setPresence(ghost.matrix_user_id, "offline"))
+		]);
 		await discord.destroy().catch(() => undefined);
 		db.close();
 		process.exit(0);

@@ -144,6 +144,35 @@ test("internal API uploads media for a ghost", async () => {
 	assert.match(body.content_uri, /^mxc:\/\/flow\.test\//);
 });
 
+test("internal API sets ghost presence and refuses humans", async () => {
+	const session = await registerUser("internalpresence");
+	const ghostId = "@_discord_123456789:flow.test";
+	const putPresence = async (userId: string, body: { presence: string; status_msg?: string | null }) => signedFetch(`/internal/users/${encodeURIComponent(userId)}/presence`, {
+		method: "PUT",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(body)
+	});
+
+	const online = await putPresence(ghostId, { presence: "online", status_msg: "On Discord" });
+	assert.equal(online.status, 200);
+	assert.deepEqual(await online.json(), { user_id: ghostId, presence: "online" });
+
+	const status = await requestJson("GET", `/_matrix/client/v3/presence/${encodeURIComponent(ghostId)}/status`, { token: session.accessToken });
+	assert.equal(status.status, 200);
+	assert.equal(status.body.presence, "online");
+	assert.equal(status.body.status_msg, "On Discord");
+	assert.equal(status.body.currently_active, true);
+
+	const human = await putPresence(session.userId, { presence: "online" });
+	assert.equal(human.status, 403);
+
+	const invalid = await putPresence(ghostId, { presence: "banana" });
+	assert.equal(invalid.status, 400);
+
+	const offline = await putPresence(ghostId, { presence: "offline" });
+	assert.equal(offline.status, 200);
+});
+
 test("internal API refuses encrypted rooms", async () => {
 	const session = await registerUser("internalenc");
 	// Create an encrypted room through initial_state.

@@ -208,6 +208,10 @@ export class BridgeDatabase {
 		return this.connection.prepare("SELECT * FROM ghosts WHERE discord_user_id = ?").get(discordUserId) as unknown as GhostRow | undefined;
 	}
 
+	listGhosts(): GhostRow[] {
+		return this.connection.prepare("SELECT * FROM ghosts").all() as unknown as GhostRow[];
+	}
+
 	upsertGhost(row: GhostRow): void {
 		this.connection.prepare(`
 			INSERT INTO ghosts (discord_user_id, matrix_user_id, display_name, avatar_hash, avatar_url)

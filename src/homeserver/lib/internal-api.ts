@@ -8,6 +8,7 @@ import { logger } from "../../shared/logger.ts";
 
 import { configuration } from "../config.ts";
 import { Media } from "../components/media.ts";
+import { Presence } from "../components/presence.ts";
 import { Device } from "../components/device.ts";
 import { Event } from "../components/event.ts";
 import { Room } from "../components/room.ts";
@@ -175,6 +176,14 @@ export class InternalApi {
 			return InternalApi.sendJson(response, 200, result);
 		}
 
+		// PUT /internal/users/:userId/presence
+		if (method === "PUT" && segments.length === 4 && segments[1] === "users" && segments[3] === "presence") {
+			const body = InternalApi.parseJson(rawBody);
+			const result = InternalApi.handlePresence(segments[2] ?? "", body);
+			internalLogger.debug(`Set presence of ${result.user_id} to ${result.presence}.`);
+			return InternalApi.sendJson(response, 200, result);
+		}
+
 		// POST /internal/media?filename=&content_type=&uploader=
 		if (method === "POST" && segments.length === 2 && segments[1] === "media") {
 			const result = await InternalApi.handleMediaUpload(searchParams, request);
@@ -243,6 +252,22 @@ export class InternalApi {
 
 		const user = User.ensureGhost(localpart, displayName, avatarUrl);
 		return { user_id: user.userIdentifier, kind: user.kind };
+	}
+
+	private static handlePresence(userIdentifier: string, body: Record<string, unknown>): { user_id: string; presence: string } {
+		const user = InternalApi.requireBridgeUser(userIdentifier);
+		const presence = Presence.validateState(body.presence);
+		const statusMessage = body.status_msg === undefined || body.status_msg === null
+			? null
+			: typeof body.status_msg === "string"
+				? body.status_msg.slice(0, 255)
+				: undefined;
+
+		if (statusMessage === undefined) throw new InternalError("The status_msg field must be a string or null.", 400);
+
+		const currentlyActive = typeof body.currently_active === "boolean" ? body.currently_active : presence === "online";
+		const row = Presence.set(user.userIdentifier, presence, statusMessage, currentlyActive);
+		return { user_id: user.userIdentifier, presence: row.presence };
 	}
 
 	private static async handleMediaUpload(searchParams: URLSearchParams, request: IncomingMessage): Promise<{ content_uri: string; content_type: string }> {

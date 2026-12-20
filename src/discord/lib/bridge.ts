@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 
-import { AttachmentBuilder, PermissionFlagsBits, WebhookClient, type Attachment, type GuildMember, type Message, type TextChannel } from "discord.js";
+import { ActivityType, AttachmentBuilder, PermissionFlagsBits, WebhookClient, type Attachment, type GuildMember, type Message, type Presence, type TextChannel } from "discord.js";
 
 import type { BridgeContext } from "./context.ts";
-import type { InternalRoomInfo } from "./internal.ts";
+import type { InternalRoomInfo, MatrixPresenceState } from "./internal.ts";
 import { ghostUserId, hashShort } from "./pairing.ts";
 
 const ORIGIN_MARKER = "fr.wixonic.bridge.origin";
@@ -45,6 +45,10 @@ export const ensureDiscordGhost = async (
 	displayName: string,
 	avatarUrl: string | null
 ): Promise<string> => {
+	// Never provision (let alone join to a room) a ghost for the bridge
+	// bot itself: its Discord messages are relays, not user content.
+	if (discordUserId === ctx.discord.user?.id) throw new Error("Refusing to create a Matrix ghost for the bridge bot itself.");
+
 	const matrixUserId = ghostUserId(ctx, discordUserId);
 	const cached = ctx.db.getGhost(discordUserId);
 
@@ -76,6 +80,40 @@ export const ensureDiscordGhost = async (
 	}
 
 	return matrixUserId;
+};
+
+// Discord presence -> Matrix presence for a ghost. Only ghosts that
+// already exist are synced (presence updates for users that never
+// messaged through the bridge are ignored); their presence is also
+// refreshed whenever they post, and swept once at startup.
+const discordPresenceToMatrix = (status: string): { presence: MatrixPresenceState; fallbackMessage: string | null } | undefined => {
+	switch (status) {
+		case "online": return { presence: "online", fallbackMessage: null };
+		case "idle": return { presence: "unavailable", fallbackMessage: "Idle" };
+		case "dnd": return { presence: "unavailable", fallbackMessage: "Do not disturb" };
+		case "invisible":
+		case "offline": return { presence: "offline", fallbackMessage: null };
+		default: return undefined;
+	}
+};
+
+export const syncDiscordPresence = async (ctx: BridgeContext, discordUserId: string, status: string | undefined, statusMessage?: string | null): Promise<void> => {
+	if (!status || discordUserId === ctx.discord.user?.id) return;
+
+	const mapped = discordPresenceToMatrix(status);
+	if (!mapped || !ctx.db.getGhost(discordUserId)) return;
+
+	await ctx.internal.setPresence(ghostUserId(ctx, discordUserId), mapped.presence, statusMessage ?? mapped.fallbackMessage)
+		.catch((error) => ctx.logger.warn(`Could not sync Discord presence for ${discordUserId}:`, error));
+};
+
+export const syncDiscordPresenceFromPresence = async (ctx: BridgeContext, presence: Presence): Promise<void> => {
+	const user = presence.user;
+	if (!user || user.bot) return;
+
+	const customStatus = presence.activities.find((activity) => activity.type === ActivityType.Custom)?.state?.trim();
+	const activityName = presence.activities.find((activity) => activity.type !== ActivityType.Custom)?.name?.trim();
+	await syncDiscordPresence(ctx, user.id, presence.status, customStatus || activityName || undefined);
 };
 
 interface FormattedText {
@@ -204,12 +242,15 @@ export const discordMessageToMatrix = async (ctx: BridgeContext, message: Messag
 	const link = ctx.db.getByDiscordChannel(message.channelId);
 	if (!link) return;
 
-	if (message.author.bot && message.author.id === ctx.discord.user?.id) return;
+	if (message.author.id === ctx.discord.user?.id) return;
 	if (message.webhookId && link.webhook_id === message.webhookId) return;
 	if (ctx.db.getByDiscordMessage(message.id)) return;
 
 	const displayName = (message.member as GuildMember | null)?.displayName ?? message.author.globalName ?? message.author.username;
 	const ghostId = await ensureDiscordGhost(ctx, message.author.id, displayName, message.author.displayAvatarURL({ extension: "png", size: 128 }));
+
+	const authorPresence = (message.member as GuildMember | null)?.presence;
+	if (authorPresence) await syncDiscordPresenceFromPresence(ctx, authorPresence);
 
 	const formatted = formatDiscordText(ctx, message);
 	const embedText = embedsToText(message);
@@ -273,6 +314,9 @@ export const discordEditToMatrix = async (ctx: BridgeContext, message: Message):
 
 	const original = ctx.db.getByDiscordMessage(message.id);
 	if (!original || !message.author) return;
+	// The bot's own relayed messages are never mirrored back (and must
+	// never get a @_discord_<bot id> ghost created or joined).
+	if (message.author.id === ctx.discord.user?.id) return;
 
 	const formatted = formatDiscordText(ctx, message);
 	const embedText = embedsToText(message);
