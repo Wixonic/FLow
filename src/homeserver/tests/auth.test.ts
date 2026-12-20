@@ -217,6 +217,14 @@ test("logout revokes only the current session and logout/all revokes every sessi
 	});
 	assert.equal(stillValid.status, 200);
 
+	// Spec: logout deletes the device, it does not just revoke its token.
+	const devicesAfterLogout = await requestJson("GET", "/_matrix/client/v3/devices", {
+		token: second.accessToken
+	});
+	assert.equal(devicesAfterLogout.status, 200);
+	assert.ok(!devicesAfterLogout.body.devices.some((device: any) => device.device_id === session.deviceId));
+	assert.ok(devicesAfterLogout.body.devices.some((device: any) => device.device_id === second.deviceId));
+
 	const third = await loginUser(session.userId, session.password);
 	const logoutAll = await requestJson("POST", "/_matrix/client/v3/logout/all", {
 		token: second.accessToken
@@ -229,6 +237,14 @@ test("logout revokes only the current session and logout/all revokes every sessi
 		});
 		assertError(result, 401, "M_UNKNOWN_TOKEN");
 	}
+
+	// Spec: logout/all deletes every device for the user.
+	const reloggedIn = await loginUser(session.userId, session.password);
+	const devicesAfterLogoutAll = await requestJson("GET", "/_matrix/client/v3/devices", {
+		token: reloggedIn.accessToken
+	});
+	assert.equal(devicesAfterLogoutAll.status, 200);
+	assert.deepEqual(devicesAfterLogoutAll.body.devices.map((device: any) => device.device_id), [reloggedIn.deviceId]);
 });
 
 test("device management lists, updates and deletes devices", async () => {
@@ -372,6 +388,14 @@ test("password change requires UIA and revokes other sessions", async () => {
 		token: second.accessToken
 	});
 	assertError(otherRevoked, 401, "M_UNKNOWN_TOKEN");
+
+	// Spec: a password change logs out (and deletes) the other devices
+	// by default, while the current device survives.
+	const devicesAfterPasswordChange = await requestJson("GET", "/_matrix/client/v3/devices", {
+		token: session.accessToken
+	});
+	assert.equal(devicesAfterPasswordChange.status, 200);
+	assert.deepEqual(devicesAfterPasswordChange.body.devices.map((device: any) => device.device_id), [session.deviceId]);
 
 	const oldLogin = await requestJson("POST", "/_matrix/client/v3/login", {
 		body: {

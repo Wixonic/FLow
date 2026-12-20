@@ -257,6 +257,70 @@ test("one-time keys are claimed once and removed", async () => {
 	assertError(invalidKey, 400, "M_INVALID_PARAM");
 });
 
+test("fallback keys are served when one-time keys run out and reported in sync", async () => {
+	const session = await registerUser("fallback");
+
+	const upload = await requestJson("POST", "/_matrix/client/v3/keys/upload", {
+		token: session.accessToken,
+		body: {
+			one_time_keys: {
+				"signed_curve25519:FBOTK1": {
+					key: "one-time-key"
+				}
+			},
+			fallback_keys: {
+				"signed_curve25519:FBKEY1": {
+					key: "fallback-key",
+					fallback: true,
+					signatures: {
+						[session.userId]: {
+							[`ed25519:${session.deviceId}`]: "signature"
+						}
+					}
+				}
+			}
+		}
+	});
+	assert.equal(upload.status, 200, JSON.stringify(upload.body));
+
+	const beforeSync = await sync(session);
+	assert.deepEqual(beforeSync.device_unused_fallback_key_types, ["signed_curve25519"]);
+
+	const claimBody = {
+		one_time_keys: {
+			[session.userId]: {
+				[session.deviceId]: "signed_curve25519"
+			}
+		}
+	};
+
+	const firstClaim = await requestJson("POST", "/_matrix/client/v3/keys/claim", {
+		token: session.accessToken,
+		body: claimBody
+	});
+	assert.equal(firstClaim.status, 200);
+	assert.ok(firstClaim.body.one_time_keys[session.userId][session.deviceId]["signed_curve25519:FBOTK1"]);
+
+	// One-time keys exhausted: the fallback key is served instead, and
+	// unlike a one-time key it is not consumed.
+	const secondClaim = await requestJson("POST", "/_matrix/client/v3/keys/claim", {
+		token: session.accessToken,
+		body: claimBody
+	});
+	assert.equal(secondClaim.status, 200);
+	assert.deepEqual(secondClaim.body.one_time_keys[session.userId][session.deviceId]["signed_curve25519:FBKEY1"].key, "fallback-key");
+
+	const thirdClaim = await requestJson("POST", "/_matrix/client/v3/keys/claim", {
+		token: session.accessToken,
+		body: claimBody
+	});
+	assert.equal(thirdClaim.status, 200);
+	assert.ok(thirdClaim.body.one_time_keys[session.userId][session.deviceId]["signed_curve25519:FBKEY1"]);
+
+	const afterSync = await sync(session);
+	assert.deepEqual(afterSync.device_unused_fallback_key_types, []);
+});
+
 test("cross-signing keys require user-interactive authentication", async () => {
 	const session = await registerUser("cross");
 	const other = await registerUser("cross-other");
@@ -370,6 +434,23 @@ test("uploaded signatures are merged and failures reported", async () => {
 	const signatures = query.body.device_keys[session.userId][session.deviceId].signatures;
 	assert.equal(signatures[session.userId]["ed25519:MASTERKEY"], "cross-signature");
 	assert.equal(signatures[session.userId][`ed25519:${session.deviceId}`], "signature");
+
+	// Clients re-upload their identity keys on every sync loop, without
+	// the cross-signing signature merged in above. That must not drop
+	// the verification of the device.
+	await uploadDeviceKeys(session);
+	const afterReupload = await requestJson("POST", "/_matrix/client/v3/keys/query", {
+		token: session.accessToken,
+		body: {
+			device_keys: {
+				[session.userId]: [session.deviceId]
+			}
+		}
+	});
+	assert.equal(afterReupload.status, 200);
+	const preservedSignatures = afterReupload.body.device_keys[session.userId][session.deviceId].signatures;
+	assert.equal(preservedSignatures[session.userId]["ed25519:MASTERKEY"], "cross-signature");
+	assert.equal(preservedSignatures[session.userId][`ed25519:${session.deviceId}`], "signature");
 
 	const foreignSignature = await requestJson("POST", "/_matrix/client/v3/keys/signatures/upload", {
 		token: session.accessToken,

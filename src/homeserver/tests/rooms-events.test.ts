@@ -570,4 +570,46 @@ test("room aliases and the public room directory work", async () => {
 
 	const invalidPagination = await requestJson("GET", "/_matrix/client/v3/publicRooms?since=-1");
 	assertError(invalidPagination, 400, "M_UNKNOWN_POS");
+
+	// Published room directory visibility (GET is unauthenticated, PUT
+	// requires room-admin permission).
+	const visibility = await requestJson("GET", `/_matrix/client/v3/directory/list/room/${encodeURIComponent(roomId)}`);
+	assert.equal(visibility.status, 200);
+	assert.deepEqual(visibility.body, { visibility: "public" });
+
+	const unknownVisibility = await requestJson("GET", "/_matrix/client/v3/directory/list/room/%21unknown%3Aflow.test");
+	assertError(unknownVisibility, 404, "M_NOT_FOUND");
+
+	const outsider = await registerUser("directory-outsider");
+	const forbidden = await requestJson("PUT", `/_matrix/client/v3/directory/list/room/${encodeURIComponent(roomId)}`, {
+		token: outsider.accessToken,
+		body: { visibility: "private" }
+	});
+	assertError(forbidden, 403, "M_FORBIDDEN");
+
+	const invalidVisibility = await requestJson("PUT", `/_matrix/client/v3/directory/list/room/${encodeURIComponent(roomId)}`, {
+		token: session.accessToken,
+		body: { visibility: "everyone" }
+	});
+	assertError(invalidVisibility, 400, "M_INVALID_PARAM");
+
+	const unpublished = await requestJson("PUT", `/_matrix/client/v3/directory/list/room/${encodeURIComponent(roomId)}`, {
+		token: session.accessToken,
+		body: { visibility: "private" }
+	});
+	assert.equal(unpublished.status, 200);
+
+	const afterUnpublish = await requestJson("GET", "/_matrix/client/v3/publicRooms");
+	assert.equal(afterUnpublish.status, 200);
+	assert.ok(!afterUnpublish.body.chunk.some((entry: any) => entry.room_id === roomId));
+
+	const republished = await requestJson("PUT", `/_matrix/client/v3/directory/list/room/${encodeURIComponent(roomId)}`, {
+		token: session.accessToken,
+		body: { visibility: "public" }
+	});
+	assert.equal(republished.status, 200);
+
+	const afterRepublish = await requestJson("GET", "/_matrix/client/v3/publicRooms");
+	assert.equal(afterRepublish.status, 200);
+	assert.ok(afterRepublish.body.chunk.some((entry: any) => entry.room_id === roomId));
 });
