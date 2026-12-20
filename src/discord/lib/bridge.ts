@@ -98,7 +98,7 @@ const discordPresenceToMatrix = (status: string): { presence: MatrixPresenceStat
 };
 
 export const syncDiscordPresence = async (ctx: BridgeContext, discordUserId: string, status: string | undefined, statusMessage?: string | null): Promise<void> => {
-	if (!status || discordUserId === ctx.discord.user?.id) return;
+	if (!status || !ctx.db || !ctx.internal || discordUserId === ctx.discord?.user?.id) return;
 
 	const mapped = discordPresenceToMatrix(status);
 	if (!mapped || !ctx.db.getGhost(discordUserId)) return;

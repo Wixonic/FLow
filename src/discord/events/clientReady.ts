@@ -7,8 +7,9 @@ import { syncDiscordPresenceFromPresence } from "../lib/bridge.ts";
 export const event: BridgeEvent = {
 	type: "ready",
 	async execute(ctx) {
-		const client = ctx.discord.client;
-		if (!client) return;
+		// The deploy script binds events with a minimal context (no discord/db/internal): there is nothing to sweep there.
+		const client = ctx.discord?.client;
+		if (!client || !ctx.db || !ctx.internal) return;
 
 		for (const guild of client.guilds.cache.values()) {
 			for (const presence of guild.presences.cache.values()) {
