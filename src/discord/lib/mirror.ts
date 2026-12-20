@@ -1,0 +1,577 @@
+import { createHash } from "node:crypto";
+
+import { PermissionFlagsBits, WebhookClient, type Attachment, type GuildMember, type Message, type TextChannel } from "discord.js";
+
+import type { BridgeContext } from "./context.ts";
+import type { InternalRoomInfo } from "./internal.ts";
+import { ghostUserId, hashShort } from "./pairing.ts";
+
+const ORIGIN_MARKER = "fr.wixonic.bridge.origin";
+const maximumAttachmentBytes = 256 * 1024 * 1024;
+const discordMessageLimit = 2000;
+
+const escapeHtml = (value: string): string => value
+	.replaceAll("&", "&amp;")
+	.replaceAll("<", "&lt;")
+	.replaceAll(">", "&gt;");
+
+const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
+
+const downloadBytes = async (url: string): Promise<Buffer> => {
+	const response = await fetch(url);
+	if (!response.ok) throw new Error(`Discord download failed (${response.status}).`);
+	return Buffer.from(await response.arrayBuffer());
+};
+
+// Discord author -> Matrix ghost. The avatar is downloaded once and cached by content hash so unchanged avatars are never re-uploaded.
+export const ensureDiscordGhost = async (
+	ctx: BridgeContext,
+	discordUserId: string,
+	displayName: string,
+	avatarUrl: string | null
+): Promise<string> => {
+	const matrixUserId = ghostUserId(ctx, discordUserId);
+	const cached = ctx.db.getGhost(discordUserId);
+
+	if (!cached) {
+		await ctx.internal.ensureGhost(discordUserId, displayName, null);
+		ctx.db.upsertGhost({ discord_user_id: discordUserId, matrix_user_id: matrixUserId, display_name: displayName, avatar_hash: null, avatar_url: null });
+	} else if (cached.display_name !== displayName) {
+		await ctx.internal.ensureGhost(discordUserId, displayName, cached.avatar_url);
+		ctx.db.upsertGhost({ discord_user_id: discordUserId, matrix_user_id: matrixUserId, display_name: displayName, avatar_hash: cached.avatar_hash, avatar_url: cached.avatar_url });
+	}
+
+	if (avatarUrl) {
+		try {
+			const bytes = await downloadBytes(avatarUrl);
+			const hash = sha256(bytes);
+
+			if (!cached || cached.avatar_hash !== hash) {
+				const contentUri = await ctx.internal.uploadMedia(bytes, `avatar-${discordUserId}`, "image/png", matrixUserId).catch(async () => {
+					// Avatar uploads may be detected with their real type by the server sniffing; fall back to a generic name.
+					return ctx.internal.uploadMedia(bytes, `avatar-${discordUserId}.png`, "image/png", matrixUserId);
+				});
+				await ctx.internal.ensureGhost(discordUserId, displayName, contentUri);
+				ctx.db.upsertGhost({ discord_user_id: discordUserId, matrix_user_id: matrixUserId, display_name: displayName, avatar_hash: hash, avatar_url: contentUri });
+			}
+		} catch (error) {
+			ctx.logger.warn(`Could not sync avatar for ${discordUserId}:`, error);
+		}
+	}
+
+	return matrixUserId;
+};
+
+interface FormattedText {
+	body: string;
+	formattedBody: string;
+}
+
+const formatDiscordText = (ctx: BridgeContext, message: Message): FormattedText => {
+	const canPingEveryone = ((message.member as GuildMember | null)?.permissions?.has(PermissionFlagsBits.MentionEveryone) ?? false);
+	let body = message.content;
+	let html = escapeHtml(body);
+
+	// User mentions -> Matrix mentions of the ghost user.
+	body = body.replace(/<@!?(\d+)>/g, (whole, id: string) => {
+		void whole;
+		return ghostUserId(ctx, id);
+	});
+	html = html.replace(/&lt;@!?(\d+)&gt;/g, (_whole, id: string) => {
+		const ghost = ghostUserId(ctx, id);
+		return `<a href="https://matrix.to/#/${encodeURIComponent(ghost)}">${escapeHtml(ghost)}</a>`;
+	});
+
+	// Channel mentions -> plain #name when known.
+	html = html.replace(/&lt;#(\d+)&gt;/g, (_whole, id: string) => {
+		const channel = ctx.discord.client?.channels.cache.get(id) as { name?: string } | undefined;
+		return channel?.name ? `#${escapeHtml(channel.name)}` : `#${id}`;
+	});
+	body = body.replace(/<#(\d+)>/g, (_whole, id: string) => {
+		const channel = ctx.discord.client?.channels.cache.get(id) as { name?: string } | undefined;
+		return channel?.name ? `#${channel.name}` : `#${id}`;
+	});
+
+	// Role mentions stay textual (no ping on Matrix).
+	body = body.replace(/<@&(\d+)>/g, "@role");
+	html = html.replace(/&lt;@&amp;(\d+)&gt;/g, "@role");
+
+	// @everyone/@here: only kept as-is when the author may ping everyone,
+	// otherwise neutralised so the mirror never grants extra pings.
+	if (!canPingEveryone) {
+		body = body.replaceAll("@everyone", "everyone").replaceAll("@here", "here");
+		html = html.replaceAll("@everyone", "everyone").replaceAll("@here", "here");
+	}
+
+	// Custom emoji -> :name:
+	body = body.replace(/<(a)?:(\w+):\d+>/g, ":$2:");
+	html = html.replace(/&lt;(a)?:(\w+):\d+&gt;/g, ":$2:");
+
+	return {
+		body,
+		formattedBody: html.replaceAll("\n", "<br>")
+	};
+};
+
+const embedsToText = (message: Message): string => {
+	const parts: string[] = [];
+
+	for (const embed of message.embeds) {
+		if (embed.title) parts.push(embed.title);
+		if (embed.description) parts.push(embed.description);
+		for (const field of embed.fields) parts.push(`${field.name} : ${field.value}`);
+		if (embed.url && embed.title) parts.push(embed.url);
+	}
+
+	return parts.join("\n");
+};
+
+const attachmentEventContent = async (
+	ctx: BridgeContext,
+	ghostId: string,
+	attachment: Attachment
+): Promise<Record<string, unknown> | undefined> => {
+	if (attachment.size > maximumAttachmentBytes) {
+		ctx.logger.warn(`Attachment ${attachment.name} is too large (${attachment.size} bytes), skipping.`);
+		return undefined;
+	}
+
+	let bytes: Buffer;
+	try {
+		bytes = await downloadBytes(attachment.url);
+	} catch (error) {
+		ctx.logger.warn(`Could not download ${attachment.name}:`, error);
+		return undefined;
+	}
+
+	const contentType = attachment.contentType ?? "application/octet-stream";
+	const contentUri = await ctx.internal.uploadMedia(bytes, attachment.name, contentType, ghostId).catch((error) => {
+		ctx.logger.warn(`Media upload failed for ${attachment.name}:`, error);
+		return undefined;
+	});
+	if (!contentUri) return undefined;
+
+	const name = attachment.name;
+	const info: Record<string, unknown> = {
+		size: attachment.size,
+		mimetype: contentType
+	};
+	if (attachment.width) info.w = attachment.width;
+	if (attachment.height) info.h = attachment.height;
+
+	if (contentType.startsWith("image/")) return { msgtype: "m.image", body: name, url: contentUri, info };
+	if (contentType.startsWith("video/")) return { msgtype: "m.video", body: name, url: contentUri, info };
+	if (contentType.startsWith("audio/")) {
+		const content: Record<string, unknown> = { msgtype: "m.audio", body: name, url: contentUri, info };
+		const durationMs = attachment.duration !== null && attachment.duration !== undefined ? Math.round(attachment.duration * 1000) : undefined;
+		if (durationMs !== undefined) {
+			info.duration = durationMs;
+			content["org.matrix.msc1767.audio"] = { duration: durationMs };
+			// Voice messages on Discord become voice messages on Matrix.
+			content["org.matrix.msc3245.voice"] = { duration_ms: durationMs };
+		}
+		return content;
+	}
+
+	return { msgtype: "m.file", body: name, url: contentUri, info, filename: name };
+};
+
+export const discordMessageToMatrix = async (ctx: BridgeContext, message: Message): Promise<void> => {
+	if (!message.guildId || !message.channel.isTextBased()) return;
+
+	const link = ctx.db.getByDiscordChannel(message.channelId);
+	if (!link) return;
+
+	if (message.author.bot && message.author.id === ctx.discord.user?.id) return;
+	if (message.webhookId && link.webhook_id === message.webhookId) return;
+	if (ctx.db.getByDiscordMessage(message.id)) return;
+
+	const displayName = (message.member as GuildMember | null)?.displayName ?? message.author.globalName ?? message.author.username;
+	const ghostId = await ensureDiscordGhost(ctx, message.author.id, displayName, message.author.displayAvatarURL({ extension: "png", size: 128 }));
+
+	const formatted = formatDiscordText(ctx, message);
+	const embedText = embedsToText(message);
+	const textBody = [formatted.body.trim(), embedText.trim()].filter((part) => part !== "").join("\n");
+	const textHtml = [formatted.formattedBody.trim(), escapeHtml(embedText).replaceAll("\n", "<br>")].filter((part) => part !== "").join("<br>");
+
+	const replyTo = message.reference?.messageId ? ctx.db.getByDiscordMessage(message.reference.messageId) : undefined;
+	const relatesTo = replyTo && replyTo.matrix_room_id === link.matrix_room_id
+		? { "m.in_reply_to": { event_id: replyTo.matrix_event_id } }
+		: undefined;
+
+	let primaryEventId: string | undefined;
+
+	if (textBody !== "" || message.attachments.size === 0) {
+		const content: Record<string, unknown> = {
+			msgtype: "m.text",
+			body: textBody === "" ? "(empty message)" : textBody,
+			[ORIGIN_MARKER]: "discord"
+		};
+		if (textHtml !== "") {
+			content.format = "org.matrix.custom.html";
+			content.formatted_body = textHtml;
+		}
+		if (relatesTo) content["m.relates_to"] = relatesTo;
+
+		primaryEventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_${message.id}`);
+		ctx.db.rememberMessage({
+			discord_message_id: message.id,
+			matrix_event_id: primaryEventId,
+			discord_channel_id: message.channelId,
+			matrix_room_id: link.matrix_room_id,
+			origin: "discord"
+		});
+	}
+
+	for (const attachment of message.attachments.values()) {
+		const content = await attachmentEventContent(ctx, ghostId, attachment);
+		if (!content) continue;
+		content[ORIGIN_MARKER] = "discord";
+		if (relatesTo && !primaryEventId) content["m.relates_to"] = relatesTo;
+
+		const eventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_att_${hashShort(`${message.id}:${attachment.id}`)}`);
+		if (!primaryEventId) {
+			primaryEventId = eventId;
+			ctx.db.rememberMessage({
+				discord_message_id: message.id,
+				matrix_event_id: eventId,
+				discord_channel_id: message.channelId,
+				matrix_room_id: link.matrix_room_id,
+				origin: "discord"
+			});
+		}
+	}
+};
+
+export const discordEditToMatrix = async (ctx: BridgeContext, message: Message): Promise<void> => {
+	if (!message.channel.isTextBased()) return;
+
+	const link = ctx.db.getByDiscordChannel(message.channelId);
+	if (!link) return;
+
+	const original = ctx.db.getByDiscordMessage(message.id);
+	if (!original || !message.author) return;
+
+	const formatted = formatDiscordText(ctx, message);
+	const embedText = embedsToText(message);
+	const newBody = [formatted.body.trim(), embedText.trim()].filter((part) => part !== "").join("\n");
+
+	const displayName = (message.member as GuildMember | null)?.displayName ?? message.author.globalName ?? message.author.username;
+	const ghostId = await ensureDiscordGhost(ctx, message.author.id, displayName, message.author.displayAvatarURL({ extension: "png", size: 128 }));
+
+	const newContent: Record<string, unknown> = { msgtype: "m.text", body: newBody === "" ? "(empty message)" : newBody };
+	if (formatted.formattedBody !== "") {
+		newContent.format = "org.matrix.custom.html";
+		newContent.formatted_body = formatted.formattedBody;
+	}
+
+	await ctx.internal.sendMessage(link.matrix_room_id, ghostId, {
+		msgtype: "m.text",
+		body: `* ${newContent.body as string}`,
+		[ORIGIN_MARKER]: "discord",
+		"m.new_content": newContent,
+		"m.relates_to": { rel_type: "m.replace", event_id: original.matrix_event_id }
+	}, `dc_edit_${message.id}_${message.editedTimestamp ?? Date.now()}`);
+};
+
+export const discordDeleteToMatrix = async (ctx: BridgeContext, messageId: string, channelId: string): Promise<void> => {
+	const original = ctx.db.getByDiscordMessage(messageId);
+	if (!original || original.discord_channel_id !== channelId) return;
+
+	await ctx.internal.redact(original.matrix_room_id, original.matrix_event_id, ctx.config.systemUserId, `dc_del_${messageId}`, "Deleted on Discord")
+		.catch((error) => ctx.logger.warn(`Could not redact message ${messageId}:`, error));
+	ctx.db.deleteMessage(messageId);
+};
+
+export const syncPinsToMatrix = async (ctx: BridgeContext, channel: TextChannel): Promise<void> => {
+	const link = ctx.db.getByDiscordChannel(channel.id);
+	if (!link) return;
+
+	try {
+		const pinned = await channel.messages.fetchPinned();
+		const eventIds: string[] = [];
+
+		for (const pinnedMessage of pinned.values()) {
+			const mapped = ctx.db.getByDiscordMessage(pinnedMessage.id);
+			if (mapped) eventIds.push(mapped.matrix_event_id);
+		}
+
+		await ctx.internal.setState(link.matrix_room_id, "m.room.pinned_events", "", ctx.config.systemUserId, { pinned: eventIds });
+	} catch (error) {
+		ctx.logger.warn(`Pin sync failed for #${channel.name}:`, error);
+	}
+};
+
+export const backfillChannel = async (ctx: BridgeContext, channel: TextChannel, limit: number): Promise<number> => {
+	const link = ctx.db.getByDiscordChannel(channel.id);
+	if (!link) return 0;
+
+	const collected: Message[] = [];
+	let before = link.backfill_cursor ?? undefined;
+
+	while (collected.length < limit) {
+		const batchSize = Math.min(100, limit - collected.length);
+		const batch = await channel.messages.fetch({ limit: batchSize, ...(before ? { before } : {}) });
+		if (batch.size === 0) break;
+		collected.push(...batch.values());
+		before = batch.last()?.id;
+		if (batch.size < batchSize) break;
+	}
+
+	// Oldest first so the Matrix timeline stays chronological.
+	collected.sort((left, right) => Number(BigInt(left.id) - BigInt(right.id)));
+
+	let mirrored = 0;
+	for (const message of collected) {
+		if (ctx.db.getByDiscordMessage(message.id)) continue;
+		await discordMessageToMatrix(ctx, message).catch((error) => ctx.logger.warn(`Backfill of message ${message.id} failed:`, error));
+		if (ctx.db.getByDiscordMessage(message.id)) mirrored++;
+	}
+
+	if (collected.length > 0) ctx.db.setBackfillCursor(channel.id, collected[0]?.id ?? null);
+	return mirrored;
+};
+
+// --- Matrix -> Discord ---------------------------------------------------
+
+const profileCache = new Map<string, { displayName: string; avatarDataUri: string | undefined; expiresAt: number }>();
+const roomInfoCache = new Map<string, { info: InternalRoomInfo; expiresAt: number }>();
+
+const getRoomInfo = async (ctx: BridgeContext, roomId: string): Promise<InternalRoomInfo> => {
+	const cached = roomInfoCache.get(roomId);
+	if (cached && cached.expiresAt > Date.now()) return cached.info;
+
+	const info = await ctx.internal.roomInfo(roomId);
+	roomInfoCache.set(roomId, { info, expiresAt: Date.now() + 60_000 });
+	return info;
+};
+
+const getSenderProfile = async (ctx: BridgeContext, userId: string): Promise<{ displayName: string; avatarDataUri: string | undefined }> => {
+	const cached = profileCache.get(userId);
+	if (cached && cached.expiresAt > Date.now()) return cached;
+
+	let displayName = userId;
+	let avatarDataUri: string | undefined;
+
+	try {
+		const profile = await ctx.matrix.fetchProfile(userId);
+		if (profile.displayname) displayName = profile.displayname;
+
+		if (profile.avatar_url) {
+			const { bytes, contentType } = await ctx.matrix.downloadMedia(profile.avatar_url);
+			if (bytes.length <= 256 * 1024) avatarDataUri = `data:${contentType};base64,${bytes.toString("base64")}`;
+		}
+	} catch {
+		// Fall back to the raw user id as display name.
+	}
+
+	const value = { displayName, avatarDataUri, expiresAt: Date.now() + 5 * 60_000 };
+	profileCache.set(userId, value);
+	return value;
+};
+
+const chunkText = (text: string): string[] => {
+	if (text.length <= discordMessageLimit) return [text];
+
+	const chunks: string[] = [];
+	let rest = text;
+	while (rest.length > discordMessageLimit) {
+		let cut = rest.lastIndexOf("\n", discordMessageLimit);
+		if (cut < discordMessageLimit / 2) cut = rest.lastIndexOf(" ", discordMessageLimit);
+		if (cut < 1) cut = discordMessageLimit;
+		chunks.push(rest.slice(0, cut));
+		rest = rest.slice(cut).trimStart();
+	}
+	if (rest !== "") chunks.push(rest);
+	return chunks;
+};
+
+const canPingRoom = async (ctx: BridgeContext, roomId: string, userId: string): Promise<boolean> => {
+	try {
+		const info = await ctx.internal.roomInfo(roomId, userId);
+		return (info.power_level ?? 0) >= 50;
+	} catch {
+		return false;
+	}
+};
+
+const matrixFileAttachment = async (ctx: BridgeContext, content: Record<string, any>): Promise<{ attachment: Buffer; name: string } | undefined> => {
+	const url = typeof content.url === "string" ? content.url : undefined;
+	if (!url) return undefined;
+
+	try {
+		const { bytes } = await ctx.matrix.downloadMedia(url);
+		return { attachment: bytes, name: typeof content.body === "string" && content.body !== "" ? content.body : "file" };
+	} catch (error) {
+		ctx.logger.warn("Matrix media download failed:", error);
+		return undefined;
+	}
+};
+
+export const matrixMessageToDiscord = async (
+	ctx: BridgeContext,
+	roomId: string,
+	event: { event_id: string; sender: string; content: Record<string, any> }
+): Promise<void> => {
+	const link = ctx.db.getByMatrixRoom(roomId);
+	if (!link || !ctx.discord.client) return;
+
+	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id).catch(() => undefined);
+	if (!channel || !channel.isTextBased()) return;
+
+	const textChannel = channel as TextChannel;
+	const content = event.content;
+	const senderId = event.sender;
+	const profile = await getSenderProfile(ctx, senderId);
+
+	// Replies go through the bot so Discord threads the message correctly.
+	const replyReference = typeof content["m.relates_to"]?.["m.in_reply_to"]?.event_id === "string"
+		? ctx.db.getByMatrixEvent(content["m.relates_to"]["m.in_reply_to"].event_id)
+		: undefined;
+
+	const file = ["m.file", "m.image", "m.video", "m.audio"].includes(content.msgtype) ? await matrixFileAttachment(ctx, content) : undefined;
+	const rawBody = typeof content.body === "string" ? content.body : "";
+	const chunks = chunkText(rawBody === "" && file ? "" : rawBody);
+	const bodies = chunks.length > 0 ? chunks : [""];
+
+	const sendViaBot = async (text: string, withFile: boolean) => {
+		return textChannel.send({
+			content: text === "" ? undefined : `**${profile.displayName}** : ${text}`,
+			files: withFile && file ? [file] : undefined,
+			...(replyReference ? { reply: { messageReference: replyReference.discord_message_id } } : {}),
+			allowedMentions: { parse: [] }
+		});
+	};
+
+	let sentId: string | undefined;
+
+	if (link.webhook_id && link.webhook_token && !replyReference) {
+		const webhook = new WebhookClient({ id: link.webhook_id, token: link.webhook_token });
+		const allowRoomPing = rawBody.includes("@room") && await canPingRoom(ctx, roomId, senderId);
+
+		for (let index = 0; index < bodies.length; index++) {
+			const text = bodies[index] ?? "";
+			try {
+				const sent = await webhook.send({
+					content: text,
+					username: profile.displayName.slice(0, 80),
+					avatarURL: profile.avatarDataUri,
+					files: index === 0 && file ? [file] : undefined,
+					allowedMentions: { parse: allowRoomPing ? ["users", "roles"] : ["users"] }
+				});
+				if (!sentId) sentId = sent.id;
+			} catch (error) {
+				ctx.logger.warn("Webhook send failed, falling back to the bot:", error);
+				const sent = await sendViaBot(text, index === 0);
+				if (!sentId) sentId = sent.id;
+			}
+		}
+	} else {
+		for (let index = 0; index < bodies.length; index++) {
+			const sent = await sendViaBot(bodies[index] ?? "", index === 0);
+			if (!sentId) sentId = sent.id;
+		}
+	}
+
+	if (sentId) {
+		ctx.db.rememberMessage({
+			discord_message_id: sentId,
+			matrix_event_id: event.event_id,
+			discord_channel_id: link.discord_channel_id,
+			matrix_room_id: roomId,
+			origin: "matrix"
+		});
+	}
+};
+
+export const matrixEditToDiscord = async (
+	ctx: BridgeContext,
+	roomId: string,
+	event: { event_id: string; sender: string; content: Record<string, any> }
+): Promise<void> => {
+	const link = ctx.db.getByMatrixRoom(roomId);
+	if (!link || !ctx.discord.client) return;
+
+	const originalEventId = event.content["m.relates_to"]?.event_id;
+	if (typeof originalEventId !== "string") return;
+
+	const mapped = ctx.db.getByMatrixEvent(originalEventId);
+	if (!mapped) return;
+
+	const newBody = typeof event.content["m.new_content"]?.body === "string" ? chunkText(event.content["m.new_content"].body).join("\n") : "";
+	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id).catch(() => undefined);
+	if (!channel || !channel.isTextBased()) return;
+
+	const text = newBody.slice(0, discordMessageLimit);
+
+	try {
+		if (link.webhook_id && link.webhook_token && mapped.origin === "matrix") {
+			const webhook = new WebhookClient({ id: link.webhook_id, token: link.webhook_token });
+			await webhook.editMessage(mapped.discord_message_id, { content: text, allowedMentions: { parse: ["users"] } });
+			return;
+		}
+
+		const message = await (channel as TextChannel).messages.fetch(mapped.discord_message_id);
+		if (message.author.id === ctx.discord.user?.id) {
+			const profile = await getSenderProfile(ctx, event.sender);
+			await message.edit(`**${profile.displayName}** : ${text}`);
+		}
+	} catch (error) {
+		ctx.logger.warn(`Matrix -> Discord edit failed for ${mapped.discord_message_id}:`, error);
+	}
+};
+
+export const matrixPinsToDiscord = async (ctx: BridgeContext, roomId: string, pinnedEventIds: string[]): Promise<void> => {
+	const link = ctx.db.getByMatrixRoom(roomId);
+	if (!link || !ctx.discord.client) return;
+
+	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id).catch(() => undefined);
+	if (!channel || !channel.isTextBased()) return;
+
+	for (const eventId of pinnedEventIds) {
+		const mapped = ctx.db.getByMatrixEvent(eventId);
+		if (!mapped) continue;
+
+		try {
+			const message = await (channel as TextChannel).messages.fetch(mapped.discord_message_id);
+			await message.pin().catch(() => undefined);
+		} catch {
+			// Message may have been deleted on Discord; nothing to pin.
+		}
+	}
+};
+
+export const syncMatrixMetadataToDiscord = async (ctx: BridgeContext, roomId: string, type: string, content: Record<string, any>): Promise<void> => {
+	const link = ctx.db.getByMatrixRoom(roomId);
+	if (!link || link.sync_metadata !== 1 || !ctx.discord.client) return;
+
+	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id).catch(() => undefined);
+	if (!channel || !channel.isTextBased()) return;
+
+	try {
+		const textChannel = channel as TextChannel;
+		if (type === "m.room.name" && typeof content.name === "string") {
+			const name = content.name.replace(/^#+/, "").toLowerCase().replace(/\s+/g, "-").slice(0, 100);
+			if (name !== "" && textChannel.name !== name) await textChannel.setName(name, "Synced from Matrix (FLow)");
+		}
+		if (type === "m.room.topic" && typeof content.topic === "string" && textChannel.topic !== content.topic) {
+			await textChannel.setTopic(content.topic.slice(0, 1024), "Synced from Matrix (FLow)");
+		}
+	} catch (error) {
+		ctx.logger.warn("Matrix -> Discord metadata sync failed:", error);
+	}
+};
+
+export const syncDiscordMetadataToMatrix = async (ctx: BridgeContext, channel: TextChannel): Promise<void> => {
+	const link = ctx.db.getByDiscordChannel(channel.id);
+	if (!link || link.sync_metadata !== 1) return;
+
+	try {
+		await ctx.internal.setState(link.matrix_room_id, "m.room.name", "", ctx.config.systemUserId, { name: channel.name });
+		if (channel.topic) await ctx.internal.setState(link.matrix_room_id, "m.room.topic", "", ctx.config.systemUserId, { topic: channel.topic });
+	} catch (error) {
+		ctx.logger.warn("Discord -> Matrix metadata sync failed:", error);
+	}
+};
+
+export { getRoomInfo };

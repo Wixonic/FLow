@@ -19,6 +19,7 @@ export interface RoomRow {
 	room_version: string;
 	created_at: number;
 	server_name: string;
+	directory_visibility?: string;
 };
 
 export interface RoomMemberRow {
@@ -86,6 +87,7 @@ export class Room extends BaseComponent {
 	readonly roomVersion: string;
 	readonly createdAt: number;
 	readonly serverName: string;
+	readonly directoryVisibility: "public" | "private";
 
 	private constructor(row: RoomRow) {
 		super();
@@ -95,6 +97,7 @@ export class Room extends BaseComponent {
 		this.roomVersion = row.room_version;
 		this.createdAt = Number(row.created_at);
 		this.serverName = row.server_name;
+		this.directoryVisibility = row.directory_visibility === "public" ? "public" : "private";
 	};
 
 	static fromRow(row: RoomRow): Room {
@@ -103,7 +106,7 @@ export class Room extends BaseComponent {
 
 	static find(roomIdentifier: string): Room | undefined {
 		const row = database.connection.prepare(`
-			SELECT room_identifier, creator, room_version, created_at, server_name
+			SELECT room_identifier, creator, room_version, created_at, server_name, directory_visibility
 			FROM rooms
 			WHERE room_identifier = ?
 		`).get(roomIdentifier) as unknown as RoomRow | undefined;
@@ -170,9 +173,9 @@ export class Room extends BaseComponent {
 
 		database.transaction(() => {
 			database.connection.prepare(`
-				INSERT INTO rooms (room_identifier, creator, room_version, created_at, server_name)
-				VALUES (?, ?, ?, ?, ?)
-			`).run(roomIdentifier, creator.userIdentifier, roomVersion, createdAt, configuration.server.name);
+				INSERT INTO rooms (room_identifier, creator, room_version, created_at, server_name, directory_visibility)
+				VALUES (?, ?, ?, ?, ?, ?)
+			`).run(roomIdentifier, creator.userIdentifier, roomVersion, createdAt, configuration.server.name, options.visibility);
 
 			Event.create({
 				roomIdentifier,
@@ -647,6 +650,28 @@ export class Room extends BaseComponent {
 		changeNotifier.notify();
 	};
 
+	static directoryVisibility(roomIdentifier: string): "public" | "private" {
+		const room = Room.find(roomIdentifier);
+
+		if (!room) throw new ErrorResponse("Room not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return room.directoryVisibility;
+	};
+
+	static setDirectoryVisibility(room: Room, userIdentifier: string, visibility: "public" | "private"): void {
+		if (room.isRemote) throw new ErrorResponse("Room not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		Room.requireDirectoryVisibilityPermission(room, userIdentifier);
+
+		database.connection.prepare("UPDATE rooms SET directory_visibility = ? WHERE room_identifier = ?").run(visibility, room.roomIdentifier);
+
+		changeNotifier.notify();
+	};
+
 	static listPublic(options: PublicRoomOptions): Record<string, unknown> {
 		const offset = options.since === undefined ? 0 : Number(options.since);
 
@@ -655,11 +680,9 @@ export class Room extends BaseComponent {
 		});
 
 		const rows = database.connection.prepare(`
-			SELECT r.room_identifier, r.creator, r.room_version, r.created_at, r.server_name
+			SELECT r.room_identifier, r.creator, r.room_version, r.created_at, r.server_name, r.directory_visibility
 			FROM rooms r
-			JOIN room_state s ON s.room_identifier = r.room_identifier AND s.type = 'm.room.join_rules' AND s.state_key = ''
-			JOIN events e ON e.event_identifier = s.event_identifier
-			WHERE json_extract(e.content, '$.join_rule') = 'public' AND r.server_name = ?
+			WHERE r.directory_visibility = 'public' AND r.server_name = ?
 			ORDER BY r.room_identifier
 		`).all(configuration.server.name) as unknown as RoomRow[];
 
@@ -1036,6 +1059,21 @@ export class Room extends BaseComponent {
 		if (typeof canonicalAlias === "string") information.canonical_alias = canonicalAlias;
 
 		return information;
+	};
+
+	private static requireDirectoryVisibilityPermission(room: Room, userIdentifier: string): void {
+		Room.requireMembership(room.roomIdentifier, userIdentifier, "join");
+
+		if (room.creator === userIdentifier) return;
+
+		const state = Event.state(room.roomIdentifier);
+		const powerLevels = Event.getPowerLevels(state, room.creator);
+		const senderPowerLevel = Event.powerLevelOf(powerLevels, userIdentifier);
+		const requiredPowerLevel = powerLevels.events["m.room.canonical_alias"] ?? powerLevels.stateDefault;
+
+		if (senderPowerLevel < requiredPowerLevel) throw new ErrorResponse("You lack the power level required to manage room visibility.", {
+			errcode: ErrorCode.Forbidden
+		});
 	};
 
 	private static requireAliasPermission(room: Room, userIdentifier: string): void {

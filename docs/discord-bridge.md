@@ -1,6 +1,6 @@
 # Discord Bridge
 
-Status: **not implemented. Design only.** A previous prototype was removed; `src/discord/` currently contains only `package.json`.
+Status: **implemented (v1)** in `src/discord/` (Node.js + `discord.js`), with the homeserver loopback internal API in `src/homeserver/lib/internal-api.ts`. Pairing uses one-shot codes exchanged between the two rooms (the Matrix reply is delivered by DM from `@system:flow.wixonic.fr`); mirror rooms must stay unencrypted. Reactions and threads are intentionally not mirrored yet.
 
 The bridge mirrors Discord channels into Matrix rooms, represents Discord users as local ghosts, and supports migrating a Discord identity to a FLow account.
 

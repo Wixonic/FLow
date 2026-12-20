@@ -45,6 +45,9 @@ export interface EventCreateOptions {
 	content: Record<string, unknown>;
 	redacts?: string | null;
 	originServerTs?: number;
+	// Only for the trusted loopback internal API (bridge ghosts/system).
+	// Public client/federation paths must never set this.
+	bypassAuth?: boolean;
 };
 
 export interface EventIngestOptions {
@@ -366,7 +369,7 @@ export class Event extends BaseComponent {
 				? { ...options.content, redacts: options.redacts }
 				: options.content;
 
-		Event.checkAuth({
+		if (!options.bypassAuth) Event.checkAuth({
 			room,
 			sender: options.sender,
 			type: options.type,

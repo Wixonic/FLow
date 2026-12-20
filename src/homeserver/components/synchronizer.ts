@@ -149,7 +149,7 @@ export class Synchronizer extends BaseComponent {
 					leave
 				},
 				device_one_time_keys_count: Encryption.countOneTimeKeys(options.userIdentifier, options.deviceIdentifier),
-				device_unused_fallback_key_types: []
+				device_unused_fallback_key_types: Encryption.unusedFallbackKeyTypes(options.userIdentifier, options.deviceIdentifier)
 			},
 			hasChanges
 		};

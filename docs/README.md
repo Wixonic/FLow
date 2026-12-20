@@ -12,8 +12,8 @@ FLow is a self-hosted Matrix ecosystem: a homeserver written from scratch in Typ
 | **FLow Web** (client) | `src/web/` | Partial. Login/register and session restore are wired; the app syncs read-only through a store. Write path and full Matrix rendering remain. |
 | **FLow App** (Tauri) | `src/app/` | Shell + bundled web client + media cache built (`.app` bundle verified); Keychain token storage, native notifications, and deep links remain. |
 | **FLow ID** (OIDC) | — | Not started. |
-| **FLow Bridge** (Discord) | `src/discord/` | Not started. Design only; the previous prototype was removed and only `package.json` remains in `src/discord/`. |
-| **Internal API** (bridge provisioning) | — | Not started. |
+| **FLow Bridge** (Discord) | `src/discord/` | Implemented (v1): code-pairing link, bidirectional text/media/edits/deletes/pins relay, opt-in name/topic sync. No reactions/threads. |
+| **Internal API** (bridge provisioning) | `src/homeserver/lib/internal-api.ts` | Implemented: loopback HMAC API on `127.0.0.1` (users, join, send, redact, state, media) with kill switch in `src/secrets.json`. |
 
 ## What works today
 

@@ -199,6 +199,50 @@ export class User extends BaseComponent {
 		return Identifiers.buildUserIdentifier(localpart, configuration.server.name);
 	};
 
+	// Internal provisioning for the Discord bridge. These bypass the reserved localpart checks on purpose: they are only reachable from the loopback HMAC internal API, never from public registration.
+	static ensureSystem(displayName: string | null = "FLow Bridge", avatarUrl: string | null = null): User {
+		const existing = User.findByLocalpart("system");
+
+		if (existing) {
+			if (existing.kind !== "bot") throw new Error("The system user already exists with a different kind.");
+			if (displayName !== null && existing.displayName !== displayName) User.updateDisplayName(existing.userIdentifier, displayName);
+			if (avatarUrl !== null && existing.avatarUrl !== avatarUrl) User.updateAvatarUrl(existing.userIdentifier, avatarUrl);
+			return User.require(existing.userIdentifier);
+		}
+
+		database.connection.prepare(`
+			INSERT INTO users (user_identifier, server_name, localpart, kind, password_hash, display_name, avatar_url, created_at, deactivated_at)
+			VALUES (?, ?, ?, 'bot', NULL, ?, ?, ?, NULL)
+		`).run(User.buildIdentifier("system"), configuration.server.name, "system", displayName, avatarUrl, Date.now());
+
+		return User.require(User.buildIdentifier("system"));
+	};
+
+	static ensureGhost(localpart: string, displayName: string | null = null, avatarUrl: string | null = null): User {
+		if (!/^_discord_\d{1,32}$/.test(localpart)) throw new ErrorResponse("Invalid ghost localpart.", {
+			errcode: ErrorCode.InvalidUsername
+		});
+
+		if (avatarUrl !== null) User.validateAvatarUrl(avatarUrl);
+		if (displayName !== null) User.validateDisplayName(displayName);
+
+		const existing = User.findByLocalpart(localpart);
+
+		if (existing) {
+			if (existing.kind !== "ghost") throw new Error("This localpart already exists with a different kind.");
+			if (displayName !== null && existing.displayName !== displayName) User.updateDisplayName(existing.userIdentifier, displayName);
+			if (avatarUrl !== null && existing.avatarUrl !== avatarUrl) User.updateAvatarUrl(existing.userIdentifier, avatarUrl);
+			return User.require(existing.userIdentifier);
+		}
+
+		database.connection.prepare(`
+			INSERT INTO users (user_identifier, server_name, localpart, kind, password_hash, display_name, avatar_url, created_at, deactivated_at)
+			VALUES (?, ?, ?, 'ghost', NULL, ?, ?, ?, NULL)
+		`).run(User.buildIdentifier(localpart), configuration.server.name, localpart, displayName, avatarUrl, Date.now());
+
+		return User.require(User.buildIdentifier(localpart));
+	};
+
 	static normalizeLocalpart(value: string): string {
 		return value.trim().toLowerCase();
 	};
@@ -354,6 +398,10 @@ export class User extends BaseComponent {
 
 	get isGhost(): boolean {
 		return this.kind === "ghost";
+	};
+
+	get isBot(): boolean {
+		return this.kind === "bot";
 	};
 
 	get isRemote(): boolean {

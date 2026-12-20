@@ -133,6 +133,8 @@ export class Server extends BaseComponent {
 		Route.get("/_matrix/client/v3/directory/room/:roomAlias", Server.handleGetRoomAlias, true, false),
 		Route.put("/_matrix/client/v3/directory/room/:roomAlias", Server.handleSetRoomAlias),
 		Route.delete("/_matrix/client/v3/directory/room/:roomAlias", Server.handleDeleteRoomAlias),
+		Route.get("/_matrix/client/v3/directory/list/room/:roomIdentifier", Server.handleGetRoomDirectoryVisibility, true, false),
+		Route.put("/_matrix/client/v3/directory/list/room/:roomIdentifier", Server.handleSetRoomDirectoryVisibility),
 		Route.get("/_matrix/client/v3/publicRooms", Server.handlePublicRooms, true, false),
 		Route.post("/_matrix/client/v3/publicRooms", Server.handleSearchPublicRooms),
 		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/aliases", Server.handleGetRoomAliases),
@@ -465,11 +467,22 @@ export class Server extends BaseComponent {
 		const auth = Uia.authenticate(body, ["m.login.password"]);
 		const newPassword = User.validatePassword(body.new_password);
 
+		if (body.logout_devices !== undefined && typeof body.logout_devices !== "boolean") throw new ErrorResponse("The logout_devices field must be a boolean.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
 		await Server.verifyAccountPassword(auth, client);
 		Uia.complete(auth);
 
 		User.updatePassword(client.userIdentifier, await hashPassword(newPassword));
-		Client.revokeAllExceptDevice(client.userIdentifier, client.deviceIdentifier);
+
+		// Spec: other devices are logged out (tokens revoked and devices deleted) unless the client opts out with logout_devices: false.
+		if (body.logout_devices !== false) {
+			Server.revokeDevices(
+				client.userIdentifier,
+				Device.list(client.userIdentifier).map((device) => device.deviceIdentifier).filter((deviceIdentifier) => deviceIdentifier !== client.deviceIdentifier)
+			);
+		}
 
 		return Response.json({});
 	};
@@ -484,7 +497,7 @@ export class Server extends BaseComponent {
 
 		Presence.set(client.userIdentifier, "offline", null, false);
 		User.deactivate(client.userIdentifier);
-		Client.revokeAll(client.userIdentifier);
+		Server.revokeDevices(client.userIdentifier, Device.list(client.userIdentifier).map((device) => device.deviceIdentifier));
 
 		return Response.json({
 			id_server_unbind_result: "no-support"
@@ -535,12 +548,29 @@ export class Server extends BaseComponent {
 		return Response.json({});
 	};
 
+	// Per spec, logging out deletes the device associated with the token (and its device keys, via cascade) alongside invalidating the token, and other clients must observe the device leaving their device lists. Leaving the device behind would keep an unverifiable session visible to every other client forever.
+	private static revokeDevices(userIdentifier: string, deviceIdentifiers: readonly string[]): void {
+		const deletedDevices: string[] = [];
+
+		database.transaction(() => {
+			for (const deviceIdentifier of deviceIdentifiers) {
+				if (!Device.find(userIdentifier, deviceIdentifier)) continue;
+
+				Client.revokeDevice(userIdentifier, deviceIdentifier);
+				Device.delete(userIdentifier, deviceIdentifier);
+				deletedDevices.push(deviceIdentifier);
+			}
+		});
+
+		for (const deviceIdentifier of deletedDevices) Encryption.notifyDeviceListChange(userIdentifier, deviceIdentifier, true);
+	};
+
 	private static handleLogout(logger: Logger, server: Server, request: HomeserverRequest): Response {
-		const userIdentifier = request.client?.userIdentifier;
+		const client = Client.require(request);
 
-		Client.revokeFromRequest(request);
+		Server.revokeDevices(client.userIdentifier, [client.deviceIdentifier]);
 
-		if (userIdentifier !== undefined && !Server.hasActiveSessions(userIdentifier)) Presence.set(userIdentifier, "offline", Presence.get(userIdentifier)?.status_msg ?? null, false);
+		if (!Server.hasActiveSessions(client.userIdentifier)) Presence.set(client.userIdentifier, "offline", Presence.get(client.userIdentifier)?.status_msg ?? null, false);
 
 		return Response.json({});
 	};
@@ -549,7 +579,7 @@ export class Server extends BaseComponent {
 		const client = Client.require(request);
 
 		Presence.set(client.userIdentifier, "offline", Presence.get(client.userIdentifier)?.status_msg ?? null, false);
-		Client.revokeAll(client.userIdentifier);
+		Server.revokeDevices(client.userIdentifier, Device.list(client.userIdentifier).map((device) => device.deviceIdentifier));
 
 		return Response.json({});
 	};
@@ -877,19 +907,7 @@ export class Server extends BaseComponent {
 		await Server.verifyAccountPassword(auth, client);
 		Uia.complete(auth);
 
-		const deletedDevices: string[] = [];
-
-		database.transaction(() => {
-			for (const deviceIdentifier of devices) {
-				if (!Device.find(client.userIdentifier, deviceIdentifier)) continue;
-
-				Client.revokeDevice(client.userIdentifier, deviceIdentifier);
-				Device.delete(client.userIdentifier, deviceIdentifier);
-				deletedDevices.push(deviceIdentifier);
-			}
-		});
-
-		for (const deviceIdentifier of deletedDevices) Encryption.notifyDeviceListChange(client.userIdentifier, deviceIdentifier, true);
+		Server.revokeDevices(client.userIdentifier, devices);
 
 		return Response.json({});
 	};
@@ -899,13 +917,7 @@ export class Server extends BaseComponent {
 		const deviceIdentifier = parameters.deviceIdentifier ?? "";
 
 		Device.require(client.userIdentifier, deviceIdentifier);
-
-		database.transaction(() => {
-			Client.revokeDevice(client.userIdentifier, deviceIdentifier);
-			Device.delete(client.userIdentifier, deviceIdentifier);
-		});
-
-		Encryption.notifyDeviceListChange(client.userIdentifier, deviceIdentifier, true);
+		Server.revokeDevices(client.userIdentifier, [deviceIdentifier]);
 
 		return Response.json({});
 	};
@@ -934,6 +946,10 @@ export class Server extends BaseComponent {
 
 		if (body.one_time_keys !== undefined) {
 			Encryption.uploadOneTimeKeys(client.userIdentifier, client.deviceIdentifier, Encryption.requireObject(body.one_time_keys, "The one_time_keys field"));
+		}
+
+		if (body.fallback_keys !== undefined) {
+			Encryption.uploadFallbackKeys(client.userIdentifier, client.deviceIdentifier, Encryption.requireObject(body.fallback_keys, "The fallback_keys field"));
 		}
 
 		return Response.json({
@@ -1276,6 +1292,29 @@ export class Server extends BaseComponent {
 		});
 
 		Room.deleteAlias(alias, room, client.userIdentifier);
+
+		return Response.json({});
+	};
+
+	private static handleGetRoomDirectoryVisibility(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const room = Server.readRoom(parameters);
+
+		return Response.json({
+			visibility: room.directoryVisibility
+		});
+	};
+
+	private static async handleSetRoomDirectoryVisibility(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const body = await readJsonObject(request, true);
+
+		// Spec: visibility defaults to public when omitted.
+		const visibility = body.visibility === undefined
+			? "public" as const
+			: Server.readEnum(body.visibility, ["public", "private"], "visibility") as "public" | "private";
+
+		Room.setDirectoryVisibility(room, client.userIdentifier, visibility);
 
 		return Response.json({});
 	};

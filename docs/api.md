@@ -39,7 +39,7 @@ GET  /_matrix/client/v3/voip/turnServer
 
 ## Devices, filters, and presence
 
-`POST /delete_devices` revokes the listed devices after `m.login.password` UIA; unknown device IDs are ignored.
+`POST /delete_devices` revokes the listed devices after `m.login.password` UIA; unknown device IDs are ignored. Per spec, `POST /logout` deletes the current device (and its device keys), `POST /logout/all` deletes every device, and `POST /account/password` deletes the other devices unless `logout_devices: false` is sent.
 
 ```text
 GET    /_matrix/client/v3/devices
@@ -79,6 +79,8 @@ POST   /_matrix/client/v3/createRoom
 GET    /_matrix/client/v3/directory/room/:roomAlias
 PUT    /_matrix/client/v3/directory/room/:roomAlias
 DELETE /_matrix/client/v3/directory/room/:roomAlias
+GET    /_matrix/client/v3/directory/list/room/:roomIdentifier
+PUT    /_matrix/client/v3/directory/list/room/:roomIdentifier
 GET    /_matrix/client/v3/publicRooms
 POST   /_matrix/client/v3/publicRooms
 GET    /_matrix/client/v3/rooms/:roomIdentifier/aliases
@@ -103,6 +105,7 @@ POST   /_matrix/client/v3/rooms/:roomIdentifier/unban
 Notes:
 
 - `createRoom` accepts `room_version` `6`–`12` (default `10`); other values return `403 M_FORBIDDEN`.
+- `GET /directory/list/room/:roomIdentifier` is public and returns `{ "visibility": "public" | "private" }` (`404` for unknown rooms); `PUT` requires authentication and room-admin permission (creator or the `m.room.canonical_alias` power level) and sets that visibility (`visibility` defaults to `public`). Only rooms whose directory visibility is `public` appear in `/publicRooms`; `createRoom`'s `visibility` parameter sets it initially.
 - `GET /publicRooms` is public; `POST /publicRooms` requires authentication and accepts `filter.generic_search_term` for local filtering. Both proxy to `GET`/`POST /_matrix/federation/v1/publicRooms` when `?server=` names a remote server.
 - `GET /rooms/:roomIdentifier/aliases` requires membership and returns `{ "aliases": [...] }` for the local aliases of the room.
 - `POST /join/:roomIdentifierOrAlias` and `POST /rooms/:roomIdentifier/join` accept repeated `?server_name=` via servers for remote rooms, including opaque v12 room IDs without a server part.

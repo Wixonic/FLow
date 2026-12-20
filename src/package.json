@@ -18,6 +18,8 @@
 	},
 	"scripts": {
 		"homeserver": "npm run start --workspace=homeserver",
+		"discord": "npm run start --workspace=flow-bridge",
+		"deploy:discord": "npm run deploy --workspace=flow-bridge",
 		"dev:homeserver": "npm run dev:start --workspace=homeserver",
 		"test": "npm run test --workspace=homeserver",
 		"website": "npm run start --workspace=web",

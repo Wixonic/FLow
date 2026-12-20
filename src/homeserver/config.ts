@@ -157,6 +157,11 @@ export const configuration = Freezer.deepFreeze({
 		]
 	},
 
+	internal: {
+		host: "127.0.0.1",
+		port: 3074
+	},
+
 	profile: {
 		maximumDisplayNameLength: 256
 	},

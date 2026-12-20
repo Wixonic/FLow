@@ -93,14 +93,21 @@ export class Encryption extends BaseComponent {
 
 		if (deviceKeys.signatures !== undefined) Encryption.requireObject(deviceKeys.signatures, "The signatures field");
 
-		const serialized = JSON.stringify(deviceKeys);
 		const existing = database.connection.prepare(`
 			SELECT content
 			FROM e2ee_device_keys
 			WHERE user_identifier = ? AND device_identifier = ?
 		`).get(userIdentifier, deviceIdentifier) as unknown as { content: string } | undefined;
 
-		if (existing?.content === serialized) return;
+		// Clients periodically re-upload their identity keys, usually without the cross-signing signatures that were merged in via /keys/signatures/upload when the device was verified.
+		// Replacing the stored object wholesale would silently drop that verification, so preserve previously uploaded signatures while the underlying keys are unchanged.
+		// A signature is only valid or the exact key material it was computed over, so signatures are not carried over to different keys.
+		const mergedKeys = existing === undefined
+			? deviceKeys
+			: Encryption.mergeKeySignatures(parseStoredJsonObject(existing.content), deviceKeys);
+		const serialized = JSON.stringify(mergedKeys);
+
+		if (existing !== undefined && canonicalJson(parseStoredJsonObject(existing.content)) === canonicalJson(mergedKeys)) return;
 
 		let streamOrdering = 0;
 
@@ -118,7 +125,7 @@ export class Encryption extends BaseComponent {
 			database.connection.prepare("INSERT INTO device_list_changes (user_identifier, stream_ordering) VALUES (?, ?)").run(userIdentifier, streamOrdering);
 		});
 
-		void Federation.broadcastDeviceListUpdate(userIdentifier, deviceIdentifier, streamOrdering, deviceKeys).catch((error) => logger.clone("[Federation]").debug(`Could not broadcast device keys for "${userIdentifier}":`, error));
+		void Federation.broadcastDeviceListUpdate(userIdentifier, deviceIdentifier, streamOrdering, mergedKeys).catch((error) => logger.clone("[Federation]").debug(`Could not broadcast device keys for "${userIdentifier}":`, error));
 
 		changeNotifier.notify();
 	};
@@ -154,6 +161,46 @@ export class Encryption extends BaseComponent {
 				statement.run(userIdentifier, deviceIdentifier, algorithm, identifier, JSON.stringify(keyContent));
 			}
 		});
+	};
+
+	static uploadFallbackKeys(userIdentifier: string, deviceIdentifier: string, fallbackKeys: Record<string, unknown>): void {
+		database.transaction(() => {
+			const statement = database.connection.prepare(`
+				INSERT INTO e2ee_fallback_keys (user_identifier, device_identifier, algorithm, key_identifier, key_content, used)
+				VALUES (?, ?, ?, ?, ?, 0)
+				ON CONFLICT (user_identifier, device_identifier, algorithm) DO UPDATE SET
+					key_identifier = excluded.key_identifier,
+					key_content = excluded.key_content,
+					used = CASE WHEN e2ee_fallback_keys.key_content = excluded.key_content THEN e2ee_fallback_keys.used ELSE 0 END
+			`);
+
+			for (const [keyIdentifier, keyContent] of Object.entries(fallbackKeys)) {
+				const separator = keyIdentifier.indexOf(":");
+
+				if (separator <= 0 || separator === keyIdentifier.length - 1) throw new ErrorResponse("Invalid fallback key identifier.", {
+					errcode: ErrorCode.InvalidParameter
+				});
+
+				const content = Encryption.requireObject(keyContent, "The fallback key content");
+
+				if (typeof content.key !== "string") throw new ErrorResponse("Invalid fallback key content.", {
+					errcode: ErrorCode.BadJson
+				});
+
+				statement.run(userIdentifier, deviceIdentifier, keyIdentifier.slice(0, separator), keyIdentifier.slice(separator + 1), JSON.stringify(content));
+			}
+		});
+	};
+
+	static unusedFallbackKeyTypes(userIdentifier: string, deviceIdentifier: string): string[] {
+		const rows = database.connection.prepare(`
+			SELECT algorithm
+			FROM e2ee_fallback_keys
+			WHERE user_identifier = ? AND device_identifier = ? AND used = 0
+			ORDER BY algorithm
+		`).all(userIdentifier, deviceIdentifier) as unknown as Array<{ algorithm: string }>;
+
+		return rows.map((row) => row.algorithm);
 	};
 
 	static countOneTimeKeys(userIdentifier: string, deviceIdentifier: string): Record<string, number> {
@@ -294,27 +341,52 @@ export class Encryption extends BaseComponent {
 						errcode: ErrorCode.BadJson
 					});
 
+					// One-time keys are claimed in upload order, per spec.
 					const row = database.connection.prepare(`
 						SELECT algorithm, key_identifier, key_content
 						FROM e2ee_one_time_keys
 						WHERE user_identifier = ? AND device_identifier = ? AND algorithm = ? AND claimed_at IS NULL
-						ORDER BY key_identifier
+						ORDER BY rowid
 						LIMIT 1
 					`).get(userIdentifier, deviceIdentifier, requestedAlgorithm) as unknown as OneTimeKeyRow | undefined;
 
-					if (!row) continue;
+					if (row) {
+						database.connection.prepare(`
+							DELETE FROM e2ee_one_time_keys
+							WHERE user_identifier = ? AND device_identifier = ? AND algorithm = ? AND key_identifier = ?
+						`).run(userIdentifier, deviceIdentifier, row.algorithm, row.key_identifier);
+
+						const deviceKeys = claimedKeys[userIdentifier] ?? {};
+						deviceKeys[deviceIdentifier] = {
+							[`${row.algorithm}:${row.key_identifier}`]: parseStoredJsonObject(row.key_content)
+						};
+
+						claimedKeys[userIdentifier] = deviceKeys;
+
+						continue;
+					}
+
+					// No one-time key left: serve the fallback key instead.
+					// It is not deleted, but marked used so /sync stops reporting its algorithm as an unused fallback type.
+					const fallback = database.connection.prepare(`
+						SELECT algorithm, key_identifier, key_content
+						FROM e2ee_fallback_keys
+						WHERE user_identifier = ? AND device_identifier = ? AND algorithm = ?
+					`).get(userIdentifier, deviceIdentifier, requestedAlgorithm) as unknown as OneTimeKeyRow | undefined;
+
+					if (!fallback) continue;
 
 					database.connection.prepare(`
-						DELETE FROM e2ee_one_time_keys
-						WHERE user_identifier = ? AND device_identifier = ? AND algorithm = ? AND key_identifier = ?
-					`).run(userIdentifier, deviceIdentifier, row.algorithm, row.key_identifier);
+						UPDATE e2ee_fallback_keys SET used = 1
+						WHERE user_identifier = ? AND device_identifier = ? AND algorithm = ?
+					`).run(userIdentifier, deviceIdentifier, fallback.algorithm);
 
-					const deviceKeys = claimedKeys[userIdentifier] ?? {};
-					deviceKeys[deviceIdentifier] = {
-						[`${row.algorithm}:${row.key_identifier}`]: parseStoredJsonObject(row.key_content)
+					const fallbackDeviceKeys = claimedKeys[userIdentifier] ?? {};
+					fallbackDeviceKeys[deviceIdentifier] = {
+						[`${fallback.algorithm}:${fallback.key_identifier}`]: parseStoredJsonObject(fallback.key_content)
 					};
 
-					claimedKeys[userIdentifier] = deviceKeys;
+					claimedKeys[userIdentifier] = fallbackDeviceKeys;
 				}
 			}
 		});
@@ -370,18 +442,32 @@ export class Encryption extends BaseComponent {
 				if (value === undefined) continue;
 
 				const key = Encryption.requireObject(value, `The ${fieldName} field`);
+
+				if (key.user_id !== undefined && key.user_id !== userIdentifier) throw new ErrorResponse("The cross-signing keys belong to another user.", {
+					errcode: ErrorCode.Forbidden
+				});
+
+				Encryption.requireObject(key.keys, "The keys field");
 				const keyIdentifier = Encryption.readCrossSigningIdentifier(key);
 				const streamOrdering = stream.next();
+
+				const existing = database.connection.prepare(`
+					SELECT content
+					FROM e2ee_cross_signing
+					WHERE user_identifier = ? AND key_type = ?
+				`).get(userIdentifier, keyType) as unknown as { content: string } | undefined;
+
+				// Same rationale as device keys: a re-upload that omits signatures added via /keys/signatures/upload must not silently unverifying the cross-signing key.
+				const merged = existing === undefined
+					? { ...key, user_id: userIdentifier }
+					: Encryption.mergeKeySignatures(parseStoredJsonObject(existing.content), { ...key, user_id: userIdentifier });
 
 				database.connection.prepare("DELETE FROM e2ee_cross_signing WHERE user_identifier = ? AND key_type = ?").run(userIdentifier, keyType);
 
 				database.connection.prepare(`
 					INSERT INTO e2ee_cross_signing (user_identifier, key_type, key_identifier, content, stream_ordering)
 					VALUES (?, ?, ?, ?, ?)
-				`).run(userIdentifier, keyType, keyIdentifier, JSON.stringify({
-					...key,
-					user_id: userIdentifier
-				}), streamOrdering);
+				`).run(userIdentifier, keyType, keyIdentifier, JSON.stringify(merged), streamOrdering);
 
 				changed = true;
 			}
@@ -1034,6 +1120,30 @@ export class Encryption extends BaseComponent {
 
 	private static optionalObject(value: unknown): Record<string, unknown> {
 		return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
+	};
+
+	private static mergeKeySignatures(stored: Record<string, unknown>, incoming: Record<string, unknown>): Record<string, unknown> {
+		if (canonicalJson(stored.keys) !== canonicalJson(incoming.keys)) return incoming;
+
+		const mergedSignatures: Record<string, unknown> = {};
+
+		for (const [signer, signatures] of Object.entries(Encryption.optionalObject(stored.signatures))) {
+			mergedSignatures[signer] = { ...Encryption.optionalObject(signatures) };
+		}
+
+		for (const [signer, signatures] of Object.entries(Encryption.optionalObject(incoming.signatures))) {
+			mergedSignatures[signer] = {
+				...Encryption.optionalObject(mergedSignatures[signer]),
+				...Encryption.optionalObject(signatures)
+			};
+		}
+
+		if (Object.keys(mergedSignatures).length === 0) return incoming;
+
+		return {
+			...incoming,
+			signatures: mergedSignatures
+		};
 	};
 
 	private static mergeSignatures(storedContent: string, signer: string, ownSignatures: Record<string, unknown>): string {

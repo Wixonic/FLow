@@ -1,7 +1,7 @@
 {
 	"name": "flow-bridge",
 	"displayName": "FLow Bridge",
-	"description": "",
+	"description": "Discord bridge for FLow (bidirectional Matrix mirror).",
 	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
 	"version": "0.0.0-0",
 	"license": "Wixonic Non-Commercial License",
@@ -13,9 +13,12 @@
 	},
 	"scripts": {
 		"start": "node ./main.ts",
+		"deploy": "node ./deploy.ts",
 		"typecheck": "tsc --noEmit"
 	},
-	"dependencies": {},
+	"dependencies": {
+		"discord.js": "^14.28.1"
+	},
 	"devDependencies": {
 		"@types/node": "^26.6.6",
 		"typescript": "^7.0.2"
