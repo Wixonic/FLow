@@ -1,38 +1,39 @@
 <div class="auth">
 
-	<img class="auth-bg" src="/app/assets/background.webp" alt="" aria-hidden="true" />
+	<form class="auth-card auth-box" id="auth-form" novalidate>
 
-	<form class="auth-card" id="auth-form" novalidate>
-
-		<div class="auth-brand">FLow</div>
-
-		<h2 class="auth-title" id="auth-title">Sign in</h2>
+		<div class="auth-heading">
+			<div class="auth-brand">FLow</div>
+			<h2 class="auth-title" id="auth-title">Sign in to your homeserver</h2>
+		</div>
 
 		<div class="auth-error" id="auth-error" role="alert" hidden></div>
 
-		<div class="auth-field auth-servers" role="radiogroup" aria-label="Homeserver">
-			<span>Homeserver</span>
+		<div class="auth-field auth-servers">
+			<span class="auth-label">Homeserver</span>
 
-			<label class="auth-server">
-				<input type="radio" name="homeserver" value="flow.wixonic.fr" checked />
-				<span>flow.wixonic.fr</span>
-			</label>
+			<div class="auth-server-seg" role="radiogroup" aria-label="Homeserver">
+				<label class="auth-server">
+					<input type="radio" name="homeserver" value="flow.wixonic.fr" checked />
+					<span>flow.wixonic.fr</span>
+				</label>
 
-			<label class="auth-server">
-				<input type="radio" name="homeserver" value="matrix.org" />
-				<span>matrix.org</span>
-			</label>
+				<label class="auth-server">
+					<input type="radio" name="homeserver" value="matrix.org" />
+					<span>matrix.org</span>
+				</label>
 
-			<label class="auth-server">
-				<input type="radio" name="homeserver" value="custom" />
-				<span>Custom</span>
-			</label>
+				<label class="auth-server">
+					<input type="radio" name="homeserver" value="custom" />
+					<span>Custom</span>
+				</label>
+			</div>
 
-			<input class="auth-text-input" id="auth-homeserver-custom" name="homeserverCustom" type="text" placeholder="example.org" spellcheck="false" hidden />
+			<input class="auth-text-input auth-custom-input" id="auth-homeserver-custom" name="homeserverCustom" type="text" placeholder="example.org" spellcheck="false" hidden />
 		</div>
 
 		<label class="auth-field">
-			<span>User ID</span>
+			<span class="auth-label">User ID</span>
 			<span class="auth-user-id">
 				<span class="auth-user-id-affix" id="auth-user-id-prefix" aria-hidden="true">@</span>
 				<input class="auth-text-input auth-user-id-input" id="auth-user-id" name="userId" type="text" placeholder="you" autocomplete="username" spellcheck="false" required />
@@ -41,12 +42,12 @@
 		</label>
 
 		<label class="auth-field">
-			<span>Password</span>
+			<span class="auth-label">Password</span>
 			<input class="auth-text-input" id="auth-password" name="password" type="password" autocomplete="current-password" required />
 		</label>
 
 		<label class="auth-field" id="auth-password-confirm-field" hidden>
-			<span>Confirm password</span>
+			<span class="auth-label">Confirm password</span>
 			<input class="auth-text-input" id="auth-password-confirm" name="passwordConfirm" type="password" autocomplete="new-password" />
 		</label>
 

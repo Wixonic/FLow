@@ -30,8 +30,12 @@ export const selectRoom = (container, roomId) => {
 
 	document.querySelectorAll(".rooms .room.selected").forEach((row) => row.classList.remove("selected"));
 	for (const row of container.querySelectorAll(".rooms .room")) {
-		if (row.dataset.roomId === roomId) row.classList.add("selected");
+		if (row.dataset.roomId === roomId) {
+			row.classList.add("selected");
+			row.querySelector(".room-badge, .room-unread-dot")?.remove();
+		}
 	}
+	renderedListSignature = roomListSignature();
 };
 
 export const clearSelectedRoom = (container) => {
@@ -46,6 +50,7 @@ export const clearSelectedRoom = (container) => {
 	if (members) members.innerHTML = "";
 	const composer = container.querySelector(".message-input");
 	if (composer) composer.placeholder = "";
+	renderedListSignature = roomListSignature();
 };
 
 // Room ids visible in the current list, in display order.
@@ -245,11 +250,12 @@ export const renderRoomList = (container) => {
 		// the visible label is just "FLow AI", no raw ghost id shown,
 		// no category header of its own), then Direct Messages.
 		const aiRow = el("div", "room ai-room");
+		aiRow.setAttribute("tabindex", "0");
 		aiRow.setAttribute("aria-disabled", "true");
 		aiRow.setAttribute("tooltip", "FLow AI (soon™)");
 		const aiIcon = el("span", "room-icon ai-icon");
 		getIcon("robot").then((svg) => { aiIcon.innerHTML = svg; });
-		aiRow.append(aiIcon, el("div", "name", "FLow AI"));
+		aiRow.append(aiIcon, el("div", "name", "FLow AI"), el("span", "soon-tag", "SOON"));
 		list.append(aiRow);
 
 		const dmHeader = el("div", "section-header dm-section-header");
@@ -322,9 +328,14 @@ export const bindRoomList = (container) => {
 		const sectionHeader = event.target.closest(".section-header");
 		if (sectionHeader) {
 			const key = sectionHeader.dataset.sectionKey;
-			if (uiState.collapsedSections.has(key)) uiState.collapsedSections.delete(key);
-			else uiState.collapsedSections.add(key);
-			renderRoomList(container);
+			if (!key) return;
+			const willCollapse = !uiState.collapsedSections.has(key);
+			if (willCollapse) uiState.collapsedSections.add(key);
+			else uiState.collapsedSections.delete(key);
+			sectionHeader.classList.toggle("collapsed", willCollapse);
+			sectionHeader.setAttribute("aria-expanded", String(!willCollapse));
+			sectionHeader.nextElementSibling?.classList.toggle("collapsed", willCollapse);
+			renderedListSignature = roomListSignature();
 			return;
 		}
 

@@ -172,42 +172,61 @@ export const storageSettingsSection = async (cache, { onLogout } = {}) => {
 
 	const section = element("div", "storage-settings");
 
-	const statsLine = element("p", "media-cache-stats");
+	// Quota summary: used / limit + segmented bar (pinned white, cached dim).
+	const statsBlock = element("div", "s-storage-stats");
+	const quotaHead = element("div", "s-quota-head");
+	const usedLabel = element("b", null, "");
+	const limitLabel = element("span", "mono s-quota-limit", "");
+	quotaHead.append(usedLabel, limitLabel);
+	const quotaBar = element("div", "quota-bar");
+	const pinnedBar = element("span", "pinned");
+	const cachedBar = element("span", "cached");
+	quotaBar.append(pinnedBar, cachedBar);
+	const statsLine = element("p", "media-cache-stats mono");
+	statsBlock.append(quotaHead, quotaBar, statsLine);
+
 	const note = element("p", "media-cache-note",
 		"Cached media also archives items the server may delete by retention. "
 		+ "Pinned items are exempt from the quota and purges.");
 
 	const controls = element("div", "media-cache-controls");
 
-	const quotaLabel = element("label", null, "Cache limit ");
-	const quotaSelect = element("select");
+	// Cache limit select.
+	const quotaField = element("div", "s-field");
+	const quotaLabel = element("label", null, "Cache limit");
+	const quotaSelect = element("select", "s-inp");
 	for (const option of QUOTA_OPTIONS) {
 		const node = element("option", null, option.label);
 		node.value = option.value === null ? "unlimited" : String(option.value);
 		quotaSelect.append(node);
 	}
 	quotaSelect.value = cache.settings.quotaBytes === null ? "unlimited" : String(cache.settings.quotaBytes);
-	quotaLabel.append(quotaSelect);
+	quotaLabel.htmlFor = "settings-quota-select";
+	quotaSelect.id = "settings-quota-select";
+	quotaField.append(quotaLabel, quotaSelect);
 	quotaSelect.addEventListener("change", () => {
 		cache.updateSettings({
 			quotaBytes: quotaSelect.value === "unlimited" ? null : Number(quotaSelect.value),
 			quotaPopupSnoozeUntil: 0
 		});
 		quotaPopupShownThisSession = false;
+		renderStats();
 	});
 
-	const archiveLabel = element("label", null, "Archive media automatically ");
-	const archiveToggle = element("input");
+	// Auto-archive toggle.
+	const archiveRow = element("div", "s-row s-toggle-row");
+	const archiveToggle = element("input", "toggle-sw");
 	archiveToggle.type = "checkbox";
 	archiveToggle.checked = cache.settings.autoArchive;
-	archiveLabel.append(archiveToggle);
+	archiveRow.append(element("span", null, "Archive media automatically"), archiveToggle);
 	archiveToggle.addEventListener("change", () => cache.updateSettings({ autoArchive: archiveToggle.checked }));
 
-	const encryptionLabel = element("label", null, "Encrypt cache at rest (opt-in) ");
-	const encryptionToggle = element("input");
+	// Encryption toggle.
+	const encryptionRow = element("div", "s-row s-toggle-row");
+	const encryptionToggle = element("input", "toggle-sw");
 	encryptionToggle.type = "checkbox";
 	encryptionToggle.checked = cache.settings.encryptionEnabled;
-	encryptionLabel.append(encryptionToggle);
+	encryptionRow.append(element("span", null, "Encrypt cache at rest (opt-in)"), encryptionToggle);
 	encryptionToggle.addEventListener("change", async () => {
 		encryptionToggle.disabled = true;
 		try {
@@ -223,16 +242,28 @@ export const storageSettingsSection = async (cache, { onLogout } = {}) => {
 		}
 	});
 
-	controls.append(quotaLabel, archiveLabel, encryptionLabel);
+	controls.append(quotaField, archiveRow, encryptionRow);
 
-	const purgeActions = element("div", "media-cache-actions");
+	const purgeActions = element("div", "media-cache-actions s-purge-actions");
 	const renderStats = () => {
 		const stats = cache.stats();
-		statsLine.textContent = `${formatCacheBytes(stats.storedBytes)} cached in ${stats.count} item(s) `
-			+ `— ${formatCacheBytes(stats.pinnedBytes)} pinned, ${stats.serverMissingCount} only on this device.`;
+		const stored = Math.max(0, stats.storedBytes ?? 0);
+		const pinned = Math.max(0, stats.pinnedBytes ?? 0);
+		const cached = Math.max(0, stored - pinned);
+		const quota = stats.quotaBytes;
+		usedLabel.textContent = `${formatCacheBytes(stored)} used`;
+		limitLabel.textContent = quota === null ? "Unlimited" : `${formatCacheBytes(quota)} limit`;
+		const scale = quota && quota > 0 ? Math.min(1, stored / quota) : 1;
+		const total = stored > 0 ? 100 : 0;
+		const pinnedPct = stored > 0 ? (pinned / stored) * total * scale : 0;
+		const cachedPct = stored > 0 ? (cached / stored) * total * scale : 0;
+		pinnedBar.style.width = `${pinnedPct}%`;
+		cachedBar.style.width = `${cachedPct}%`;
+		statsLine.textContent = `${formatCacheBytes(pinned)} pinned • ${formatCacheBytes(cached)} cached `
+			+ `• ${stats.serverMissingCount} only on this device`;
 	};
-	const purgeButton = (label, options) => {
-		const button = element("button", "button", label);
+	const purgeButton = (label, options, extraClass = "") => {
+		const button = element("button", `button s-btn sm${extraClass ? ` ${extraClass}` : ""}`, label);
 		button.addEventListener("click", async () => {
 			const { removed } = await cache.purge(options);
 			statsLine.textContent = `Removed ${removed} item(s).`;
@@ -247,11 +278,10 @@ export const storageSettingsSection = async (cache, { onLogout } = {}) => {
 		purgeButton("Purge everything", { mode: "all" })
 	);
 
-	const sections = [statsLine, note, controls, purgeActions];
+	const sections = [statsBlock, note, controls, purgeActions];
 
 	if (onLogout) {
-		const accountActions = element("div", "media-cache-account");
-		const logout = element("button", "button media-cache-danger", "Log out");
+		const logout = element("button", "button s-btn sm danger", "Log out");
 		logout.addEventListener("click", () => {
 			// No `dialog` variable exists in this scope (the section is
 			// embedded in different dialogs): close the host dialog if
@@ -259,8 +289,7 @@ export const storageSettingsSection = async (cache, { onLogout } = {}) => {
 			logout.closest("dialog")?.close();
 			onLogout();
 		});
-		accountActions.append(logout);
-		sections.push(accountActions);
+		purgeActions.append(logout);
 	}
 
 	section.append(...sections);

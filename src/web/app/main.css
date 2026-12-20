@@ -9,7 +9,8 @@
 
 .flow-app {
 	--background: 225, 0%, 0%;
-	--background-front: 225, 6%, 13%;
+	/* Single near-black surface tint instead of the old #1f2023 patchwork. */
+	--background-front: 225, 6%, 5%;
 
 	--text: 0, 0%, 100%;
 
@@ -19,17 +20,28 @@
 
 	--text-link: color-mix(in oklab, hsl(var(--accent)) 100%, hsl(var(--text)) 50%);
 	--line: 1px solid hsla(var(--text), 10%);
+	--line-strong: 1px solid hsla(var(--text), 18%);
 
 	/* Typography frozen here so FLow stops silently inheriting the
 	   host Website's stack; no new webfont is downloaded. */
 	font-family: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+	--font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 
-	--titlebar-height: 2rem;
-	--rail-width: 4rem;
-	--room-list-width: 16rem;
-	--members-width: 12rem;
-	--you-bar-width: 21rem;
-	--you-bar-height: 3.5rem;
+	/* Obsidian Precision radius scale: 4 / 6 / 8 / 10px. */
+	--radius-xs: 0.25rem;
+	--radius-sm: 0.375rem;
+	--radius-md: 0.5rem;
+	--radius-lg: 0.625rem;
+
+	/* Obsidian Precision layout metrics (match docs/design-mockup.html). */
+	--titlebar-height: 2.125rem;
+	--room-header-height: 2.375rem;
+	--rail-width: 3.5rem;
+	--room-list-width: 14rem;
+	--members-width: 13.125rem;
+	/* The pill spans the rail + room list with symmetric 0.5rem insets. */
+	--you-bar-width: calc(var(--rail-width) + var(--room-list-width) - 1rem);
+	--you-bar-height: 3.25rem;
 
 	position: fixed;
 	inset: 0;
@@ -200,10 +212,13 @@
 }
 
 
+/* Only the self indicator (you-bar) gets the calm green pulse. */
 .flow-app .presence.online {
-	background: #45a366;
+	background: #3fb950;
+}
 
-	animation: flow-presence-pulse 2.6s ease-out infinite;
+.flow-app .presence.online.calm-pulse {
+	animation: flow-presence-pulse 3.2s ease-out infinite;
 }
 
 .flow-app .presence.live {
@@ -213,9 +228,9 @@
 }
 
 @keyframes flow-presence-pulse {
-	0% { box-shadow: 0 0 0 0 rgba(69, 163, 102, 0.35); }
-	70% { box-shadow: 0 0 0 6.5px rgba(69, 163, 102, 0); }
-	100% { box-shadow: 0 0 0 0 rgba(69, 163, 102, 0); }
+	0% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0.35); }
+	70% { box-shadow: 0 0 0 6px rgba(63, 185, 80, 0); }
+	100% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0); }
 }
 
 @keyframes flow-presence-live {
@@ -226,22 +241,17 @@
 
 
 /* Idle: a yellow crescent alone on transparent (svg injected by
-   presenceDot in user.js), sized bigger than the dot cutout. */
+   presenceDot in user.js). Same footprint as every other dot; the
+   tightened viewBox thickens the crescent instead of enlarging it. */
 .flow-app .presence.unavailable {
-	width: 15px;
-	height: 15px;
-
 	background: transparent;
-
-	right: calc(14.6% - 7.5px);
-	bottom: calc(14.6% - 7.5px);
 }
 
 .flow-app .presence.unavailable svg {
 	display: block;
 
-	width: 13px;
-	height: 13px;
+	width: 100%;
+	height: 100%;
 
 	fill: #f5b83d;
 }
@@ -259,7 +269,7 @@
 .flow-app .presence.invisible {
 	background: transparent;
 
-	border: 3.5px solid #666e78;
+	border: max(2px, calc(var(--dot-size) * 0.27)) solid #6b7280;
 }
 
 .flow-app .presence.offline {

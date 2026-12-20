@@ -1,29 +1,29 @@
 .flow-app .messages {
 	display: flex;
 	flex-direction: column;
-	gap: 0;
+	gap: 2px;
 
 	width: 100%;
 	min-height: 100%;
-
-	/* Breathing room below the last message (not glued to composer). */
-	padding-bottom: 1rem;
 
 	overflow: visible;
 }
 
 .flow-app .message {
 	display: grid;
-	grid-template-columns: 40px minmax(0, 1fr);
+	grid-template-columns: 38px minmax(0, 1fr);
 	grid-template-areas: "avatar body";
 
-	column-gap: 1rem;
+	column-gap: 12px;
 
-	/* Room above each new group of messages; grouped ones override
-	   padding-top below to stay tighter to the previous message. */
-	padding: 0.75rem 1rem 0.25rem;
+	margin: 0 -10px;
+	padding: 7px 10px;
+
+	border-radius: var(--radius-sm);
 
 	overflow: visible;
+
+	transition: background 0.12s ease;
 }
 
 /* With a reply, the preview gets the top row of the text column and the
@@ -35,14 +35,15 @@
 }
 
 .flow-app .message:hover {
-	background: hsla(var(--text), 3%);
+	background: rgba(255, 255, 255, 0.025);
 }
 
 .flow-app .message.grouped {
-	/* Keep the 40px avatar track (the grouped avatar inside it is 0x0 and
+	/* Keep the 38px avatar track (the grouped avatar inside it is 0x0 and
 	   invisible) so grouped text aligns with the header/content column of
-	   the group's first message instead of shifting 40px left. */
-	padding-top: 0.125rem;
+	   the group's first message instead of shifting 38px left. */
+	padding-top: 2px;
+	padding-bottom: 2px;
 }
 
 .flow-app .message .avatar {
@@ -51,14 +52,14 @@
 
 	flex-shrink: 0;
 
-	width: 40px;
-	height: 40px;
+	width: 36px;
+	height: 36px;
 
 	border-radius: 50%;
 
-	margin-top: 0.25rem;
+	margin-top: 2px;
 
-	font-size: 0.85rem;
+	font-size: 12.5px;
 }
 
 .flow-app .message.grouped .avatar {
@@ -84,7 +85,9 @@
 .flow-app .message-header {
 	display: flex;
 	align-items: baseline;
-	gap: 0.5rem;
+	gap: 7px;
+
+	margin-bottom: 2px;
 }
 
 .flow-app .message.grouped .message-header {
@@ -93,7 +96,7 @@
 
 .flow-app .author {
 	font-weight: 600;
-	font-size: 0.9rem;
+	font-size: 13.5px;
 
 	cursor: pointer;
 }
@@ -104,9 +107,10 @@
 }
 
 .flow-app .timestamp {
-	font-size: 0.75rem;
+	font-family: var(--font-mono);
+	font-size: 10px;
 
-	opacity: 0.55;
+	color: hsla(var(--text), 60%);
 }
 
 /* The header row (author/timestamp) and reply preview must not trap
@@ -123,8 +127,9 @@
 }
 
 .flow-app .message .content {
-	font-size: 0.9rem;
-	line-height: 1.4;
+	color: rgba(255, 255, 255, 0.94);
+	font-size: 13.5px;
+	line-height: 1.45;
 	word-wrap: break-word;
 	overflow-wrap: break-word;
 
@@ -138,32 +143,34 @@
 }
 
 .flow-app .mention {
-	background: hsla(var(--text), 12%);
+	background: rgba(255, 255, 255, 0.12);
 
-	border-radius: 0.2rem;
+	border-radius: var(--radius-xs);
 
-	padding: 0 0.15rem;
+	padding: 0 4px;
+
+	font-weight: 600;
 
 	cursor: pointer;
 }
 
 .flow-app .mention:hover {
-	background: hsla(var(--text), 18%);
+	background: rgba(255, 255, 255, 0.2);
 }
 
 .flow-app .message .content blockquote {
-	border-left: 2px solid hsla(var(--text), 25%);
+	border-left: 2px solid rgba(255, 255, 255, 0.28);
+	color: rgba(255, 255, 255, 0.8);
 
-	margin: 0.25rem 0;
-	padding-left: 0.625rem;
+	margin: 4px 0;
+	padding-left: 9px;
 }
 
 .flow-app .message .content .footnote {
-	font-size: 0.9em;
+	color: hsla(var(--text), 60%);
+	font-size: 11.5px;
 
-	margin-top: 0.375rem;
-
-	opacity: 0.8;
+	margin-top: 3px;
 }
 
 .flow-app .message .message-image {
@@ -193,6 +200,7 @@
 }
 
 .flow-app .message-image-failed:hover {
+	background: hsla(var(--text), 8%);
 	color: hsl(var(--text));
 
 	border-color: hsla(var(--text), 50%);
@@ -292,6 +300,8 @@
 
 .flow-app .image-viewer-close:hover {
 	background: hsla(var(--text), 20%);
+	color: hsl(var(--text));
+	border-color: hsla(var(--text), 35%);
 }
 
 .flow-app .emoji {
@@ -325,33 +335,29 @@
 
 	display: flex;
 	align-items: center;
-	gap: 0.35rem;
+	gap: 6px;
 
-	font-size: 0.72rem;
+	color: hsla(var(--text), 60%);
+	font-size: 11.5px;
 
-	color: hsla(var(--text), 55%);
+	border-left: 2px solid hsla(var(--text), 18%);
 
-	border-left: 2px solid hsla(var(--text), 25%);
-	border-radius: 0 0.375rem 0.375rem 0;
-
-	margin-bottom: 0.25rem;
-	padding-left: 0.5rem;
+	margin-bottom: 3px;
+	padding-left: 7px;
 
 	cursor: pointer;
 }
 
 .flow-app .reply:hover {
-	background: hsla(var(--text), 4%);
-
-	color: hsl(var(--text));
+	color: #fff;
 }
 
 .flow-app .reply-icon {
 	display: inline-flex;
 	flex: none;
 
-	width: 14px;
-	height: 14px;
+	width: 12px;
+	height: 12px;
 
 	opacity: 0.75;
 
@@ -419,10 +425,10 @@
 	align-self: center;
 	flex: none;
 
-	width: 0.6875rem;
-	height: 0.6875rem;
+	width: 11px;
+	height: 11px;
 
-	opacity: 0.65;
+	color: hsla(var(--text), 60%);
 }
 
 .flow-app .message-lock svg {
@@ -435,32 +441,34 @@
 	align-items: center;
 	align-self: center;
 
-	font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+	font-family: var(--font-mono);
 	font-size: 9px;
+	letter-spacing: 0.06em;
 
-	border: 1px solid hsla(var(--text), 19%);
-	border-radius: 3px;
+	border: 1px solid hsla(var(--text), 18%);
+	border-radius: var(--radius-xs);
 
 	padding: 0 5px;
 
-	color: hsla(var(--text), 70%);
+	color: rgba(255, 255, 255, 0.78);
 }
 
-/* Ephemeral (board C5): light blue wash on the message body. */
-.flow-app .message.ephemeral .message-body {
-	background: hsla(217, 84%, 56%, 0.1);
+/* Ephemeral/failed: transparent, square, just an inset hairline on the left. */
+.flow-app .message.ephemeral,
+.flow-app .message.failed {
+	border-radius: 0;
+}
 
-	border-radius: 8px;
-
-	padding: 0.5rem 0.7rem;
+.flow-app .message.ephemeral {
+	box-shadow: inset 2px 0 0 rgba(96, 165, 250, 0.75);
 }
 
 .flow-app .attachments {
 	display: flex;
 	flex-direction: column;
-	gap: 0.25rem;
+	gap: 4px;
 
-	margin-top: 0.25rem;
+	margin-top: 4px;
 }
 
 .flow-app .attachments img,
@@ -468,7 +476,7 @@
 	max-width: 400px;
 	max-height: 300px;
 
-	border-radius: 0.5rem;
+	border-radius: var(--radius-sm);
 
 	object-fit: contain;
 }
@@ -477,70 +485,25 @@
 	position: relative;
 
 	display: grid;
-	grid-template-columns: 44px 1fr;
-	align-items: start;
-	gap: 2px 14px;
+	grid-template-columns: 38px minmax(0, 1fr);
+	align-items: center;
+	gap: 10px 12px;
 
-	max-width: 600px;
+	max-width: 500px;
 
-	background: linear-gradient(180deg, hsla(var(--text), 5%), hsla(var(--text), 2%));
+	background: #000;
 
-	border: 1px solid hsla(var(--text), 12%);
-	border-radius: 14px;
+	border: 1px solid hsla(var(--text), 18%);
+	border-radius: var(--radius-sm);
 
-	padding: 16px;
+	margin-top: 6px;
+	padding: 12px 14px;
 
-	transition: border-color 0.2s ease;
+	transition: border-color 0.15s ease;
 }
 
 .flow-app .file-card:hover {
-	border-color: hsla(var(--text), 30%);
-}
-
-/* Corner ticks kept from the board (C6). */
-.flow-app .file-card-tick {
-	position: absolute;
-
-	width: 10px;
-	height: 10px;
-
-	border-color: hsla(var(--text), 30%);
-	border-style: solid;
-	border-width: 0;
-
-	pointer-events: none;
-}
-
-.flow-app .file-card-tick.tl {
-	top: 6px;
-	left: 6px;
-
-	border-top-width: 1px;
-	border-left-width: 1px;
-}
-
-.flow-app .file-card-tick.tr {
-	top: 6px;
-	right: 6px;
-
-	border-top-width: 1px;
-	border-right-width: 1px;
-}
-
-.flow-app .file-card-tick.bl {
-	bottom: 6px;
-	left: 6px;
-
-	border-bottom-width: 1px;
-	border-left-width: 1px;
-}
-
-.flow-app .file-card-tick.br {
-	bottom: 6px;
-	right: 6px;
-
-	border-bottom-width: 1px;
-	border-right-width: 1px;
+	border-color: rgba(255, 255, 255, 0.34);
 }
 
 .flow-app .file-card-icon {
@@ -551,16 +514,21 @@
 	justify-content: center;
 	align-items: center;
 
-	width: 44px;
-	height: 44px;
+	flex: none;
 
-	background: hsla(var(--text), 8%);
+	width: 38px;
+	height: 38px;
 
-	font-size: 11px;
+	background: hsla(var(--text), 6%);
+
+	color: #fff;
+	font-family: var(--font-mono);
+	font-size: 10px;
 	font-weight: 800;
+	letter-spacing: 0.04em;
 
-	border: 1px solid hsla(var(--text), 15%);
-	border-radius: 11px;
+	border: 1px solid hsla(var(--text), 18%);
+	border-radius: var(--radius-xs);
 }
 
 .flow-app .file-card-main {
@@ -575,15 +543,24 @@
 	align-items: baseline;
 	gap: 8px;
 
-	font-size: 15px;
+	font-size: 13.5px;
 	font-weight: 700;
 	line-height: 1.25;
 
-	overflow-wrap: anywhere;
+	overflow: hidden;
+}
+
+.flow-app .file-card-filename {
+	min-width: 0;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: hidden;
 }
 
 .flow-app .file-card-size {
-	font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+	font-family: var(--font-mono);
 	font-size: 11px;
 	font-weight: 400;
 
@@ -593,13 +570,17 @@
 }
 
 .flow-app .file-card-meta {
-	font-size: 12px;
+	font-family: var(--font-mono);
+	font-size: 10.5px;
 
-	color: hsla(var(--text), 55%);
+	color: hsla(var(--text), 60%);
 
 	margin-top: 2px;
 
-	overflow-wrap: anywhere;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: hidden;
 }
 
 .flow-app .file-card-foot {
@@ -607,25 +588,32 @@
 
 	display: flex;
 	align-items: center;
-	justify-content: flex-end;
-	gap: 8px;
+	flex-wrap: wrap;
+	gap: 6px;
 
-	border-top: 1px solid hsla(var(--text), 8%);
+	border-top: 1px solid hsla(var(--text), 10%);
 
-	margin-top: 12px;
-	padding-top: 12px;
+	margin-top: 10px;
+	padding-top: 10px;
 }
 
 .flow-app .file-card-download,
 .flow-app .file-card-copy {
-	font-size: 12px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+
+	min-height: 26px;
+
+	font-size: 11px;
 	font-weight: 600;
 	line-height: 1.2;
 	text-decoration: none;
 
-	border-radius: 8px;
+	border-radius: var(--radius-sm);
 
-	padding: 6px 12px;
+	margin: 0;
+	padding: 0 9px;
 
 	cursor: pointer;
 }
@@ -636,12 +624,18 @@
 	color: hsl(var(--background));
 
 	border: 1px solid hsl(var(--text));
-	border-bottom: 1px solid hsl(var(--text));
+	margin: 0;
 }
 
 .flow-app .file-card-download:hover {
 	background: #ccc;
+	color: hsl(var(--background));
 	border-color: #ccc;
+}
+
+.flow-app .file-card-download:disabled {
+	opacity: 0.6;
+	cursor: wait;
 }
 
 .flow-app .file-card-copy {
@@ -655,6 +649,8 @@
 }
 
 .flow-app .file-card-copy:hover {
+	background: hsla(var(--text), 8%);
+	color: hsl(var(--text));
 	border-color: hsla(var(--text), 50%);
 }
 
@@ -662,50 +658,56 @@
 .flow-app .reactions {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0.35rem;
+	gap: 5px;
 
-	margin-top: 0.35rem;
+	margin-top: 5px;
 }
 
 .flow-app .reaction {
 	display: inline-flex;
 	align-items: center;
-	gap: 0.3rem;
+	gap: 5px;
 
-	background: hsla(var(--text), 6%);
+	background: hsla(var(--text), 3%);
 
-	font-size: 0.8rem;
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 12px;
 
 	border: 1px solid hsla(var(--text), 10%);
-	border-radius: 0.5rem;
+	border-radius: var(--radius-sm);
 
 	/* Same leaked host button margin as .message-action below. */
 	margin: 0;
-	padding: 0.1rem 0.45rem;
+	padding: 2px 8px;
 
 	cursor: pointer;
+
+	transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
-.flow-app .reaction.selected {
-	background: hsla(var(--accent), 20%);
+.flow-app .reaction:hover {
+	background: hsla(var(--text), 5%);
+	color: #fff;
+	border-color: hsla(var(--text), 18%);
+}
 
-	border-color: hsla(var(--accent), 40%);
+.flow-app .reaction.selected,
+.flow-app .reaction.selected:hover {
+	background: rgba(255, 255, 255, 0.16);
+	color: #fff;
+
+	border-color: rgba(255, 255, 255, 0.45);
 }
 
 .flow-app .message .content .edited {
-	font-size: 0.7rem;
-
-	opacity: 0.55;
+	color: hsla(var(--text), 60%);
+	font-size: 11px;
 }
 
-/* Failed (board C5): light red wash on the message body, like the
-   ephemeral wash but in the error tint. */
-.flow-app .message.failed .message-body {
-	background: hsla(var(--error), 9%);
-
-	border-radius: 8px;
-
-	padding: 0.5rem 0.7rem;
+/* Failed: same hairline-only treatment as ephemeral, in error red. */
+.flow-app .message.failed {
+	box-shadow: inset 2px 0 0 #e5484d;
 }
 
 .flow-app .send-failed {
@@ -748,6 +750,7 @@
 
 .flow-app .send-failed-action.primary:hover {
 	background: #ccc;
+	color: hsl(var(--background));
 	border-color: #ccc;
 }
 
@@ -761,12 +764,15 @@
 }
 
 .flow-app .send-failed-action.ghost:hover {
+	background: transparent;
+	color: hsla(var(--text), 80%);
+	border-color: transparent;
 	text-decoration: underline;
 	text-underline-offset: 3px;
 }
 
 .flow-app .send-failed-detail {
-	font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+	font-family: var(--font-mono);
 	font-size: 10px;
 
 	color: hsla(var(--text), 55%);
@@ -785,23 +791,29 @@
 
 .flow-app .message-actions {
 	display: flex;
-	gap: 0.15rem;
+	align-items: center;
+	gap: 2px;
 
 	position: absolute;
-	top: 0.35rem;
-	right: 0.75rem;
+	top: -10px;
+	right: 10px;
 
-	background: hsl(var(--background-front));
+	background: #000;
 
-	border: var(--line);
-	border-radius: 0.5rem;
+	border: var(--line-strong);
+	border-radius: var(--radius-sm);
 
-	padding: 0.1rem;
+	padding: 2px;
 
 	opacity: 0;
 	visibility: hidden;
+	pointer-events: none;
 
-	transition: opacity 0.15s ease-in-out, visibility 0.15s;
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.8);
+
+	transform: translateY(2px);
+
+	transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s;
 
 	z-index: 2;
 }
@@ -809,14 +821,23 @@
 .flow-app .message:hover .message-actions,
 .flow-app .message:focus-within .message-actions {
 	opacity: 1;
-
 	visibility: visible;
+	pointer-events: auto;
+	transform: none;
 }
 
 .flow-app .message-action {
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
+
+	height: 24px;
+	min-width: 24px;
+
 	background: transparent;
 
-	font-size: 0.75rem;
+	color: hsla(var(--text), 60%);
+	font-size: 12px;
 	/* The host Website's button.css leaks margin: 0.5rem 0 and a 1.6
 	   line-height onto every <button> inside .flow-app; neither is
 	   overridden by the rules above, so the hover bar gains ~1rem of
@@ -824,16 +845,34 @@
 	line-height: 1.2;
 
 	border: none;
-	border-radius: 0.35rem;
+	border-radius: var(--radius-xs);
 
 	margin: 0;
-	padding: 0.2rem 0.4rem;
+	padding: 0 5px;
 
 	cursor: pointer;
 }
 
+.flow-app .message-action svg {
+	display: block;
+
+	width: 13px;
+	height: 13px;
+}
+
 .flow-app .message-action:hover {
-	background: hsla(var(--text), 12%);
+	background: hsla(var(--text), 6%);
+	color: #fff;
+	border-color: transparent;
+}
+
+.flow-app .message-action-sep {
+	width: 1px;
+	height: 14px;
+
+	background: hsla(var(--text), 10%);
+
+	margin: 0 2px;
 }
 
 .flow-app .history-start {
@@ -845,7 +884,7 @@
 	padding: 1rem;
 
 	/* Empty state on the dot grid (board C11). */
-	background-color: #050607;
+	background-color: hsl(var(--background));
 	background-image: radial-gradient(hsla(var(--text), 8%) 1px, transparent 1px);
 	background-size: 22px 22px;
 }

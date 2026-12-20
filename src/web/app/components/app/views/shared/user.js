@@ -53,10 +53,10 @@ export const presenceDot = (state) => {
 	if (resolved === "unavailable") {
 		const svgNS = "http://www.w3.org/2000/svg";
 		const svg = document.createElementNS(svgNS, "svg");
-		svg.setAttribute("viewBox", "0 0 24 24");
+		svg.setAttribute("viewBox", "3.2 3.4 17.4 17.4");
 		svg.setAttribute("aria-hidden", "true");
 		const path = document.createElementNS(svgNS, "path");
-		path.setAttribute("d", "M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.8 7.8 0 0 0 10.5 10.5Z");
+		path.setAttribute("d", "M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z");
 		svg.append(path);
 		dot.append(svg);
 	}

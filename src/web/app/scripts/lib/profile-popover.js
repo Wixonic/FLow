@@ -22,9 +22,11 @@ const linkify = (text) => text
 	.replaceAll("&", "&amp;")
 	.replaceAll("<", "&lt;")
 	.replaceAll(">", "&gt;")
-	.replace(/((?:https?:\/\/|www\.)[^\s<]+)/g, (url) => {
+	.replaceAll('"', "&quot;")
+	.replace(/((?:https?:\/\/|www\.)[^\s<]+)/g, (match) => {
+		const url = match.replace(/[.,;:!?]+$/, "");
 		const href = url.startsWith("www.") ? `https://${url}` : url;
-		return `<a class="unlink" href="${href}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+		return `<a class="unlink" href="${href}" target="_blank" rel="noopener noreferrer">${url}</a>${match.slice(url.length)}`;
 	});
 
 let currentClose = null;
@@ -54,30 +56,18 @@ export const openProfilePopover = async ({ anchor, userId, roomId }) => {
 	let record = null;
 
 	const banner = element("div", "profile-popover-banner");
-	if (record?.bannerMxc) {
-		try {
-			const img = element("img", "profile-popover-banner-img");
-			img.src = client.mxcUrlToHttp(record.bannerMxc, 640, 170, "crop", false, false, true);
-			img.alt = "";
-			banner.append(img);
-		} catch {
-			banner.style.background = record.gradient ? `linear-gradient(100deg, ${record.gradient[0]}, ${record.gradient[1]})` : "";
-		}
-	} else {
-		const hue = hueOf(user.id);
-		banner.style.background = record?.gradient
-			? `linear-gradient(100deg, ${record.gradient[0]}, ${record.gradient[1]})`
-			: `linear-gradient(100deg, hsl(${hue} 38% 26%), hsl(${(hue + 50) % 360} 38% 20%))`;
-	}
+	const hue = hueOf(user.id);
+	banner.style.background = `linear-gradient(100deg, hsl(${hue} 38% 26%), hsl(${(hue + 50) % 360} 38% 20%))`;
 	root.append(banner);
 
 	const body = element("div", "profile-popover-body");
+	const avatarShell = element("div", "profile-popover-av-shell");
 	const avatar = userAvatar(user);
 	avatar.classList.add("profile-popover-avatar");
-	body.append(avatar);
+	avatarShell.append(avatar);
+	body.append(avatarShell);
 
 	const name = element("div", "profile-popover-name", user.name);
-	if (record?.nameColour) name.style.color = record.nameColour;
 	body.append(name, element("div", "profile-popover-handle", userId));
 
 	if (user.powerLevel >= 100 || user.ghost) {
@@ -120,12 +110,23 @@ export const openProfilePopover = async ({ anchor, userId, roomId }) => {
 
 	root.append(body);
 
-	const rect = anchor.getBoundingClientRect();
-	const width = Math.min(320, window.innerWidth - 16);
-	root.style.left = `${Math.max(8, Math.min(rect.right + 8, window.innerWidth - width - 8))}px`;
-	root.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - 420))}px`;
+	const positionPopover = () => {
+		const rect = anchor.getBoundingClientRect();
+		const width = Math.min(320, window.innerWidth - 16);
+		const height = root.offsetHeight || 280;
+		const fitsRight = rect.right + 8 + width <= window.innerWidth - 8;
+		const fitsLeft = rect.left - 8 - width >= 8;
+		const left = fitsRight
+			? rect.right + 8
+			: fitsLeft
+				? rect.left - width - 8
+				: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+		root.style.left = `${left}px`;
+		root.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - height - 8))}px`;
+	};
 
 	(document.querySelector(".flow-app") ?? document.body).append(root);
+	positionPopover();
 
 	const onOutside = (event) => {
 		if (!root.contains(event.target) && !anchor.contains(event.target)) closeProfilePopover();
@@ -175,13 +176,25 @@ export const openProfilePopover = async ({ anchor, userId, roomId }) => {
 			const about = element("div", "profile-popover-about");
 			about.innerHTML = renderFlowAbout(record.about);
 			body.insertBefore(about, actions);
+			// Long About excerpts collapse to 54px with a Read more toggle.
+			if (about.scrollHeight > 56) {
+				const more = element("button", "profile-popover-more", "Read more");
+				more.type = "button";
+				more.addEventListener("click", () => {
+					const expanded = about.classList.toggle("expanded");
+					more.textContent = expanded ? "Show less" : "Read more";
+					positionPopover();
+				});
+				body.insertBefore(more, actions);
+			}
 		}
 
-		if (record?.publicPage) {
+		if (record?.publicPage && userId.includes(":")) {
 			const localpart = userId.replace(/^@/, "").split(":")[0];
 			const server = userId.split(":").slice(1).join(":");
+			const scheme = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(server) ? "http:" : "https:";
 			const page = element("a", "button profile-popover-page", "Public page");
-			page.href = `https://${server}/user/${encodeURIComponent(localpart)}`;
+			page.href = `${scheme}//${server}/user/${encodeURIComponent(localpart)}`;
 			page.target = "_blank";
 			page.rel = "noopener noreferrer";
 			actions.append(page);
@@ -203,5 +216,6 @@ export const openProfilePopover = async ({ anchor, userId, roomId }) => {
 		if (!root.isConnected) return;
 		record = profiles.get(userId) ?? null;
 		applyRecord();
+		positionPopover();
 	}).catch(() => {});
 };

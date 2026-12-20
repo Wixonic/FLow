@@ -5,9 +5,13 @@
 	<h1 class="location">FLow</h1>
 
 	<aside class="state" id="connection-state">
-		<button class="server-logo unknown" id="server-logo" type="button" aria-disabled="true" aria-label="FLow server" title="FLow">F</button>
-		<span class="sep">•</span>
-		<span class="host" id="server-host">flow.wixonic.fr</span>
+		<button class="server-logo unknown" id="server-logo" type="button" aria-disabled="true" aria-label="FLow server" title="FLow">
+			<span class="mark" aria-hidden="true">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 4h14M5 12h10M5 4v16" /></svg>
+			</span>
+			<span class="sep">•</span>
+			<span class="host" id="server-host">flow.wixonic.fr</span>
+		</button>
 		<div class="disconnect-pop" id="disconnect-pop" hidden>
 			<b>Disconnected</b> from <span id="disconnect-host">flow.wixonic.fr</span>
 			<div class="mono">RETRYING • your messages stay queued</div>
@@ -22,12 +26,12 @@
 		<span class="faq-path mono" id="faq-path">flow.wixonic.fr/features • public page, rendered in-app</span>
 		<button class="faq-close" id="faq-close" type="button">Close</button>
 	</div>
-	<ul>
-		<li><b>Customizable profile</b>: name colour, banner, gradient, bio, About me, public page.</li>
-		<li><b>Rich presence</b>: status and custom status (activities later).</li>
-		<li><b>FLow Files (FIFO)</b>: big files by public link, expiry that cannot be bypassed, re-request from a client.</li>
-		<li><b>FLow AI (soon)</b>: your agent ghost, private space above DMs, side panel.</li>
-	</ul>
+	<div class="faq-grid">
+		<div class="faq-card"><b>Custom profile</b><span>Name colour, banner, gradient, bio, About &amp; public page.</span></div>
+		<div class="faq-card"><b>Rich presence</b><span>Status states &amp; custom status (activities planned).</span></div>
+		<div class="faq-card"><b>FLow Files (FIFO)</b><span>Large public links, non-bypassable expiry, client re-host.</span></div>
+		<div class="faq-card"><b>FLow AI (soon)</b><span>Private ghost companion, DM space &amp; side panel.</span></div>
+	</div>
 </section>
 
 <nav class="sidebar" aria-label="Spaces">
@@ -55,15 +59,15 @@
 <div class="you-bar">
 
 	<div class="avatar">
-		<span class="avatar-fallback" id="self-avatar">W</span>
-		<span class="presence online" id="self-presence"></span>
+		<span class="avatar-fallback" id="self-avatar"></span>
+		<span class="presence offline" id="self-presence"></span>
 	</div>
 
 	<div class="state">
 
-		<div class="name" id="self-name">Wixonic</div>
+		<div class="name" id="self-name"></div>
 
-		<div class="status" id="self-status">@wixonic:flow.wixonic.fr</div>
+		<div class="status" id="self-status"></div>
 
 	</div>
 

@@ -9,23 +9,22 @@
 	justify-content: center;
 	align-items: center;
 
-	background: #000;
+	/* Obsidian Precision starfield stage. */
+	background:
+		radial-gradient(1px 1px at 14% 22%, rgba(255, 255, 255, 0.65), transparent),
+		radial-gradient(1px 1px at 28% 72%, rgba(255, 255, 255, 0.45), transparent),
+		radial-gradient(1.2px 1.2px at 42% 38%, rgba(255, 255, 255, 0.7), transparent),
+		radial-gradient(1px 1px at 56% 18%, rgba(255, 255, 255, 0.5), transparent),
+		radial-gradient(1.2px 1.2px at 72% 64%, rgba(255, 255, 255, 0.65), transparent),
+		radial-gradient(1px 1px at 84% 28%, rgba(255, 255, 255, 0.4), transparent),
+		radial-gradient(1px 1px at 91% 81%, rgba(255, 255, 255, 0.55), transparent),
+		radial-gradient(1px 1px at 18% 88%, rgba(255, 255, 255, 0.4), transparent),
+		radial-gradient(1px 1px at 63% 90%, rgba(255, 255, 255, 0.35), transparent),
+		#000;
 
-	padding: 1rem;
+	padding: 24px;
 
 	overflow-y: auto;
-}
-
-.flow-app .auth-bg {
-	position: absolute;
-	inset: 0;
-
-	width: 100%;
-	height: 100%;
-
-	object-fit: cover;
-
-	pointer-events: none;
 }
 
 .flow-app .auth-card {
@@ -34,137 +33,204 @@
 
 	display: flex;
 	flex-direction: column;
-	gap: 0.75rem;
+	gap: 12px;
 
-	width: min(21rem, 100%);
+	width: 100%;
+	max-width: 344px;
+
+	background: rgba(0, 0, 0, 0.72);
+	backdrop-filter: blur(16px);
+	-webkit-backdrop-filter: blur(16px);
+
+	border: var(--line-strong);
+	border-radius: var(--radius-lg);
+
+	padding: 22px;
+
+	box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+}
+
+.flow-app .auth-heading {
+	text-align: center;
 }
 
 .flow-app .auth-brand {
-	text-align: center;
-
-	font-size: 1.5rem;
+	font-size: 19px;
 	font-weight: 700;
+	letter-spacing: 0.01em;
+	line-height: 1.25;
 }
 
 .flow-app .auth-title {
-	margin: 0;
+	margin: 2px 0 0;
+	padding: 0;
 
-	text-align: center;
-
-	font-size: 1rem;
-	font-weight: 600;
+	color: hsla(var(--text), 60%);
+	font-size: 12.5px;
+	font-weight: 400;
+	line-height: 1.35;
 }
 
 .flow-app .auth-error {
-	border: 1px solid hsla(var(--text), 45%);
-	border-radius: 0.5rem;
+	background: rgba(229, 72, 77, 0.12);
 
-	background: hsla(var(--text), 10%);
+	color: #ffb3ac;
+	font-size: 12px;
 
-	padding: 0.625rem 1rem;
+	border: 1px solid rgba(229, 72, 77, 0.45);
+	border-radius: var(--radius-sm);
 
-	font-size: 0.85rem;
+	padding: 8px 10px;
+}
+
+.flow-app .auth-error[hidden] {
+	display: none;
 }
 
 .flow-app .auth-field {
 	display: flex;
 	flex-direction: column;
-	gap: 0.375rem;
+	gap: 4px;
 
-	font-size: 0.75rem;
-	font-weight: 600;
+	font-size: 12px;
+	font-weight: 400;
 }
 
 .flow-app .auth-field[hidden] {
 	display: none;
 }
 
-.flow-app .auth-field > span {
-	opacity: 0.6;
+.flow-app .auth-label {
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 10px;
+	font-weight: 400;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
 }
 
 .flow-app .auth-servers {
-	gap: 0.5rem;
+	gap: 6px;
+}
+
+/* Segmented homeserver control: equal-width buttons, white active state. */
+.flow-app .auth-server-seg {
+	display: inline-flex;
+
+	width: 100%;
+
+	background: hsla(var(--text), 3%);
+
+	border: var(--line);
+	border-radius: var(--radius-sm);
+
+	overflow: hidden;
 }
 
 .flow-app .auth-server {
 	display: flex;
-	align-items: center;
-	gap: 0.625rem;
-
-	font-size: 0.9rem;
-	font-weight: 400;
+	flex: 1;
+	min-width: 0;
 
 	cursor: pointer;
 }
 
 .flow-app .auth-server input {
-	appearance: none;
+	position: absolute;
 
-	width: 1rem;
-	height: 1rem;
+	width: 1px;
+	height: 1px;
 
-	margin: 0;
+	opacity: 0;
 
-	border: 1px solid hsla(var(--text), 45%);
-	border-radius: 50%;
-
-	background: transparent;
-
-	cursor: pointer;
+	pointer-events: none;
 }
 
-.flow-app .auth-server input:checked {
-	border-color: hsl(var(--text));
+.flow-app .auth-server span {
+	display: flex;
+	flex: 1;
+	justify-content: center;
+	align-items: center;
 
-	background: radial-gradient(circle, hsl(var(--text)) 0 0.2rem, transparent 0.25rem);
+	min-width: 0;
+	height: 30px;
+
+	color: hsla(var(--text), 60%);
+	font-size: 11.5px;
+	font-weight: 600;
+
+	padding: 0 8px;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: hidden;
+
+	transition: background 0.15s ease, color 0.15s ease;
 }
 
-.flow-app .auth-server input:focus-visible {
-	outline: 2px solid hsl(var(--text));
-	outline-offset: 2px;
+.flow-app .auth-server:hover span {
+	background: hsla(var(--text), 6%);
+	color: #fff;
+}
+
+.flow-app .auth-server input:checked + span {
+	background: #fff;
+	color: #000;
+	font-weight: 700;
+}
+
+.flow-app .auth-server input:focus-visible + span {
+	outline: 2px solid hsla(var(--accent), 70%);
+	outline-offset: -2px;
 }
 
 .flow-app .auth-text-input {
-	backdrop-filter: blur(4px);
-	-webkit-backdrop-filter: blur(4px);
+	width: 100%;
 
-	background: hsla(var(--text), 8%);
+	background: hsla(var(--text), 3%);
 
-	color: hsl(var(--text));
+	color: #fff;
 	color-scheme: dark;
 	font-family: inherit;
-	font-size: 0.9rem;
+	font-size: 13px;
+	font-weight: 400;
 
-	border: 1px solid hsla(var(--text), 22%);
-	border-radius: 0.5rem;
+	border: var(--line-strong);
+	border-radius: var(--radius-sm);
 
-	padding: 0.625rem 1rem;
+	margin: 0;
+	padding: 7px 10px;
+
+	outline: none;
+
+	transition: border-color 0.14s ease, background 0.14s ease;
 
 	-webkit-user-select: text;
 	user-select: text;
 }
 
 .flow-app .auth-text-input:focus {
-	border-color: hsl(var(--text));
-
-	background: hsla(var(--text), 12%);
-
-	outline: none;
+	background: hsla(var(--text), 6%);
+	border-color: hsla(var(--text), 55%);
 }
 
 .flow-app .auth-text-input[hidden] {
 	display: none;
 }
 
+.flow-app .auth-custom-input {
+	margin-top: 6px;
+}
+
 .flow-app .auth-text-input::placeholder {
-	color: hsla(var(--text), 55%);
+	color: hsla(var(--text), 40%);
 }
 
 /* Safari/WebKit (and Chromium) paint autofilled fields with a UA
    background in !important, so plain `background-color` loses. Cover it
    with a huge opaque inset shadow matching the field's own composited
-   background (8% white over the black backdrop) — a transparent shadow
+   background (3% white over the black backdrop) — a transparent shadow
    does not reliably cover it on iOS Safari — and restore the text colour
    with -webkit-text-fill-color, which the UA also overrides. The very
    long background transition is only insurance against the UA paint
@@ -175,12 +241,12 @@
 .flow-app .auth-text-input:-webkit-autofill:hover,
 .flow-app .auth-text-input:-webkit-autofill:focus,
 .flow-app .auth-text-input:-webkit-autofill:active {
-	-webkit-text-fill-color: hsl(var(--text)) !important;
+	-webkit-text-fill-color: #fff !important;
 
-	-webkit-box-shadow: 0 0 0 100px color-mix(in srgb, hsl(var(--background)) 92%, hsl(var(--text)) 8%) inset !important;
-	box-shadow: 0 0 0 100px color-mix(in srgb, hsl(var(--background)) 92%, hsl(var(--text)) 8%) inset !important;
+	-webkit-box-shadow: 0 0 0 100px color-mix(in srgb, #000 97%, #fff 3%) inset !important;
+	box-shadow: 0 0 0 100px color-mix(in srgb, #000 97%, #fff 3%) inset !important;
 
-	caret-color: hsl(var(--text));
+	caret-color: #fff;
 
 	transition: background-color 5000s ease-in-out 0s;
 }
@@ -189,52 +255,64 @@
 .flow-app .auth-text-input:autofill:hover,
 .flow-app .auth-text-input:autofill:focus,
 .flow-app .auth-text-input:autofill:active {
-	-webkit-text-fill-color: hsl(var(--text)) !important;
+	-webkit-text-fill-color: #fff !important;
 
-	-webkit-box-shadow: 0 0 0 100px color-mix(in srgb, hsl(var(--background)) 92%, hsl(var(--text)) 8%) inset !important;
-	box-shadow: 0 0 0 100px color-mix(in srgb, hsl(var(--background)) 92%, hsl(var(--text)) 8%) inset !important;
+	-webkit-box-shadow: 0 0 0 100px color-mix(in srgb, #000 97%, #fff 3%) inset !important;
+	box-shadow: 0 0 0 100px color-mix(in srgb, #000 97%, #fff 3%) inset !important;
 
-	caret-color: hsl(var(--text));
+	caret-color: #fff;
 
 	transition: background-color 5000s ease-in-out 0s;
 }
 
-/* `@localpart:domain` — the `@` prefix and `:domain` suffix are shown in
-   placeholder-grey so the user only types the localpart; the full User ID
-   is assembled on submit. Affixes hide once typed/pasted by hand. */
-.flow-app .auth-field > .auth-user-id {
-	opacity: 1;
-}
-
+/* `@localpart:domain` — the `@` prefix and `:domain` suffix sit in the
+   mono dim affix style; the input hugs typed text and clamps to the
+   space left, the suffix truncates with ellipsis. */
 .flow-app .auth-user-id {
 	display: flex;
 	align-items: center;
 
-	backdrop-filter: blur(4px);
-	-webkit-backdrop-filter: blur(4px);
+	min-width: 0;
+	overflow: hidden;
 
-	background: hsla(var(--text), 8%);
+	background: hsla(var(--text), 3%);
 
-	border: 1px solid hsla(var(--text), 22%);
-	border-radius: 0.5rem;
+	border: var(--line-strong);
+	border-radius: var(--radius-sm);
 
-	padding: 0.625rem 1rem;
+	padding: 7px 10px;
+
+	transition: border-color 0.14s ease, background 0.14s ease;
 }
 
 .flow-app .auth-user-id:focus-within {
-	border-color: hsl(var(--text));
-
-	background: hsla(var(--text), 12%);
+	background: hsla(var(--text), 6%);
+	border-color: hsla(var(--text), 55%);
 }
 
 .flow-app .auth-user-id-affix {
-	flex-shrink: 0;
+	flex: 0 0 auto;
 
-	color: hsla(var(--text), 55%);
-	font-size: 0.9rem;
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 12.5px;
+	font-weight: 400;
+
+	white-space: nowrap;
 
 	-webkit-user-select: none;
 	user-select: none;
+}
+
+/* The domain suffix gives way first (ellipsis) when the ID is long. */
+.flow-app .auth-user-id-affix:last-child {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 55%;
+
+	text-overflow: ellipsis;
+
+	overflow: hidden;
 }
 
 .flow-app .auth-user-id-affix[hidden] {
@@ -243,62 +321,101 @@
 
 .flow-app .auth-user-id-input {
 	flex: 0 1 auto;
-	min-width: 0;
+	min-width: 44px;
+	max-width: 55%;
 
 	appearance: none;
-	-webkit-appearance: none;
-
-	backdrop-filter: none;
-	-webkit-backdrop-filter: none;
 
 	background: transparent;
 	background-image: none;
 
 	border: none;
+	border-radius: 0;
 
+	margin: 0;
 	padding: 0;
+
+	line-height: 1.45;
+
+	text-overflow: ellipsis;
+
+	overflow-x: auto;
 }
 
 .flow-app .auth-user-id-input:focus {
 	background: transparent;
+	border: none;
 }
 
 .flow-app .auth-submit {
-	width: 100%;
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
 
-	background: hsl(var(--text));
+	width: 100%;
+	height: 34px;
+
+	background: #fff;
 
 	color: #000;
 	font-family: inherit;
-	font-size: 0.9rem;
+	font-size: 12.5px;
 	font-weight: 700;
 
-	border: 1px solid hsl(var(--text));
-	border-radius: 0.5rem;
+	border: 1px solid #fff;
+	border-radius: var(--radius-sm);
 
-	padding: 0.625rem 1rem;
+	margin: 4px 0 0;
+	padding: 0 12px;
 
-	margin-top: 0.25rem;
+	cursor: pointer;
+
+	transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.flow-app .auth-submit:hover {
+	background: #ccc;
+	color: #000;
+	border-color: #ccc;
+}
+
+.flow-app .auth-submit:active {
+	transform: scale(0.98);
 }
 
 .flow-app .auth-submit:disabled {
-	opacity: 0.6;
+	opacity: 0.55;
+
+	cursor: not-allowed;
 }
 
 .flow-app .auth-toggle {
-	background: none;
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
 
-	color: hsl(var(--text));
+	width: 100%;
+	height: 30px;
+
+	background: transparent;
+
+	color: hsla(var(--text), 60%);
 	font-family: inherit;
-	font-size: 0.85rem;
+	font-size: 12px;
+	font-weight: 600;
 
-	border: none;
+	border: 1px solid transparent;
+	border-radius: var(--radius-sm);
 
-	padding: 0.25rem;
+	margin: 0;
+	padding: 0 8px;
 
-	opacity: 0.65;
+	cursor: pointer;
+
+	transition: background 0.14s ease, color 0.14s ease;
 }
 
 .flow-app .auth-toggle:hover {
-	opacity: 1;
+	background: hsla(var(--text), 3%);
+	color: #fff;
 }

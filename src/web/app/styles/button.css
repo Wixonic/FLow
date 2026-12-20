@@ -1,9 +1,13 @@
-.flow-app button {
+.flow-app button,
+.flow-app .button {
+	margin: 0;
+
 	cursor: pointer;
 }
 
 /* The Website shared button.css scales every button on hover; FLow
    never scales (buttons or space icons). */
-.flow-app button:hover {
+.flow-app button:hover,
+.flow-app .button:hover {
 	transform: none;
 }

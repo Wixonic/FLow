@@ -1,7 +1,9 @@
 .flow-app .you-bar {
 	display: grid;
-	grid-template-columns: 2.5rem minmax(0, 1fr) 2.375rem;
-	grid-template-rows: 2.5rem;
+	grid-template-columns: 2.25rem minmax(0, 1fr) 2.25rem;
+	grid-template-rows: 1fr;
+	align-items: center;
+	column-gap: 0.625rem;
 
 	position: fixed;
 	bottom: 0.5rem;
@@ -10,20 +12,21 @@
 	width: var(--you-bar-width);
 	height: var(--you-bar-height);
 
-	background: hsla(var(--background-front), 40%);
-	backdrop-filter: blur(0.2rem) grayscale(0.5) brightness(0.25);
+	background: hsla(var(--background-front), 88%);
+	backdrop-filter: blur(0.625rem);
 
-	border: var(--line);
-	border-radius: 1.75rem;
+	border: 1px solid hsla(var(--text), 18%);
+	border-radius: 999px;
 
-	box-shadow: 0 -0.5rem 1.5rem hsla(var(--background), 70%),
-		0 0.5rem 1rem hsl(var(--background));
+	box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.85);
 
-	overflow: visible;
+	/* Nothing may spill outside the pill: long names/handles ellipsize
+	   inside the text column instead. */
+	overflow: hidden;
 
-	padding: 0.5rem;
+	padding: 0 0.5rem;
 
-	z-index: 1;
+	z-index: 2;
 }
 
 .flow-app .you-bar .avatar {
@@ -32,12 +35,12 @@
 
 	position: relative;
 
-	width: 2.5rem;
-	height: 2.5rem;
+	width: 2.25rem;
+	height: 2.25rem;
 
 	overflow: visible;
 
-	font-size: 1.1rem;
+	font-size: 1rem;
 }
 
 .flow-app .you-bar .state {
@@ -46,7 +49,11 @@
 
 	display: grid;
 	grid-template-columns: 1fr;
-	grid-template-rows: repeat(2, 1.25rem);
+	/* Natural text rows, centred as a block: the name never touches the
+	   pill border and the handle never spills below it. */
+	grid-template-rows: auto auto;
+	align-content: center;
+	row-gap: 1px;
 
 	width: 100%;
 	height: 100%;
@@ -55,7 +62,7 @@
 	   ellipsize instead of running under the settings button. */
 	min-width: 0;
 
-	margin-left: 0.5rem;
+	margin-left: 0;
 
 	white-space: nowrap;
 }
@@ -63,7 +70,9 @@
 .flow-app .you-bar .state .name {
 	min-width: 0;
 
+	font-size: 0.8125rem;
 	font-weight: 700;
+	line-height: 1.2;
 
 	text-overflow: ellipsis;
 
@@ -73,7 +82,9 @@
 .flow-app .you-bar .state .status {
 	min-width: 0;
 
-	font-size: 0.75rem;
+	font-family: var(--font-mono);
+	font-size: 0.625rem;
+	line-height: 1.25;
 
 	opacity: 0.6;
 
@@ -103,15 +114,15 @@
 
 	position: relative;
 
-	width: 2.375rem;
-	height: 2.375rem;
+	width: 2.25rem;
+	height: 2.25rem;
 
 	background: transparent;
 
-	font-size: 1.25rem;
+	font-size: 1.125rem;
 	font-weight: 600;
 
-	border: none;
+	border: 1px solid transparent;
 	border-radius: 50%;
 
 	margin: 0;
@@ -119,11 +130,13 @@
 
 	opacity: 0.9;
 
-	transition: background 0.15s ease-in-out, transform 0.15s ease-in-out, opacity 0.15s ease-in-out;
+	transition: background 0.15s ease-in-out, border-color 0.15s ease-in-out, transform 0.15s ease-in-out, opacity 0.15s ease-in-out;
 }
 
 .flow-app .you-bar .toolbar button:hover {
-	background: hsla(var(--text), 10%);
+	background: hsla(var(--text), 8%);
+	color: hsl(var(--text));
+	border-color: hsla(var(--text), 12%);
 
 	opacity: 1;
 }
@@ -133,13 +146,15 @@
 }
 
 .flow-app .you-bar .toolbar button .icon {
-	width: 1.25rem;
-	height: 1.25rem;
+	width: 1.125rem;
+	height: 1.125rem;
 }
 
 
 @media (max-width: 38rem) {
 	.flow-app .you-bar {
-		width: min(21rem, calc(100vw - 1rem));
+		left: calc(var(--rail-width) + 0.5rem);
+
+		width: calc(100vw - var(--rail-width) - 1rem);
 	}
 }

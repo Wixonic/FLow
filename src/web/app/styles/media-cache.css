@@ -1,8 +1,8 @@
 dialog.media-cache-dialog {
 	/* Fallbacks mirror .flow-app's variables (main.css) so the dialog
 	   stays opaque even when mounted outside .flow-app. */
-	border: 1px solid hsla(var(--text, 0, 0%, 100%), 15%);
-	border-radius: 0.75rem;
+	border: 1px solid hsla(var(--text, 0, 0%, 100%), 18%);
+	border-radius: 10px;
 	padding: 1.25rem 1.5rem;
 	width: min(26rem, calc(100vw - 2rem));
 	max-height: calc(100vh - 2rem);
@@ -18,29 +18,45 @@ dialog.media-cache-dialog::backdrop {
 }
 
 .media-cache-dialog button {
+	margin: 0;
 	padding: 0.45rem 0.95rem;
 
 	background: hsla(var(--text, 0, 0%, 100%), 8%);
 	color: inherit;
 
 	border: 1px solid hsla(var(--text, 0, 0%, 100%), 25%);
-	border-radius: 999px;
+	border-radius: 6px;
 
 	cursor: pointer;
 }
 
 .media-cache-dialog button:hover {
 	background: hsla(var(--text, 0, 0%, 100%), 16%);
+	color: hsl(var(--text, 0, 0%, 100%));
+	border-color: hsla(var(--text, 0, 0%, 100%), 40%);
 }
 
 .media-cache-dialog .media-cache-primary {
 	background: hsl(var(--text, 0, 0%, 100%));
 	color: hsl(var(--background, 225, 0%, 0%));
+	border-color: hsl(var(--text, 0, 0%, 100%));
+}
+
+.media-cache-dialog .media-cache-primary:hover {
+	background: #ccc;
+	color: hsl(var(--background, 225, 0%, 0%));
+	border-color: #ccc;
 }
 
 .media-cache-dialog .media-cache-danger {
 	color: hsl(10, 100%, 74%);
 	border-color: hsla(10, 100%, 65%, 45%);
+}
+
+.media-cache-dialog .media-cache-danger:hover {
+	background: hsla(10, 100%, 50%, 18%);
+	color: hsl(10, 100%, 82%);
+	border-color: hsla(10, 100%, 65%, 70%);
 }
 
 .media-cache-dialog .media-cache-account {
@@ -73,7 +89,7 @@ dialog.media-cache-dialog::backdrop {
 	color: inherit;
 
 	border: 1px solid hsla(var(--text, 0, 0%, 100%), 25%);
-	border-radius: 0.4rem;
+	border-radius: 6px;
 
 	font: inherit;
 
@@ -92,22 +108,22 @@ dialog.media-cache-dialog::backdrop {
 	color: inherit;
 
 	border: 1px solid hsla(var(--text, 0, 0%, 100%), 25%);
-	border-radius: 0.4rem;
+	border-radius: 6px;
 
 	/* .flow-app * strips native appearance; restore the dropdown. */
 	appearance: auto;
 }
 
-/* Settings toggles (board C10): 44x24 pill, white when on with a
+/* Settings toggles (Obsidian Precision): 40x22 pill, white when on with a
    black knob sliding with a small spring overshoot. */
 .media-cache-dialog input[type="checkbox"] {
 	position: relative;
 	flex: none;
 
-	width: 44px;
-	height: 24px;
+	width: 40px;
+	height: 22px;
 
-	background: hsla(var(--text, 0, 0%, 100%), 15%);
+	background: hsla(var(--text, 0, 0%, 100%), 10%);
 
 	border: none;
 	border-radius: 999px;
@@ -118,7 +134,7 @@ dialog.media-cache-dialog::backdrop {
 
 	cursor: pointer;
 
-	transition: background 0.18s ease;
+	transition: background 0.16s ease;
 }
 
 .media-cache-dialog input[type="checkbox"]::after {
@@ -128,26 +144,26 @@ dialog.media-cache-dialog::backdrop {
 	top: 3px;
 	left: 3px;
 
-	width: 18px;
-	height: 18px;
+	width: 16px;
+	height: 16px;
 
-	background: hsl(var(--text, 0, 0%, 100%), 60%);
+	background: rgba(255, 255, 255, 0.7);
 
 	border-radius: 50%;
 
 	transform: translateX(0);
 
-	transition: transform 0.22s cubic-bezier(0.34, 1.45, 0.64, 1), background 0.18s ease;
+	transition: transform 0.2s cubic-bezier(0.34, 1.45, 0.64, 1), background 0.16s ease;
 }
 
 .media-cache-dialog input[type="checkbox"]:checked {
-	background: hsl(var(--text, 0, 0%, 100%));
+	background: #fff;
 }
 
 .media-cache-dialog input[type="checkbox"]:checked::after {
-	background: hsl(var(--background, 225, 0%, 0%));
+	background: #000;
 
-	transform: translateX(20px);
+	transform: translateX(18px);
 }
 
 .media-cache-dialog h2 {
@@ -182,157 +198,593 @@ dialog.media-cache-dialog::backdrop {
 .flow-app .message-image {
 	max-width: 100%;
 	max-height: 24rem;
-	border-radius: 0.5rem;
+	border-radius: 8px;
 	cursor: zoom-in;
 }
 
-/* Settings dialog: pitch black like the app, wider than the storage
-   popups, and the dialog itself is the scroller (long profile form).
-   The global .flow-app * overflow:hidden must not trap the wheel. */
+/* Settings dialog (Obsidian Precision card: header, tabs, live preview,
+   fields/toggles/swatches, footer). */
 .media-cache-dialog.settings-dialog {
-	width: min(34rem, calc(100vw - 2rem));
+	width: min(26rem, calc(100vw - 2rem));
+	max-height: calc(100vh - 2rem);
 
-	background: hsl(var(--background, 225, 0%, 0%));
+	background: #000;
 
-	border-color: hsla(var(--text, 0, 0%, 100%), 20%);
+	border: var(--line-strong);
+	border-radius: var(--radius-lg);
 
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	touch-action: pan-y;
+	padding: 0;
+
+	overflow: hidden;
 }
 
-.media-cache-dialog .settings-tab-panel,
-.media-cache-dialog .settings-profile,
-.media-cache-dialog .storage-settings {
-	overflow: visible;
-}
-
-/* Empty previews take no space (no avatar/banner set yet). */
-.media-cache-dialog .settings-avatar-preview:not([src]),
-.media-cache-dialog .settings-banner-preview:not([src]) {
-	display: none;
-}
-
-.media-cache-dialog button.media-cache-primary:disabled {
-	opacity: 0.5;
-
-	cursor: not-allowed;
-}
-
-/* Tabbed settings (Profile / Storage) and profile form. */
-.media-cache-dialog .settings-tabs {
+.media-cache-dialog.settings-dialog[open] {
 	display: flex;
-	gap: 0.5rem;
-
-	margin: 0.75rem 0 1rem;
+	flex-direction: column;
 }
 
-.media-cache-dialog .settings-tab.selected {
-	background: hsl(var(--text, 0, 0%, 100%));
-	color: hsl(var(--background, 225, 0%, 0%));
+.media-cache-dialog .settings-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+
+	flex: none;
+
+	padding: 12px 16px;
+
+	border-bottom: var(--line);
+}
+
+.media-cache-dialog .settings-top h4 {
+	margin: 0;
+
+	font-size: 14px;
 	font-weight: 700;
 }
 
-.media-cache-dialog .settings-profile {
+.media-cache-dialog .settings-dialog .hicon-btn,
+.media-cache-dialog .hicon-btn {
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
+
+	width: 28px;
+	height: 28px;
+
+	background: transparent;
+
+	color: hsla(var(--text), 60%);
+
+	border: 1px solid hsla(var(--text), 10%);
+	border-radius: var(--radius-sm);
+
+	margin: 0;
+	padding: 0;
+
+	cursor: pointer;
+
+	transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.media-cache-dialog .hicon-btn:hover {
+	background: hsla(var(--text), 6%);
+	border-color: var(--line-strong);
+	color: #fff;
+}
+
+.media-cache-dialog .hicon-btn svg {
+	display: block;
+
+	width: 13px;
+	height: 13px;
+}
+
+.media-cache-dialog .settings-tabs {
+	display: flex;
+	gap: 6px;
+
+	flex: none;
+
+	margin: 0;
+	padding: 10px 16px;
+
+	border-bottom: var(--line);
+}
+
+.media-cache-dialog .stab {
+	height: 28px;
+
+	margin: 0;
+	padding: 0 12px;
+
+	background: transparent;
+
+	color: hsla(var(--text), 60%);
+	font-size: 12px;
+	font-weight: 600;
+
+	border: 1px solid transparent;
+	border-radius: var(--radius-sm);
+
+	cursor: pointer;
+
+	transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.media-cache-dialog .stab:hover {
+	background: hsla(var(--text), 3%);
+	color: #fff;
+	border-color: transparent;
+}
+
+.media-cache-dialog .stab.active,
+.media-cache-dialog .stab.active:hover,
+.media-cache-dialog .stab.selected,
+.media-cache-dialog .stab.selected:hover {
+	background: #fff;
+	color: #000;
+	font-weight: 700;
+
+	border-color: #fff;
+}
+
+.media-cache-dialog .settings-body {
 	display: flex;
 	flex-direction: column;
-	gap: 0.85rem;
+	gap: 12px;
+
+	flex: 1;
+	min-height: 0;
+
+	padding: 14px 16px;
+
+	overflow-y: auto;
+	overscroll-behavior: contain;
 }
 
-.media-cache-dialog .settings-field {
+.media-cache-dialog .settings-body[hidden],
+.media-cache-dialog .settings-tab-panel[hidden],
+.media-cache-dialog .storage-settings[hidden],
+.media-cache-dialog .s-foot-actions [hidden],
+.media-cache-dialog .settings-foot [hidden] {
+	display: none !important;
+}
+
+.media-cache-dialog .settings-profile,
+.media-cache-dialog .storage-settings {
 	display: flex;
 	flex-direction: column;
-	gap: 0.3rem;
+	gap: 12px;
 
-	font-size: 0.85rem;
-	font-weight: 600;
+	overflow: visible;
 }
 
-.media-cache-dialog .settings-field-label {
-	font-size: 0.85rem;
-	font-weight: 600;
+/* Live preview mini card. */
+.media-cache-dialog .s-preview-mini {
+	background: #000;
+
+	border: var(--line);
+	border-radius: var(--radius-md);
+
+	overflow: hidden;
 }
 
-.media-cache-dialog .settings-field input[type="text"],
-.media-cache-dialog .settings-field input[type="url"],
-.media-cache-dialog .settings-field textarea {
-	background: hsla(var(--text, 0, 0%, 100%), 10%);
-	color: inherit;
+.media-cache-dialog .s-preview-ban {
+	height: 48px;
 
-	font: inherit;
+	background-size: cover;
+	background-position: center;
+}
+
+.media-cache-dialog .s-preview-in {
+	display: flex;
+	align-items: flex-end;
+	gap: 10px;
+
+	padding: 0 12px 10px;
+}
+
+.media-cache-dialog .s-preview-av {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	flex: none;
+
+	width: 42px;
+	height: 42px;
+
+	background: hsl(210 45% 40%);
+	background-size: cover;
+	background-position: center;
+
+	font-size: 14px;
+	font-weight: 700;
+
+	border: 2px solid #000;
+	border-radius: 50%;
+
+	margin-top: -18px;
+}
+
+.media-cache-dialog .s-preview-meta {
+	min-width: 0;
+
+	padding-top: 4px;
+}
+
+.media-cache-dialog .s-preview-name {
+	font-size: 13.5px;
+	font-weight: 700;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: hidden;
+}
+
+.media-cache-dialog .s-preview-bio {
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 10px;
+
+	margin-top: 1px;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: hidden;
+}
+
+/* Fields. */
+.media-cache-dialog .s-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+
+	font-weight: 400;
+}
+
+.media-cache-dialog .s-field > label {
+	margin: 0;
+	padding: 0;
+
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 10px;
+	font-weight: 400;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
+.media-cache-dialog .s-inp {
+	width: 100%;
+
+	appearance: none;
+
+	background: hsla(var(--text), 3%);
+
+	color: #fff;
+	font-family: inherit;
+	font-size: 13px;
 	font-weight: 400;
 
-	border: 1px solid hsla(var(--text, 0, 0%, 100%), 25%);
-	border-radius: 0.5rem;
+	border: var(--line-strong);
+	border-radius: var(--radius-sm);
 
-	padding: 0.5rem 0.7rem;
-}
-
-.media-cache-dialog .settings-field input:focus,
-.media-cache-dialog .settings-field textarea:focus {
-	border-color: hsla(var(--text, 0, 0%, 100%), 60%);
+	margin: 0;
+	padding: 7px 10px;
 
 	outline: none;
+
+	transition: border-color 0.14s ease, background 0.14s ease;
 }
 
-.media-cache-dialog .settings-row {
+.media-cache-dialog textarea.s-inp {
+	resize: vertical;
+	min-height: 54px;
+}
+
+.media-cache-dialog select.s-inp {
+	appearance: auto;
+	color-scheme: dark;
+}
+
+.media-cache-dialog .s-inp:focus {
+	background: hsla(var(--text), 6%);
+	border-color: hsla(var(--text), 55%);
+}
+
+.media-cache-dialog .s-inp::placeholder {
+	color: hsla(var(--text), 40%);
+}
+
+.media-cache-dialog .s-row {
 	display: flex;
 	align-items: center;
-	gap: 0.6rem;
+	flex-wrap: wrap;
+	gap: 8px;
 }
 
-.media-cache-dialog .settings-colour-input {
-	width: 2.75rem;
-	height: 2rem;
+.media-cache-dialog .s-row.s-toggle-row {
+	justify-content: space-between;
+	flex-wrap: nowrap;
+	gap: 10px;
 
-	background: none;
+	font-size: 12.5px;
+}
 
-	border: 1px solid hsla(var(--text, 0, 0%, 100%), 25%);
-	border-radius: 0.5rem;
+.media-cache-dialog .s-row.s-toggle-row > span {
+	min-width: 0;
+}
 
-	padding: 0.15rem;
+.media-cache-dialog .s-field > .s-count {
+	align-self: flex-end;
+
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 10px;
+}
+
+.media-cache-dialog .swatch {
+	flex: none;
+
+	width: 28px;
+	height: 28px;
+
+	background: transparent;
+
+	border: var(--line-strong);
+	border-radius: var(--radius-sm);
+
+	margin: 0;
+	padding: 2px;
 
 	cursor: pointer;
 }
 
-.media-cache-dialog .settings-name-preview {
-	font-size: 1.05rem;
-	font-weight: 700;
+.media-cache-dialog .swatch::-webkit-color-swatch-wrapper {
+	padding: 0;
 }
 
-.media-cache-dialog .settings-gradient-preview {
-	flex: 1;
-	height: 1.5rem;
-
-	border: 1px solid hsla(var(--text, 0, 0%, 100%), 20%);
-	border-radius: 0.5rem;
+.media-cache-dialog .swatch::-webkit-color-swatch {
+	border: none;
+	border-radius: 3px;
 }
 
-.media-cache-dialog .settings-avatar-preview {
-	width: 4rem;
-	height: 4rem;
-
-	object-fit: cover;
-
-	border-radius: 50%;
+.media-cache-dialog .s-hex {
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 11px;
 }
 
-.media-cache-dialog .settings-banner-preview {
+.media-cache-dialog .s-field input[type="file"] {
 	width: 100%;
-	height: 6rem;
 
-	object-fit: cover;
+	color: hsla(var(--text), 60%);
+	font-size: 11.5px;
 
-	border: 1px solid hsla(var(--text, 0, 0%, 100%), 20%);
-	border-radius: 0.5rem;
+	cursor: pointer;
 }
 
-.media-cache-dialog .settings-count {
-	font-size: 0.75rem;
+.media-cache-dialog .s-field input[type="file"]::file-selector-button {
+	margin: 0 8px 0 0;
+	padding: 4px 9px;
 
-	opacity: 0.55;
+	background: hsla(var(--text), 6%);
+	color: #fff;
+	font: inherit;
+	font-size: 11px;
+	font-weight: 600;
+
+	border: var(--line-strong);
+	border-radius: var(--radius-sm);
+
+	cursor: pointer;
 }
 
-.media-cache-dialog .settings-status {
-	min-height: 1.2em;
+.media-cache-dialog .s-field input[type="file"]::file-selector-button:hover {
+	background: hsla(var(--text), 12%);
+	border-color: rgba(255, 255, 255, 0.38);
+}
+
+/* Buttons. */
+.media-cache-dialog .s-btn {
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
+
+	height: 30px;
+
+	background: transparent;
+
+	color: #fff;
+	font-size: 12px;
+	font-weight: 600;
+
+	border: var(--line-strong);
+	border-radius: var(--radius-sm);
+
+	margin: 0;
+	padding: 0 12px;
+
+	cursor: pointer;
+
+	transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.media-cache-dialog .s-btn:hover {
+	background: hsla(var(--text), 6%);
+	border-color: rgba(255, 255, 255, 0.38);
+	color: #fff;
+}
+
+.media-cache-dialog .s-btn.prim {
+	background: #fff;
+	color: #000;
+	font-weight: 700;
+
+	border-color: #fff;
+}
+
+.media-cache-dialog .s-btn.prim:hover {
+	background: #ccc;
+	color: #000;
+	border-color: #ccc;
+}
+
+.media-cache-dialog .s-btn.prim:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.media-cache-dialog .s-btn.sm {
+	height: 26px;
+
+	font-size: 11px;
+
+	padding: 0 9px;
+}
+
+.media-cache-dialog .s-btn.danger {
+	color: #ff7a6b;
+
+	border-color: rgba(229, 72, 77, 0.45);
+}
+
+.media-cache-dialog .s-btn.danger:hover {
+	background: rgba(229, 72, 77, 0.14);
+	color: #ffb3ac;
+	border-color: rgba(229, 72, 77, 0.75);
+}
+
+/* Footer. */
+.media-cache-dialog .settings-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+
+	flex: none;
+
+	padding: 12px 16px;
+
+	border-top: var(--line);
+}
+
+.media-cache-dialog .settings-foot-status {
+	flex: 1;
+	min-width: 0;
+
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: hidden;
+}
+
+.media-cache-dialog .s-foot-actions {
+	flex: none;
+
+	flex-wrap: nowrap;
+	gap: 8px;
+}
+
+/* Storage tab: quota bar + stats + toggles + purge actions. */
+.media-cache-dialog .s-storage-stats {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.media-cache-dialog .s-quota-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+
+	font-size: 12px;
+}
+
+.media-cache-dialog .s-quota-limit {
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 10px;
+}
+
+.media-cache-dialog .quota-bar {
+	display: flex;
+
+	height: 6px;
+
+	background: hsla(var(--text), 6%);
+
+	border-radius: 3px;
+
+	overflow: hidden;
+}
+
+.media-cache-dialog .quota-bar .pinned {
+	background: #fff;
+}
+
+.media-cache-dialog .quota-bar .cached {
+	background: rgba(255, 255, 255, 0.4);
+}
+
+.media-cache-dialog .media-cache-stats {
+	margin: 0;
+
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 10px;
+
+	opacity: 1;
+}
+
+.media-cache-dialog .media-cache-note {
+	margin: 0;
+
+	color: hsla(var(--text), 60%);
+	font-size: 11.5px;
+	line-height: 1.45;
+
+	opacity: 1;
+}
+
+.media-cache-dialog .media-cache-controls {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+
+	margin: 0;
+}
+
+.media-cache-dialog .media-cache-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+
+	margin: 0;
+}
+
+.media-cache-dialog .settings-body .media-cache-actions .danger {
+	margin-left: auto;
+}
+
+/* Recover-password / storage popup dialog tweaks. */
+.media-cache-dialog .recovery-dialog .media-cache-controls label,
+.recovery-dialog .media-cache-controls label {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 0.4rem;
+}
+
+.flow-app .message-image {
+	max-width: 100%;
+	max-height: 24rem;
+	border-radius: 8px;
+	cursor: zoom-in;
 }

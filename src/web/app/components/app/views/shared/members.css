@@ -9,7 +9,7 @@
 	overflow-y: auto;
 	scrollbar-width: thin;
 
-	padding: 0.75rem 0.5rem;
+	padding: 10px 8px;
 
 	scrollbar-color: hsla(var(--text), 18%) transparent;
 
@@ -31,30 +31,45 @@
 }
 
 .flow-app .room-container .members .members-title {
+	flex: 1;
+	min-width: 0;
+
 	color: hsla(var(--text), 60%);
 
-	font-size: 0.75rem;
-	font-weight: 600;
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	font-weight: 400;
+	letter-spacing: 0.02em;
 
-	margin: 0.25rem 0.5rem 0.5rem;
+	margin: 0;
+	padding: 2px 6px 8px;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: hidden;
 }
 
 .flow-app .room-container .members .member {
 	display: flex;
 	align-items: center;
-	gap: 0.5rem;
+	gap: 8px;
 
 	width: 100%;
 
-	padding: 0.2rem 0.5rem;
+	padding: 5px 6px;
 
-	border-radius: 0.4rem;
+	border-radius: var(--radius-sm);
+
+	font-size: 13px;
 
 	cursor: pointer;
+
+	transition: background 0.12s ease;
 }
 
 .flow-app .room-container .members .member:hover {
-	background: hsla(var(--text), 5%);
+	background: hsla(var(--text), 3%);
 }
 
 .flow-app .room-container .members .member.offline {
@@ -62,18 +77,22 @@
 }
 
 .flow-app .room-container .members .member .avatar {
+	--dot-size: 10px;
+	--dot-hole: 6.5px;
+
 	position: relative;
 
-	width: 2rem;
-	height: 2rem;
+	width: 30px;
+	height: 30px;
 
-	font-size: 0.7rem;
+	font-size: 10px;
 }
 
 .flow-app .room-container .members .member .name {
 	flex: 1;
+	min-width: 0;
 
-	font-size: 0.85rem;
+	font-size: 13px;
 
 	white-space: nowrap;
 	text-overflow: ellipsis;
@@ -84,10 +103,10 @@
 .flow-app .room-container .members .member .power-level {
 	display: flex;
 
-	width: 1rem;
-	height: 1rem;
+	width: 13px;
+	height: 13px;
 
-	opacity: 0.6;
+	opacity: 0.65;
 }
 
 .flow-app .room-container .members .member .power-level svg {
@@ -99,7 +118,7 @@
 .flow-app .room-container .members .members-head {
 	display: flex;
 	align-items: center;
-	gap: 0.5rem;
+	gap: 6px;
 }
 
 .flow-app .room-container .members .members-close {
@@ -107,18 +126,24 @@
 	justify-content: center;
 	align-items: center;
 
-	width: 1.8125rem;
-	height: 1.8125rem;
+	width: 28px;
+	height: 28px;
 
 	background: transparent;
 
 	border: var(--line);
-	border-radius: 0.4rem;
+	border-radius: var(--radius-sm);
 
-	margin-left: auto;
+	margin: 0 0 0 auto;
 	padding: 0;
 
 	cursor: pointer;
+}
+
+.flow-app .room-container .members .members-close:hover {
+	background: hsla(var(--text), 8%);
+	color: hsl(var(--text));
+	border-color: hsla(var(--text), 25%);
 }
 
 .flow-app .room-container .members .members-close svg {
@@ -127,7 +152,7 @@
 }
 
 /* Tablet: members become a right-side drawer (~270px). */
-@media (max-width: 75rem) {
+@media (max-width: 50rem) {
 	.flow-app .room-container .members {
 		position: fixed;
 		top: var(--titlebar-height);

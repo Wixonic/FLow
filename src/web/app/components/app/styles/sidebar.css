@@ -1,16 +1,23 @@
 .flow-app .sidebar {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+
 	position: fixed;
 	top: var(--titlebar-height);
 	left: 0;
 
 	width: var(--rail-width);
-	height: calc(100% - 3rem);
+	height: calc(100% - var(--titlebar-height));
 
 	overflow-x: clip;
 	overflow-y: scroll;
 	scrollbar-width: none;
 
-	padding-bottom: 4rem;
+	background: hsl(var(--background));
+
+	padding: 6px 0 70px;
 
 	z-index: 1;
 }
@@ -19,8 +26,26 @@
 	display: none;
 }
 
+.flow-app .sidebar section {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+
+	width: 100%;
+}
+
 .flow-app .sidebar hr {
-	margin: 0.5rem 0.75rem;
+	flex: none;
+
+	width: 24px;
+	height: 1px;
+
+	background: hsla(var(--text), 10%);
+
+	border: none;
+
+	margin: 2px 0;
 }
 
 .flow-app .sidebar button {
@@ -30,71 +55,89 @@
 
 	position: relative;
 
-	width: 2.5rem;
-	height: 2.5rem;
+	width: 38px;
+	height: 38px;
 
-	background: hsla(var(--background-front), 50%);
+	background: hsla(var(--text), 6%);
 
-	font-size: 1rem;
-	font-weight: 600;
+	color: hsl(var(--text));
+	font-size: 13px;
+	font-weight: 700;
 
-	border: none;
-	border-radius: 0.5rem;
+	border: 1px solid hsla(var(--text), 10%);
+	border-radius: var(--radius-md);
 
-	margin: 0.4rem auto;
+	margin: 0;
 	padding: 0;
 
 	overflow: visible;
+
+	transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.flow-app .sidebar button .icon {
+.flow-app .sidebar button:hover {
+	background: hsla(var(--text), 10%);
+	border-color: hsla(var(--text), 18%);
+	color: hsl(var(--text));
+}
+
+.flow-app .sidebar button.selected {
+	background: rgba(255, 255, 255, 0.14);
+	border-color: rgba(255, 255, 255, 0.35);
+	color: #fff;
+}
+
+.flow-app .sidebar button svg.icon {
+	width: 18px;
+	height: 18px;
+
+	border: none;
+	border-radius: 0;
+
+	padding: 0;
+}
+
+.flow-app .sidebar button.space span.icon {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+
 	width: 100%;
 	height: 100%;
 
-	border-radius: 0.5rem;
+	font-size: 13px;
+	font-weight: 700;
+	line-height: 1;
+	text-transform: uppercase;
+
+	border: none;
 }
 
-.flow-app .sidebar button.space .icon img {
+.flow-app .sidebar button.space span.icon img {
+	display: block;
+
 	width: 100%;
 	height: 100%;
 
 	object-fit: cover;
 
-	border-radius: 0.5rem;
+	border-radius: calc(var(--radius-md) - 1px);
 }
 
-.flow-app .sidebar button svg.icon {
-	border: var(--line);
-
-	padding: 0.5rem;
-}
-
-.flow-app .sidebar button span.icon {
-	display: flex;
-	justify-content: center;
-	align-items: center;
-
-	font-size: 1rem;
-	line-height: 1;
-	text-transform: uppercase;
-
-	border: var(--line);
-}
-
-/* Selected-space indicator (Mercury had none on the rail). */
+/* Selected-space indicator (board: 3 × 18px white bar in the rail gutter). */
 .flow-app .sidebar button.selected::before {
 	content: "";
 
 	position: absolute;
-	left: -0.75rem;
+	left: -9px;
 	top: 50%;
 
-	width: 0.25rem;
-	height: 1.25rem;
+	width: 3px;
+	height: 18px;
 
 	background: hsl(var(--accent));
 
-	border-radius: 0 0.25rem 0.25rem 0;
+	border-radius: 0 3px 3px 0;
 
 	transform: translateY(-50%);
 }

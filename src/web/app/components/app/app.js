@@ -66,7 +66,7 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 				img.addEventListener("error", () => {
 					img.remove();
 					selfAvatar.style.background = initialsBackground;
-					selfAvatar.textContent = (localpart[0] ?? "?").toUpperCase();
+					selfAvatar.textContent = initialsOf(self?.name, selfId) || (localpart[0] ?? "?").toUpperCase();
 				});
 				selfAvatar.append(img);
 			} else {
@@ -84,6 +84,7 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 		if (selfPresence) {
 			const dot = presenceDot(self?.presence ?? "online");
 			dot.id = "self-presence";
+			if (dot.classList.contains("online")) dot.classList.add("calm-pulse");
 			selfPresence.replaceWith(dot);
 		}
 	};
@@ -146,14 +147,23 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	if (faqPath && host) faqPath.textContent = `${host}/features • public page, rendered in-app`;
 	const serverLogo = container.querySelector("#server-logo");
 	const faqCloseButton = container.querySelector("#faq-close");
+	const setFaqOpen = (open) => {
+		if (!faqPanel) return;
+		faqPanel.hidden = !open;
+		serverLogo?.setAttribute("aria-expanded", String(open));
+	};
 	const handleServerLogoClick = () => {
-		if (serverIsFlow && faqPanel) faqPanel.hidden = !faqPanel.hidden;
+		if (serverIsFlow && faqPanel) setFaqOpen(faqPanel.hidden);
 	};
-	const handleFaqClose = () => {
-		if (faqPanel) faqPanel.hidden = true;
+	const handleFaqClose = () => setFaqOpen(false);
+	const handleFaqOutsideClick = (event) => {
+		if (!faqPanel || faqPanel.hidden) return;
+		if (!faqPanel.contains(event.target) && !serverLogo?.contains(event.target)) setFaqOpen(false);
 	};
+	serverLogo?.setAttribute("aria-expanded", "false");
 	serverLogo?.addEventListener("click", handleServerLogoClick);
 	faqCloseButton?.addEventListener("click", handleFaqClose);
+	document.addEventListener("pointerdown", handleFaqOutsideClick);
 
 	let railSignature = "";
 	const renderRail = () => {
@@ -223,8 +233,7 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	const handleDrawerEscape = (event) => {
 		if (event.key === "Escape") {
 			closeAllDrawers(container);
-			const faq = container.querySelector("#faq-panel");
-			if (faq) faq.hidden = true;
+			setFaqOpen(false);
 		}
 	};
 	const drawerBackdrop = container.querySelector(".drawer-backdrop");
@@ -296,6 +305,13 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 			if (!target && client && userId) {
 				const created = await client.createRoom({ invite: [userId], is_direct: true });
 				target = created?.room_id ?? null;
+				if (target) {
+					const current = client.getAccountData?.("m.direct")?.getContent?.() ?? {};
+					const rooms = Array.isArray(current[userId]) ? current[userId] : [];
+					if (!rooms.includes(target)) {
+						await client.setAccountData("m.direct", { ...current, [userId]: [target, ...rooms] }).catch(() => {});
+					}
+				}
 			}
 		} catch {
 			return;
@@ -321,7 +337,8 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 		document.removeEventListener("flow:open-profile-settings", handleOpenProfileSettings);
 		serverLogo?.removeEventListener("click", handleServerLogoClick);
 		faqCloseButton?.removeEventListener("click", handleFaqClose);
-		if (faqPanel) faqPanel.hidden = true;
+		document.removeEventListener("pointerdown", handleFaqOutsideClick);
+		setFaqOpen(false);
 		roomsToggle?.removeEventListener("click", handleRoomsToggle);
 		drawerBackdrop?.removeEventListener("click", handleDrawerBackdrop);
 		document.removeEventListener("keydown", handleDrawerEscape);

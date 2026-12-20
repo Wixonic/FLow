@@ -458,10 +458,10 @@ export const displayRoom = (container, roomId) => {
 	const renderComposerBar = () => {
 		if (!composerBar) return;
 		if (composer) composer.placeholder = editTarget ? "Edit message" : defaultPlaceholder();
-		if (composerBarIcon) composerBarIcon.hidden = !replyTarget;
-		if (editTarget) composerBarText.textContent = "Editing message";
+		if (composerBarIcon) composerBarIcon.hidden = composerBar.dataset.note ? true : !replyTarget;
+		if (composerBar.dataset.note) composerBarText.textContent = composerBar.dataset.note;
+		else if (editTarget) composerBarText.textContent = "Editing message";
 		else if (replyTarget) composerBarText.textContent = `Replying to ${replyTarget.authorName} • ${replyTarget.text}`;
-		else if (composerBar.dataset.note) composerBarText.textContent = composerBar.dataset.note;
 		else {
 			composerBar.hidden = true;
 			return;
@@ -934,6 +934,10 @@ export const displayRoom = (container, roomId) => {
 		if (composerBar) {
 			composerBar.hidden = true;
 			delete composerBar.dataset.note;
+		}
+		if (editTarget && composer) {
+			composer.value = "";
+			autoresize();
 		}
 		if (typingBar) typingBar.hidden = true;
 		header.innerHTML = "";

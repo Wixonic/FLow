@@ -25,7 +25,7 @@
 	border: var(--line);
 	border-right: none;
 	border-bottom: none;
-	border-top-left-radius: 0.5rem;
+	border-top-left-radius: var(--radius-md);
 
 	margin: 0;
 	padding: 0;

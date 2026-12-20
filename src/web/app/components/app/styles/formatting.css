@@ -2,6 +2,18 @@
 	cursor: text;
 }
 
+.flow-app .formatted code {
+	background: hsla(var(--text), 8%);
+
+	font-family: var(--font-mono);
+	font-size: 0.875em;
+
+	border: 1px solid hsla(var(--text), 12%);
+	border-radius: var(--radius-xs);
+
+	padding: 0.05em 0.3em;
+}
+
 .flow-app .formatted p {
 	margin: 0.5rem 0;
 	padding: 0;

@@ -1,0 +1,1534 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FLow — Maquette Design Peaufinée (v3)</title>
+<style>
+:root {
+	--bg: #000000;
+	--surface-1: rgba(255, 255, 255, 0.03);
+	--surface-2: rgba(255, 255, 255, 0.06);
+	--surface-3: rgba(255, 255, 255, 0.10);
+	--line: rgba(255, 255, 255, 0.10);
+	--line-strong: rgba(255, 255, 255, 0.18);
+	--line-focus: rgba(255, 255, 255, 0.55);
+	--text: #ffffff;
+	--text-dim: rgba(255, 255, 255, 0.60);
+	--text-faint: rgba(255, 255, 255, 0.42);
+	--mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+	--sans: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+	--r-xs: 4px;
+	--r-sm: 6px;
+	--r-md: 8px;
+	--r-lg: 10px;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; background: #050506; color: var(--text); font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+code, .mono { font-family: var(--mono); }
+
+/* ---- Page chrome ---- */
+.board-nav {
+	position: sticky; top: 0; z-index: 50;
+	display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+	padding: 12px 24px;
+	background: rgba(0, 0, 0, 0.88);
+	backdrop-filter: blur(12px);
+	border-bottom: 1px solid var(--line);
+}
+.board-brand { font-weight: 700; font-size: 13px; letter-spacing: 0.04em; display: inline-flex; align-items: center; gap: 8px; }
+.board-brand-tag { font-family: var(--mono); font-size: 10px; padding: 2px 6px; border: 1px solid var(--line-strong); border-radius: var(--r-xs); color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.08em; }
+.board-links { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.board-links a {
+	font-size: 12px; color: var(--text-dim); text-decoration: none;
+	padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-sm);
+	transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.board-links a:hover { color: #fff; border-color: var(--line-strong); background: var(--surface-1); }
+
+.wrap { max-width: 1220px; margin: 0 auto; padding: 28px 20px 80px; }
+.hero { margin-bottom: 28px; }
+.hero h1 { margin: 0 0 8px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+.hero p { margin: 0; color: var(--text-dim); max-width: 78ch; font-size: 13.5px; }
+
+.section-head { margin: 42px 0 14px; scroll-margin-top: 96px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.section-head h2 { margin: 0; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.sec-num { font-family: var(--mono); font-size: 10px; background: #fff; color: #000; padding: 2px 6px; border-radius: var(--r-xs); font-weight: 800; }
+.section-head .hint { font-size: 12px; color: var(--text-dim); }
+
+/* ---- Controls bar above live preview ---- */
+.toolbar {
+	display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+	margin-bottom: 12px; padding: 10px 12px;
+	background: #000; border: 1px solid var(--line); border-radius: var(--r-md);
+}
+.toolbar-group { display: inline-flex; align-items: center; gap: 4px; }
+.toolbar-label { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); margin-right: 4px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; background: var(--surface-1); }
+.seg button {
+	background: transparent; border: none; padding: 5px 10px; font-size: 11.5px; font-weight: 600; color: var(--text-dim);
+	transition: background 0.15s ease, color 0.15s ease;
+}
+.seg button:hover { color: #fff; background: var(--surface-2); }
+.seg button.active { background: #fff; color: #000; }
+.pill-toggle {
+	background: transparent; border: 1px solid var(--line); border-radius: var(--r-sm);
+	padding: 5px 10px; font-size: 11.5px; font-weight: 600; color: var(--text-dim);
+	transition: all 0.15s ease;
+}
+.pill-toggle:hover { color: #fff; border-color: var(--line-strong); }
+.pill-toggle.active { background: var(--surface-3); color: #fff; border-color: rgba(255, 255, 255, 0.42); }
+
+/* ---- App Shell Mockup (Obsidian Precision) ---- */
+.app-stage { display: flex; justify-content: center; }
+.app-shell {
+	width: 100%; height: 730px;
+	background: #000;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-lg);
+	overflow: hidden;
+	position: relative;
+	display: flex; flex-direction: column;
+	box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
+	transition: width 0.25s ease;
+}
+.app-shell.mobile { width: 390px; }
+
+/* Titlebar */
+.tb {
+	height: 34px; flex: none;
+	display: flex; align-items: center; justify-content: space-between;
+	padding: 0 10px;
+	position: relative;
+	background: #000;
+	z-index: 8;
+}
+.tb-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tb-mobile-btn {
+	display: none; width: 26px; height: 26px; border-radius: var(--r-sm);
+	border: 1px solid var(--line); background: transparent;
+	align-items: center; justify-content: center; padding: 0;
+}
+.app-shell.mobile .tb-mobile-btn { display: inline-flex; }
+.tb-center {
+	position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+	font-size: 12px; font-weight: 600; letter-spacing: 0.01em; pointer-events: none;
+}
+.tb-right { display: flex; align-items: center; gap: 6px; font-size: 11px; position: relative; }
+.server-btn {
+	display: inline-flex; align-items: center; gap: 6px;
+	background: transparent; border: 1px solid transparent; border-radius: var(--r-xs);
+	padding: 2px 6px; font-size: 11px; color: var(--text-dim);
+	transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.server-btn:hover { background: var(--surface-2); border-color: var(--line); color: #fff; }
+.server-btn .mark { width: 13px; height: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.server-btn .sep { opacity: 0.4; }
+.server-btn.other { color: rgba(255, 255, 255, 0.55); cursor: default; }
+.server-btn.other:hover { background: transparent; border-color: transparent; }
+.server-btn.other .mark { color: #f59e0b; }
+.server-btn.disc { color: #e5484d; }
+.server-btn.disc .mark { color: #e5484d; }
+
+.disc-pop {
+	position: absolute; top: calc(100% + 6px); right: 0; width: 248px;
+	background: #000; border: 1px solid rgba(229, 72, 77, 0.42);
+	border-radius: var(--r-md);
+	padding: 10px 12px; font-size: 12px; z-index: 20;
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.85);
+}
+.disc-pop .submono { font-family: var(--mono); font-size: 10px; color: var(--text-dim); margin-top: 4px; }
+
+/* FAQ panel */
+.faq-pop {
+	position: absolute; top: 42px; right: 12px; width: 420px; max-width: calc(100% - 24px);
+	background: #000; border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+	padding: 14px; z-index: 25;
+	box-shadow: 0 20px 50px rgba(0, 0, 0, 0.9);
+}
+.faq-pop[hidden] { display: none; }
+.faq-head { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.faq-head b { font-size: 13px; }
+.faq-head .mono { font-size: 10px; color: var(--text-dim); }
+.faq-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.faq-card { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 9px 10px; background: var(--surface-1); }
+.faq-card b { display: block; font-size: 12px; margin-bottom: 2px; }
+.faq-card span { font-size: 11px; color: var(--text-dim); line-height: 1.35; display: block; }
+
+/* Workspace below titlebar */
+.app-body { flex: 1; min-height: 0; display: flex; position: relative; }
+
+/* Rail */
+.rail {
+	width: 56px; flex: none;
+	display: flex; flex-direction: column; align-items: center;
+	padding: 6px 0 70px; gap: 6px;
+	background: #000;
+}
+.rail-btn {
+	width: 38px; height: 38px; border-radius: var(--r-md);
+	background: var(--surface-2); border: 1px solid var(--line);
+	display: flex; align-items: center; justify-content: center;
+	font-weight: 700; font-size: 13px; position: relative; color: #fff;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+.rail-btn:hover { background: var(--surface-3); border-color: var(--line-strong); }
+.rail-btn.selected { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.35); }
+.rail-btn.selected::before {
+	content: ""; position: absolute; left: -9px; top: 50%; transform: translateY(-50%);
+	width: 3px; height: 18px; border-radius: 0 3px 3px 0; background: #fff;
+}
+.rail-hr { width: 24px; height: 1px; background: var(--line); margin: 2px 0; }
+
+/* Main bordered area */
+.app-main {
+	flex: 1; min-width: 0; min-height: 0;
+	border-top: 1px solid var(--line);
+	border-left: 1px solid var(--line);
+	border-top-left-radius: var(--r-md);
+	display: grid;
+	grid-template-columns: 224px 1fr 210px;
+	grid-template-rows: 38px 1fr auto;
+	position: relative;
+	overflow: hidden;
+}
+.app-shell.ai-open .app-main { grid-template-columns: 224px 1fr 272px; }
+.app-shell.mobile .app-main { grid-template-columns: 1fr; }
+
+/* Rooms column */
+.rooms {
+	grid-column: 1; grid-row: 1 / -1;
+	border-right: 1px solid var(--line);
+	padding: 8px 6px 68px;
+	overflow-y: auto; scrollbar-width: none;
+	background: #000;
+}
+.app-shell.mobile .rooms { display: none; }
+.app-shell.mobile.drawer-rooms .rooms {
+	display: block; position: absolute; inset: 0 auto 0 0; width: 224px; z-index: 15;
+	box-shadow: 12px 0 32px rgba(0, 0, 0, 0.8);
+}
+
+.sec-hdr {
+	display: flex; align-items: center; gap: 5px;
+	padding: 4px 6px; margin-top: 10px;
+	font-family: var(--mono); font-size: 10px; font-weight: 700;
+	letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-dim);
+	cursor: pointer; user-select: none;
+}
+.sec-hdr:first-child { margin-top: 2px; }
+.sec-hdr:hover { color: #fff; }
+.sec-hdr svg { transition: transform 0.2s ease; }
+.sec-hdr.collapsed svg { transform: rotate(-90deg); }
+
+.rrow {
+	display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 7px;
+	height: 29px; padding: 0 8px; border-radius: var(--r-sm);
+	font-size: 13px; color: rgba(255, 255, 255, 0.62);
+	cursor: pointer; position: relative;
+	transition: background 0.14s ease, color 0.14s ease;
+}
+.rrow:hover { background: var(--surface-1); color: rgba(255, 255, 255, 0.92); }
+.rrow.selected { background: var(--surface-2); color: #fff; font-weight: 600; }
+.rrow.unread { color: #fff; font-weight: 600; }
+.rrow .ric { display: inline-flex; align-items: center; justify-content: center; opacity: 0.85; }
+.rrow .rname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rrow .udot {
+	width: 20px; height: 16px; display: inline-flex; align-items: center; justify-content: center;
+}
+.rrow .udot::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.65); }
+.rrow .ubadge {
+	min-width: 20px; height: 16px; display: inline-flex; align-items: center; justify-content: center;
+	background: #fff; color: #000; font-family: var(--mono); font-size: 10px; font-weight: 800;
+	border-radius: 999px; padding: 0 6px; line-height: 16px;
+}
+.rrow .rgear {
+	display: none; width: 20px; height: 20px; border: none; background: transparent;
+	border-radius: var(--r-xs); align-items: center; justify-content: center; padding: 0; color: var(--text-dim);
+}
+.rrow:hover .rgear { display: inline-flex; }
+.rrow:hover .udot, .rrow:hover .ubadge { display: none; }
+.rrow .rgear:hover { background: var(--surface-2); color: #fff; }
+.rrow .join-pill {
+	background: var(--surface-3); border: 1px solid var(--line-strong); color: #fff;
+	font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px;
+}
+
+.rrow.ai-entry {
+	margin: 2px 0 6px; height: 34px;
+	border: 1px dashed var(--line-strong);
+	color: rgba(255, 255, 255, 0.82); cursor: not-allowed;
+}
+.rrow.ai-entry:hover { background: var(--surface-1); }
+.ai-morph-mini {
+	width: 20px; height: 20px; background: #fff; color: #000;
+	display: inline-flex; align-items: center; justify-content: center;
+	animation: morph 6s ease-in-out infinite alternate;
+}
+.soon-tag { font-family: var(--mono); font-size: 9px; letter-spacing: 0.08em; color: var(--text-dim); border: 1px solid var(--line); border-radius: var(--r-xs); padding: 1px 5px; }
+
+/* You-Bar variants */
+.youbar-dock {
+	position: absolute; bottom: 0; left: 0; z-index: 10;
+	width: 280px; height: 56px;
+	background: rgba(0, 0, 0, 0.92);
+	backdrop-filter: blur(10px);
+	border-top: 1px solid var(--line);
+	border-right: 1px solid var(--line);
+	display: flex; align-items: center; gap: 10px;
+	padding: 0 10px 0 12px;
+	transition: all 0.2s ease;
+}
+.app-shell[data-youbar="pill"] .youbar-dock {
+	left: 8px; bottom: 8px;
+	width: 264px; height: 52px;
+	border: 1px solid var(--line-strong);
+	border-radius: 999px;
+	padding: 0 8px;
+	background: rgba(12, 13, 15, 0.88);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85);
+}
+.app-shell.mobile .youbar-dock { width: calc(100% - 56px); left: 56px; border-right: none; }
+.app-shell.mobile[data-youbar="pill"] .youbar-dock { width: calc(100% - 72px); left: 64px; border-right: 1px solid var(--line-strong); }
+.yb-meta { flex: 1; min-width: 0; }
+.yb-name { font-size: 13px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yb-handle { font-family: var(--mono); font-size: 10px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yb-btn {
+	width: 36px; height: 36px; border-radius: 50%; border: 1px solid transparent;
+	background: transparent; display: flex; align-items: center; justify-content: center;
+	color: rgba(255, 255, 255, 0.82); transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.yb-btn:hover { background: var(--surface-2); border-color: var(--line); color: #fff; }
+
+/* Room Header */
+.rhead {
+	grid-column: 2 / -1; grid-row: 1;
+	border-bottom: 1px solid var(--line);
+	display: flex; align-items: center; gap: 8px;
+	padding: 0 14px; background: #000;
+}
+.app-shell.mobile .rhead { grid-column: 1; }
+.rhead-name { font-size: 13.5px; font-weight: 600; }
+.rhead-sep { color: var(--text-faint); }
+.rhead-topic { font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rhead-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.hicon-btn {
+	width: 28px; height: 28px; border-radius: var(--r-sm);
+	border: 1px solid var(--line); background: transparent;
+	display: inline-flex; align-items: center; justify-content: center; color: var(--text-dim);
+	transition: all 0.15s ease;
+}
+.hicon-btn:hover { color: #fff; border-color: var(--line-strong); background: var(--surface-1); }
+.hicon-btn.active { background: #fff; color: #000; border-color: #fff; }
+.hicon-btn.mob-only { display: none; }
+.app-shell.mobile .hicon-btn.mob-only { display: inline-flex; }
+
+/* Timeline */
+.timeline {
+	grid-column: 2; grid-row: 2;
+	overflow-y: auto; padding: 14px 16px 10px;
+	display: flex; flex-direction: column; gap: 2px;
+	scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.app-shell.mobile .timeline { grid-column: 1; }
+
+.m-row {
+	display: grid; grid-template-columns: 38px minmax(0, 1fr);
+	grid-template-areas: "av body"; column-gap: 12px;
+	padding: 7px 10px; margin: 0 -10px; border-radius: var(--r-sm);
+	position: relative; transition: background 0.12s ease;
+}
+.m-row:hover { background: rgba(255, 255, 255, 0.025); }
+.m-row.grouped { padding-top: 2px; padding-bottom: 2px; }
+.m-row.has-reply { grid-template-areas: ". reply" "av body"; }
+.m-row.ephemeral { border-radius: 0; box-shadow: inset 2px 0 0 rgba(96, 165, 250, 0.75); }
+.m-row.failed { border-radius: 0; box-shadow: inset 2px 0 0 #e5484d; }
+
+.m-av { grid-area: av; align-self: start; margin-top: 2px; }
+.m-body { grid-area: body; min-width: 0; }
+.m-reply {
+	grid-area: reply; display: flex; align-items: center; gap: 6px;
+	font-size: 11.5px; color: var(--text-dim); margin-bottom: 3px;
+	border-left: 2px solid var(--line-strong); padding-left: 7px;
+	cursor: pointer;
+}
+.m-reply:hover { color: #fff; }
+.m-reply b { color: #fff; font-weight: 600; }
+.m-reply span.trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.m-hdr { display: flex; align-items: baseline; gap: 7px; margin-bottom: 2px; }
+.m-author { font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.m-author:hover { text-decoration: underline; text-underline-offset: 3px; }
+.m-ts { font-family: var(--mono); font-size: 10px; color: var(--text-dim); }
+.m-lock { color: var(--text-dim); display: inline-flex; align-self: center; }
+.m-chip { font-family: var(--mono); font-size: 9px; letter-spacing: 0.06em; padding: 0 5px; border: 1px solid var(--line-strong); border-radius: var(--r-xs); color: rgba(255, 255, 255, 0.78); }
+.m-txt { font-size: 13.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.94); }
+.m-txt code { font-family: var(--mono); font-size: 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-xs); padding: 1px 5px; }
+.m-txt a { color: #fff; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.35); text-underline-offset: 3px; }
+.m-txt a:hover { text-decoration-color: #fff; }
+.mention { background: rgba(255, 255, 255, 0.12); border-radius: var(--r-xs); padding: 0 4px; font-weight: 600; cursor: pointer; }
+.mention:hover { background: rgba(255, 255, 255, 0.2); }
+.m-quote { border-left: 2px solid rgba(255, 255, 255, 0.28); padding-left: 9px; margin: 4px 0; color: rgba(255, 255, 255, 0.8); }
+.m-foot { font-size: 11.5px; color: var(--text-dim); margin-top: 3px; }
+.m-edited { font-size: 11px; color: var(--text-dim); }
+
+.m-hover {
+	position: absolute; top: -10px; right: 10px;
+	display: flex; align-items: center; gap: 2px;
+	background: #000; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+	padding: 2px; opacity: 0; pointer-events: none;
+	transition: opacity 0.14s ease, transform 0.14s ease; transform: translateY(2px);
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.8);
+}
+.m-row:hover .m-hover { opacity: 1; pointer-events: auto; transform: none; }
+.m-hover button {
+	height: 24px; min-width: 24px; padding: 0 5px;
+	background: transparent; border: none; border-radius: var(--r-xs);
+	color: var(--text-dim); display: inline-flex; align-items: center; justify-content: center; font-size: 12px;
+}
+.m-hover button:hover { background: var(--surface-2); color: #fff; }
+.m-hover-sep { width: 1px; height: 14px; background: var(--line); margin: 0 2px; }
+
+.reacts { display: flex; gap: 5px; margin-top: 5px; flex-wrap: wrap; }
+.react {
+	display: inline-flex; align-items: center; gap: 5px;
+	background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--r-sm);
+	padding: 2px 8px; font-size: 12px; font-family: var(--mono); color: var(--text-dim);
+	transition: all 0.14s ease;
+}
+.react:hover { border-color: var(--line-strong); color: #fff; }
+.react.sel { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.45); color: #fff; }
+
+/* File Card v3 */
+.fcard {
+	position: relative; margin-top: 6px; max-width: 500px;
+	background: #000; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+	padding: 12px 14px;
+	transition: border-color 0.15s ease;
+}
+.fcard:hover { border-color: rgba(255, 255, 255, 0.34); }
+.fcard-top { display: flex; align-items: center; gap: 12px; }
+.fcard-ext {
+	width: 38px; height: 38px; border-radius: var(--r-xs);
+	background: var(--surface-2); border: 1px solid var(--line-strong);
+	display: flex; align-items: center; justify-content: center;
+	font-family: var(--mono); font-size: 10px; font-weight: 800; letter-spacing: 0.04em; flex: none;
+}
+.fcard-info { min-width: 0; flex: 1; }
+.fcard-name { font-size: 13.5px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+.fcard-name .fn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fcard-size { font-family: var(--mono); font-size: 11px; color: var(--text-dim); font-weight: 400; flex: none; }
+.fcard-meta { font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); margin-top: 2px; }
+.fcard-foot {
+	display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+	margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line);
+}
+.fcard-exp { font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); margin-right: auto; }
+.fcard-prog { margin-top: 9px; font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); }
+.fcard-bar { height: 3px; background: var(--surface-2); border-radius: 2px; overflow: hidden; margin-top: 5px; }
+.fcard-bar i { display: block; height: 100%; background: #fff; width: 62%; }
+.fcard.evicted { opacity: 0.72; }
+.fcard.expired { opacity: 0.45; }
+
+/* Unified Composer Shell */
+.actionbar {
+	grid-column: 2; grid-row: 3;
+	padding: 0 14px 12px;
+	display: flex; flex-direction: column; gap: 5px;
+}
+.app-shell.mobile .actionbar { grid-column: 1; padding-bottom: 66px; }
+.typing-line { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-dim); padding-left: 2px; }
+.tdots { display: inline-flex; gap: 2px; }
+.tdots i { width: 3.5px; height: 3.5px; border-radius: 50%; background: currentColor; animation: td 1.2s ease-in-out infinite; }
+.tdots i:nth-child(2) { animation-delay: 0.15s; }
+.tdots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes td { 0%, 60%, 100% { transform: translateY(0); opacity: 0.35; } 30% { transform: translateY(-2.5px); opacity: 1; } }
+
+.composer-shell {
+	border: 1px solid var(--line-strong); border-radius: var(--r-md);
+	background: rgba(255, 255, 255, 0.04);
+	transition: border-color 0.16s ease, background 0.16s ease;
+	overflow: hidden;
+}
+.composer-shell:focus-within { border-color: var(--line-focus); background: rgba(255, 255, 255, 0.06); }
+.composer-ctx {
+	display: flex; align-items: center; gap: 8px;
+	padding: 6px 10px; border-bottom: 1px solid var(--line);
+	background: rgba(255, 255, 255, 0.03); font-size: 12px; color: rgba(255, 255, 255, 0.85);
+}
+.composer-ctx .xbtn-sm { margin-left: auto; background: transparent; border: none; color: var(--text-dim); display: inline-flex; padding: 2px; border-radius: var(--r-xs); }
+.composer-ctx .xbtn-sm:hover { color: #fff; background: var(--surface-2); }
+.composer-row { display: flex; align-items: center; gap: 4px; padding: 4px; }
+.c-btn {
+	width: 32px; height: 32px; flex: none; border-radius: var(--r-sm); border: none;
+	background: transparent; color: rgba(255, 255, 255, 0.72);
+	display: inline-flex; align-items: center; justify-content: center;
+	transition: background 0.14s ease, color 0.14s ease;
+}
+.c-btn:hover { background: var(--surface-2); color: #fff; }
+.c-btn.ia { opacity: 0.38; cursor: not-allowed; }
+.c-btn.ia:hover { background: transparent; color: rgba(255, 255, 255, 0.72); }
+.c-btn.send { background: #fff; color: #000; }
+.c-btn.send:hover { background: #ccc; color: #000; }
+.c-btn.send:active { transform: scale(0.96); }
+.c-input {
+	flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+	font-size: 13.5px; color: #fff; padding: 6px 6px;
+}
+.c-input::placeholder { color: var(--text-dim); }
+
+/* Members & AI Panel */
+.members {
+	grid-column: 3; grid-row: 2 / -1;
+	border-left: 1px solid var(--line);
+	padding: 10px 8px; overflow-y: auto; background: #000;
+}
+.app-shell.ai-open .members { display: none; }
+.app-shell.mobile .members { display: none; }
+.mem-count { font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); padding: 2px 6px 8px; }
+.mem-row {
+	display: flex; align-items: center; gap: 8px;
+	padding: 5px 6px; border-radius: var(--r-sm); font-size: 13px; cursor: pointer;
+	transition: background 0.12s ease;
+}
+.mem-row:hover { background: var(--surface-1); }
+.mem-row.offline { opacity: 0.55; }
+.mem-row .mname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ai-panel {
+	grid-column: 3; grid-row: 2 / -1;
+	border-left: 1px solid var(--line);
+	display: none; flex-direction: column; background: #000; min-height: 0;
+}
+.app-shell.ai-open .ai-panel { display: flex; }
+.app-shell.mobile.ai-open .ai-panel { position: absolute; inset: 38px 0 0 0; z-index: 16; border-left: none; }
+.ai-head { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.ai-blob-lg {
+	width: 30px; height: 30px; background: #fff; color: #000;
+	display: inline-flex; align-items: center; justify-content: center;
+	animation: morph 6s ease-in-out infinite alternate;
+}
+.ai-strip {
+	margin: 10px 10px 0; padding: 7px 10px;
+	border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+	background: var(--surface-1); font-family: var(--mono); font-size: 10.5px; color: var(--text-dim);
+}
+.ai-thread { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; color: var(--text-dim); }
+.ai-comp { padding: 10px; }
+
+/* ---- Avatars & Presence v3 ---- */
+.av-wrap { position: relative; display: inline-flex; flex: none; --sz: 36px; --dot: 11px; --hole: 7px; width: var(--sz); height: var(--sz); }
+.av-wrap.sm { --sz: 20px; --dot: 8px; --hole: 5.5px; }
+.av-wrap.md { --sz: 30px; --dot: 10px; --hole: 6.5px; }
+.av-wrap.lg { --sz: 62px; --dot: 14px; --hole: 9px; }
+
+.av-circle {
+	width: 100%; height: 100%; border-radius: 50%;
+	display: flex; align-items: center; justify-content: center;
+	font-weight: 700; font-size: calc(var(--sz) * 0.34); color: #fff;
+	overflow: hidden;
+}
+.av-wrap.has-dot .av-circle {
+	-webkit-mask-image: radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%), transparent 0 var(--hole), #000 calc(var(--hole) + 1px));
+	mask-image: radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%), transparent 0 var(--hole), #000 calc(var(--hole) + 1px));
+}
+.p-ind {
+	position: absolute;
+	right: calc(14.6% - var(--dot) / 2);
+	bottom: calc(14.6% - var(--dot) / 2);
+	width: var(--dot); height: var(--dot);
+	display: inline-flex; align-items: center; justify-content: center;
+	border-radius: 50%;
+}
+.p-ind.online { background: #3fb950; }
+.p-ind.online.calm-pulse { animation: pOnline 3.2s ease-out infinite; }
+.p-ind.live { background: #e5484d; animation: pLive 1.5s ease-out infinite; }
+.p-ind.idle {
+	width: var(--dot); height: var(--dot);
+	right: calc(14.6% - var(--dot) / 2); bottom: calc(14.6% - var(--dot) / 2);
+	background: transparent;
+}
+.p-ind.idle svg { display: block; width: 100%; height: 100%; }
+.p-ind.busy { background: #e5484d; }
+.p-ind.invisible { background: transparent; border: max(2px, calc(var(--dot) * 0.27)) solid #6b7280; }
+.p-ind.offline { display: none; }
+
+@keyframes pOnline { 0% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0.35); } 70% { box-shadow: 0 0 0 6px rgba(63, 185, 80, 0); } 100% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0); } }
+@keyframes pLive { 0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.42); } 70% { box-shadow: 0 0 0 7px rgba(229, 72, 77, 0); } 100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); } }
+@keyframes morph { 0% { border-radius: 58% 42% 55% 45%/55% 48% 52% 45%; } 50% { border-radius: 45% 55% 48% 52%/58% 42% 58% 42%; } 100% { border-radius: 52% 48% 40% 60%/45% 58% 42% 55%; } }
+
+/* ---- Buttons (Normalized) ---- */
+.btn {
+	height: 30px; padding: 0 12px; border-radius: var(--r-sm);
+	font-size: 12px; font-weight: 600;
+	display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+	background: transparent; border: 1px solid var(--line-strong); color: #fff;
+	transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+.btn:hover { background: var(--surface-2); border-color: rgba(255, 255, 255, 0.38); }
+.btn:active { transform: scale(0.97); }
+.btn.prim { background: #fff; color: #000; border-color: #fff; font-weight: 700; }
+.btn.prim:hover { background: #ccc; border-color: #ccc; }
+.btn.ghost { border-color: transparent; color: var(--text-dim); padding: 0 8px; }
+.btn.ghost:hover { color: #fff; background: var(--surface-1); border-color: transparent; }
+.btn.sm { height: 26px; padding: 0 9px; font-size: 11px; }
+.btn.danger { color: #ff7a6b; border-color: rgba(229, 72, 77, 0.45); }
+.btn.danger:hover { background: rgba(229, 72, 77, 0.14); border-color: rgba(229, 72, 77, 0.75); }
+
+/* ---- Grid layouts for sections ---- */
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+
+.panel-box {
+	background: #000; border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+	padding: 18px; display: flex; flex-direction: column; gap: 12px;
+}
+.panel-box h3 { margin: 0; font-size: 13.5px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
+.panel-cap { font-size: 12px; color: var(--text-dim); margin: 0; }
+
+/* ---- Presence Comparison Strip ---- */
+.p-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 760px) { .p-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .p-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.p-card {
+	border: 1px solid var(--line); border-radius: var(--r-md); padding: 14px 12px;
+	display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px;
+	background: var(--surface-1);
+}
+.p-card b { font-size: 12.5px; }
+.p-card .mono { font-size: 10px; color: var(--text-dim); }
+.p-sizes { display: flex; align-items: center; gap: 10px; }
+
+/* ---- Overlays: Popover, Settings, Auth ---- */
+.popover-card {
+	width: 312px; max-width: 100%;
+	background: #000; border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+	overflow: hidden; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.9);
+}
+.pop-banner { height: 72px; background: linear-gradient(110deg, #1e3a5f, #4c1d95 55%, #0f766e); }
+.pop-body { padding: 0 14px 14px; }
+.pop-av-shell {
+	width: 66px; height: 66px; border-radius: 50%; background: #000;
+	padding: 3px; margin-top: -26px; display: inline-flex; align-items: center; justify-content: center;
+}
+.pop-name { font-size: 17px; font-weight: 700; margin-top: 6px; }
+.pop-handle { font-family: var(--mono); font-size: 10.5px; color: var(--text-dim); }
+.pop-roles { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+.role-chip {
+	display: inline-flex; align-items: center; gap: 5px;
+	font-size: 11px; padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: 999px; color: rgba(255, 255, 255, 0.86);
+}
+.pop-bio { font-size: 13px; margin-top: 9px; line-height: 1.45; }
+.pop-about {
+	font-size: 12.5px; color: rgba(255, 255, 255, 0.8); margin-top: 8px; line-height: 1.45;
+	max-height: 54px; overflow: hidden;
+	-webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 100%);
+	mask-image: linear-gradient(180deg, #000 55%, transparent 100%);
+}
+.pop-about.expanded { max-height: none; -webkit-mask-image: none; mask-image: none; }
+.pop-more { background: none; border: none; padding: 0; margin-top: 3px; font-size: 11.5px; font-weight: 600; color: #fff; }
+.pop-actions { display: flex; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pop-quick {
+	display: flex; align-items: center; gap: 7px; margin-top: 10px; padding-top: 10px;
+	border-top: 1px solid var(--line); font-size: 12.5px; color: #7dd3fc; text-decoration: none;
+}
+.pop-quick span.lbl { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--text-dim); letter-spacing: 0.08em; }
+
+/* Settings Mockup */
+.settings-card {
+	background: #000; border: 1px solid var(--line-strong); border-radius: var(--r-lg);
+	overflow: hidden; display: flex; flex-direction: column;
+}
+.settings-top {
+	display: flex; align-items: center; justify-content: space-between;
+	padding: 12px 16px; border-bottom: 1px solid var(--line);
+}
+.settings-top h4 { margin: 0; font-size: 14px; font-weight: 700; }
+.settings-tabs { display: flex; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.stab {
+	height: 28px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid transparent;
+	background: transparent; font-size: 12px; font-weight: 600; color: var(--text-dim);
+}
+.stab:hover { color: #fff; background: var(--surface-1); }
+.stab.active { background: #fff; color: #000; }
+.settings-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.s-preview-mini {
+	border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: #000;
+}
+.s-preview-ban { height: 48px; }
+.s-preview-in { padding: 0 12px 10px; display: flex; align-items: flex-end; gap: 10px; }
+.s-preview-av { width: 42px; height: 42px; border-radius: 50%; border: 2px solid #000; margin-top: -18px; display: flex; align-items: center; justify-content: center; font-weight: 700; background: hsl(210 45% 40%); flex: none; }
+.s-field { display: flex; flex-direction: column; gap: 4px; }
+.s-field label { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); }
+.s-inp {
+	background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+	padding: 7px 10px; font-size: 13px; color: #fff; outline: none;
+}
+.s-inp:focus { border-color: var(--line-focus); background: var(--surface-2); }
+.s-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.swatch { width: 28px; height: 28px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); padding: 2px; background: transparent; cursor: pointer; }
+.toggle-sw {
+	width: 40px; height: 22px; border-radius: 999px; background: var(--surface-3); border: none; position: relative; padding: 0;
+	transition: background 0.16s ease;
+}
+.toggle-sw::after {
+	content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+	background: rgba(255, 255, 255, 0.7); transition: transform 0.2s cubic-bezier(0.34, 1.45, 0.64, 1), background 0.16s ease;
+}
+.toggle-sw.on { background: #fff; }
+.toggle-sw.on::after { transform: translateX(18px); background: #000; }
+.settings-foot {
+	display: flex; align-items: center; justify-content: space-between; gap: 10px;
+	padding: 12px 16px; border-top: 1px solid var(--line);
+}
+
+.quota-bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; display: flex; }
+.quota-bar .pinned { width: 24%; background: #fff; }
+.quota-bar .cached { width: 38%; background: rgba(255, 255, 255, 0.4); }
+
+/* Auth Mockup */
+.auth-stage {
+	position: relative; min-height: 430px; border-radius: var(--r-lg); overflow: hidden;
+	border: 1px solid var(--line-strong);
+	background:
+		radial-gradient(1px 1px at 14% 22%, rgba(255,255,255,0.65), transparent),
+		radial-gradient(1px 1px at 28% 72%, rgba(255,255,255,0.45), transparent),
+		radial-gradient(1.2px 1.2px at 42% 38%, rgba(255,255,255,0.7), transparent),
+		radial-gradient(1px 1px at 56% 18%, rgba(255,255,255,0.5), transparent),
+		radial-gradient(1.2px 1.2px at 72% 64%, rgba(255,255,255,0.65), transparent),
+		radial-gradient(1px 1px at 84% 28%, rgba(255,255,255,0.4), transparent),
+		radial-gradient(1px 1px at 91% 81%, rgba(255,255,255,0.55), transparent),
+		radial-gradient(1px 1px at 18% 88%, rgba(255,255,255,0.4), transparent),
+		radial-gradient(1px 1px at 63% 90%, rgba(255,255,255,0.35), transparent),
+		#000;
+	display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.auth-box {
+	width: 100%; max-width: 344px;
+	background: rgba(0, 0, 0, 0.72);
+	backdrop-filter: blur(16px);
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-lg);
+	padding: 22px;
+	display: flex; flex-direction: column; gap: 12px;
+}
+.auth-id-row {
+	display: flex; align-items: center; min-width: 0; overflow: hidden;
+	background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+	padding: 7px 10px;
+}
+.auth-id-row:focus-within { border-color: var(--line-focus); background: var(--surface-2); }
+.auth-id-row .aff { flex: none; font-family: var(--mono); font-size: 12.5px; color: var(--text-dim); white-space: nowrap; }
+.auth-id-row .aff:last-child { flex: 0 1 auto; min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.auth-id-row input {
+	flex: 0 1 auto; width: 8ch; min-width: 44px; max-width: 55%;
+	background: transparent; border: none; outline: none; font-size: 13px;
+	overflow-x: auto; text-overflow: ellipsis;
+}
+
+/* Checklist */
+.delta-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 820px) { .delta-list { grid-template-columns: 1fr; } }
+.delta-item { border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px 14px; background: #000; }
+.delta-item b { display: block; font-size: 13px; margin-bottom: 4px; }
+.delta-item p { margin: 0; font-size: 12.5px; color: var(--text-dim); }
+</style>
+</head>
+<body>
+
+<nav class="board-nav">
+	<span class="board-brand">FLow <span class="board-brand-tag">Maquette v3 • Obsidian Precision</span></span>
+	<div class="board-links">
+		<a href="#shell">1. App complète</a>
+		<a href="#presence">2. Présence &amp; Cartes</a>
+		<a href="#overlays">3. Popover, Settings &amp; Auth</a>
+		<a href="#notes">4. Points à valider</a>
+	</div>
+</nav>
+
+<div class="wrap">
+	<header class="hero">
+		<h1>Proposition de design peaufiné pour FLow</h1>
+		<p>
+			Correctif global de l'identité visuelle laissée par Ember 1.1 : fin du patchwork de gris (<code>#0d0f12</code>, <code>#14161a</code>, <code>#1f2023</code>, <code>#050607</code>) et de l'anarchie de rayons (<code>4px</code> à <code>999px</code>). Place à une grammaire <b>noir pur (#000) + hairlines nettes + typographie tabulaire</b>, avec des composants assemblés en conditions réelles.
+		</p>
+	</header>
+
+	<!-- ============================================================ -->
+	<!-- SECTION 1 : FULL APP SHELL LIVE PREVIEW                      -->
+	<!-- ============================================================ -->
+	<div class="section-head" id="shell">
+		<h2><span class="sec-num">01</span>Aperçu interactif de l'application complète</h2>
+		<span class="hint">Clique les contrôles : You-bar Pilule (retenue), serveur, AI panel, popover membre, sections</span>
+	</div>
+
+	<div class="toolbar">
+		<div class="toolbar-group">
+			<span class="toolbar-label">Viewport</span>
+			<div class="seg" id="vpSeg">
+				<button type="button" class="active" data-vp="desktop">Desktop</button>
+				<button type="button" data-vp="mobile">Mobile 390px</button>
+			</div>
+		</div>
+		<div class="toolbar-group">
+			<span class="toolbar-label">You-Bar</span>
+			<div class="seg" id="ybSeg">
+				<button type="button" data-yb="dock">A • Dock (écarté)</button>
+				<button type="button" class="active" data-yb="pill">B • Pilule alignée (retenue)</button>
+			</div>
+		</div>
+		<div class="toolbar-group">
+			<span class="toolbar-label">Serveur</span>
+			<div class="seg" id="srvSeg">
+				<button type="button" class="active" data-srv="flow">FLow</button>
+				<button type="button" data-srv="other">matrix.org</button>
+				<button type="button" data-srv="disc">Déconnecté</button>
+			</div>
+		</div>
+		<button type="button" class="pill-toggle" id="aiToggle">Panneau FLow AI</button>
+		<button type="button" class="pill-toggle" id="faqToggle">FAQ /features</button>
+	</div>
+
+	<div class="app-stage">
+		<div class="app-shell" id="appShell" data-youbar="pill">
+
+			<!-- Titlebar -->
+			<header class="tb">
+				<div class="tb-left">
+					<button type="button" class="tb-mobile-btn" id="mobRoomsBtn" title="Rooms">
+						<svg width="15" height="15" viewBox="0 0 256 256"><line x1="40" y1="128" x2="216" y2="128" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/><line x1="40" y1="64" x2="216" y2="64" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/><line x1="40" y1="192" x2="216" y2="192" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/></svg>
+					</button>
+				</div>
+				<div class="tb-center">FLow</div>
+				<div class="tb-right">
+					<button type="button" class="server-btn" id="srvBtn" title="FLow server — features">
+						<span class="mark">
+							<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 4h14M5 12h10M5 4v16"/></svg>
+						</span>
+						<span class="sep">•</span>
+						<span id="srvHost">flow.wixonic.fr</span>
+					</button>
+					<div class="disc-pop" id="discPop" hidden>
+						<b>Disconnected</b> from flow.wixonic.fr
+						<div class="submono">RETRYING IN 5s • messages queued</div>
+					</div>
+				</div>
+			</header>
+
+			<!-- FAQ Panel -->
+			<section class="faq-pop" id="faqPop" hidden>
+				<div class="faq-head">
+					<b>FLow features</b>
+					<span class="mono">flow.wixonic.fr/features</span>
+					<button type="button" class="btn sm" id="faqCloseBtn" style="margin-left:auto">Close</button>
+				</div>
+				<div class="faq-grid">
+					<div class="faq-card"><b>Custom profile</b><span>Name colour, banner, gradient, bio, About &amp; public page.</span></div>
+					<div class="faq-card"><b>Rich presence</b><span>Status states &amp; custom status (activities planned).</span></div>
+					<div class="faq-card"><b>FLow Files (FIFO)</b><span>Large public links, non-bypassable expiry, client re-host.</span></div>
+					<div class="faq-card"><b>FLow AI (soon)</b><span>Private ghost companion, DM space &amp; side panel.</span></div>
+				</div>
+			</section>
+
+			<div class="app-body">
+				<!-- Rail -->
+				<nav class="rail" aria-label="Spaces">
+					<button type="button" class="rail-btn" title="Direct Messages" id="railDmBtn">
+						<svg width="18" height="18" viewBox="0 0 256 256"><path d="M232,96a16,16,0,0,0-16-16H184V48a16,16,0,0,0-16-16H40A16,16,0,0,0,24,48V176a8,8,0,0,0,13,6.22L72,154V184a16,16,0,0,0,16,16h93.59L219,230.22a8,8,0,0,0,5,1.78,8,8,0,0,0,8-8Zm-42.55,89.78a8,8,0,0,0-5-1.78H88V152h80a16,16,0,0,0,16-16V96h32V207.25Z" fill="currentColor"/></svg>
+					</button>
+					<div class="rail-hr"></div>
+					<button type="button" class="rail-btn selected" title="Wixonic" id="railSpBtn">W</button>
+					<button type="button" class="rail-btn" title="Design Lab">Δ</button>
+					<button type="button" class="rail-btn" title="Create Space" style="opacity:.6">+</button>
+					<button type="button" class="rail-btn" title="Explore Rooms" style="opacity:.6">
+						<svg width="18" height="18" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm51.58,57.79-32,64a4.08,4.08,0,0,1-1.79,1.79l-64,32a4,4,0,0,1-5.37-5.37l32-64a4.08,4.08,0,0,1,1.79-1.79l64-32A4,4,0,0,1,179.58,81.79Z" fill="currentColor"/></svg>
+					</button>
+				</nav>
+
+				<!-- Main bordered workspace -->
+				<div class="app-main">
+					<!-- Rooms list -->
+					<aside class="rooms" id="roomsList">
+						<div class="rrow ai-entry" title="FLow AI (soon™)">
+							<span class="ai-morph-mini">
+								<svg width="12" height="12" viewBox="0 0 256 256"><path d="M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48ZM172,96a12,12,0,1,1-12,12A12,12,0,0,1,172,96ZM96,184H80a16,16,0,0,1,0-32H96ZM84,120a12,12,0,1,1,12-12A12,12,0,0,1,84,120Zm60,64H112V152h32Zm32,0H160V152h16a16,16,0,0,1,0,32Z" fill="currentColor"/></svg>
+							</span>
+							<span class="rname">FLow AI</span>
+							<span class="soon-tag">SOON</span>
+						</div>
+
+						<div class="sec-hdr" id="secBtn1">
+							<svg width="10" height="10" viewBox="0 0 256 256"><polyline points="208 96 128 176 48 96" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/></svg>
+							Spaces
+						</div>
+						<div class="sec-items">
+							<div class="rrow selected"><span class="ric"><svg width="14" height="14" viewBox="0 0 256 256"><line x1="48" y1="96" x2="224" y2="96" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="176" y1="40" x2="144" y2="216" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="112" y1="40" x2="80" y2="216" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="32" y1="160" x2="208" y2="160" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/></svg></span><span class="rname">general</span><button type="button" class="rgear"><svg width="12" height="12" viewBox="0 0 256 256"><path d="M216,130.16q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z" fill="currentColor"/></svg></button></div>
+							<div class="rrow unread"><span class="ric"><svg width="14" height="14" viewBox="0 0 256 256"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80Zm-72,78.63V184a8,8,0,0,1-16,0V158.63a24,24,0,1,1,16,0ZM160,80H96V56a32,32,0,0,1,64,0Z" fill="currentColor"/></svg></span><span class="rname">core-e2ee</span><span class="udot"></span><button type="button" class="rgear"><svg width="12" height="12" viewBox="0 0 256 256"><path d="M216,130.16q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z" fill="currentColor"/></svg></button></div>
+							<div class="rrow unread"><span class="ric"><svg width="14" height="14" viewBox="0 0 256 256"><line x1="48" y1="96" x2="224" y2="96" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="176" y1="40" x2="144" y2="216" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="112" y1="40" x2="80" y2="216" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="32" y1="160" x2="208" y2="160" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/></svg></span><span class="rname">releases</span><span class="ubadge">2</span><button type="button" class="rgear"><svg width="12" height="12" viewBox="0 0 256 256"><path d="M216,130.16q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z" fill="currentColor"/></svg></button></div>
+						</div>
+
+						<div class="sec-hdr">
+							<svg width="10" height="10" viewBox="0 0 256 256"><polyline points="208 96 128 176 48 96" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/></svg>
+							Bridge
+						</div>
+						<div class="sec-items">
+							<div class="rrow"><span class="ric"><svg width="14" height="14" viewBox="0 0 256 256"><line x1="48" y1="96" x2="224" y2="96" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="176" y1="40" x2="144" y2="216" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="112" y1="40" x2="80" y2="216" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="32" y1="160" x2="208" y2="160" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/></svg></span><span class="rname">pont-discord</span><span class="join-pill">Join</span></div>
+						</div>
+					</aside>
+
+					<!-- Room Header -->
+					<header class="rhead">
+						<svg width="16" height="16" viewBox="0 0 256 256" style="flex:none"><line x1="48" y1="96" x2="224" y2="96" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="176" y1="40" x2="144" y2="216" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="112" y1="40" x2="80" y2="216" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="32" y1="160" x2="208" y2="160" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/></svg>
+						<span class="rhead-name">general</span>
+						<span class="rhead-sep">•</span>
+						<span class="rhead-topic">Main discussion &amp; FLow development</span>
+						<div class="rhead-actions">
+							<button type="button" class="hicon-btn" id="hdrAiBtn" title="FLow AI">
+								<svg width="15" height="15" viewBox="0 0 256 256"><path d="M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48ZM172,96a12,12,0,1,1-12,12A12,12,0,0,1,172,96ZM96,184H80a16,16,0,0,1,0-32H96ZM84,120a12,12,0,1,1,12-12A12,12,0,0,1,84,120Zm60,64H112V152h32Zm32,0H160V152h16a16,16,0,0,1,0,32Z" fill="currentColor"/></svg>
+							</button>
+							<button type="button" class="hicon-btn mob-only" id="mobMemBtn" title="Members">
+								<svg width="15" height="15" viewBox="0 0 256 256"><circle cx="80" cy="104" r="40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/><line x1="164" y1="80" x2="244" y2="80" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/><line x1="164" y1="128" x2="244" y2="128" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/><line x1="188" y1="176" x2="244" y2="176" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/><path d="M16,192c7.1-27.6,34.18-48,64-48s56.9,20.4,64,48" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/></svg>
+							</button>
+						</div>
+					</header>
+
+					<!-- Timeline -->
+					<div class="timeline">
+						<div class="m-row">
+							<span class="m-av av-wrap"><span class="av-circle" style="background:hsl(210 45% 38%)">W</span></span>
+							<div class="m-body">
+								<div class="m-hdr">
+									<span class="m-author" style="color:#7dd3fc">Wixonic</span>
+									<span class="m-ts">12:04</span>
+									<span class="m-lock" title="End-to-end encrypted"><svg width="11" height="11" viewBox="0 0 256 256"><path d="M208,80H176V56a48,48,0,0,0-96,0V80H48A16,16,0,0,0,32,96V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V96A16,16,0,0,0,208,80Zm-72,78.63V184a8,8,0,0,1-16,0V158.63a24,24,0,1,1,16,0ZM160,80H96V56a32,32,0,0,1,64,0Z" fill="currentColor"/></svg></span>
+									<span class="m-chip">ADMIN</span>
+								</div>
+								<div class="m-txt">Pushed <code>/_flow/v1/info</code> probe • <span class="mention">@maya</span> can you check <a href="#shell">flow.wixonic.fr</a>?</div>
+								<div class="reacts"><button type="button" class="react sel">👍 3</button><button type="button" class="react">👀 1</button></div>
+							</div>
+							<div class="m-hover">
+								<button type="button" title="Reply"><svg width="13" height="13" viewBox="0 0 256 256"><path d="M237.66,117.66l-80,80A8,8,0,0,1,144,192V152.23c-57.1,3.24-96.25,40.27-107.24,52h0a12,12,0,0,1-20.68-9.58c3.71-32.26,21.38-63.29,49.76-87.37,23.57-20,52.22-32.69,78.16-34.91V32a8,8,0,0,1,13.66-5.66l80,80A8,8,0,0,1,237.66,117.66Z" fill="currentColor" transform="scale(-1 1) translate(-256 0)"/></svg></button>
+								<button type="button" title="Edit"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+								<span class="m-hover-sep"></span>
+								<button type="button">👍</button><button type="button">❤️</button><button type="button">😂</button>
+							</div>
+						</div>
+
+						<div class="m-row grouped">
+							<span class="m-av"></span>
+							<div class="m-body">
+								<div class="m-txt">Also updated the archive below before FIFO sweeps. <span class="m-edited">(edited)</span></div>
+								<div class="fcard">
+									<div class="fcard-top">
+										<span class="fcard-ext">ZIP</span>
+										<div class="fcard-info">
+											<div class="fcard-name"><span class="fn">archive-2026-build.zip</span><span class="fcard-size">1.2 GiB</span></div>
+											<div class="fcard-meta">@wixonic:flow.wixonic.fr • Re-uploaded by Karim</div>
+										</div>
+									</div>
+									<div class="fcard-foot">
+										<span class="fcard-exp">Expires Dec 21, 12:04</span>
+										<button type="button" class="btn prim sm">Download</button>
+										<button type="button" class="btn sm">Copy link</button>
+										<button type="button" class="btn ghost sm">SHA-256</button>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<div class="m-row has-reply">
+							<div class="m-reply">
+								<svg width="12" height="12" viewBox="0 0 256 256"><path d="M237.66,117.66l-80,80A8,8,0,0,1,144,192V152.23c-57.1,3.24-96.25,40.27-107.24,52h0a12,12,0,0,1-20.68-9.58c3.71-32.26,21.38-63.29,49.76-87.37,23.57-20,52.22-32.69,78.16-34.91V32a8,8,0,0,1,13.66-5.66l80,80A8,8,0,0,1,237.66,117.66Z" fill="currentColor" transform="scale(-1 1) translate(-256 0)"/></svg>
+								<b>Wixonic:</b>
+								<span class="trunc">Pushed /_flow/v1/info probe • @maya can you check flow.wixonic.fr?</span>
+							</div>
+							<span class="m-av av-wrap"><span class="av-circle" style="background:hsl(150 40% 30%)">M</span></span>
+							<div class="m-body">
+								<div class="m-hdr"><span class="m-author" style="color:#f0abfc">Maya</span><span class="m-ts">12:11</span></div>
+								<div class="m-quote">Tested on Tauri + WebKit, scrolling and checksums pass.</div>
+								<div class="m-txt">Looks super crisp on pitch-black now!</div>
+								<div class="m-foot">Rendered footnote without bar, marker hidden</div>
+							</div>
+						</div>
+
+					<div class="m-row ephemeral">
+						<span class="m-av av-wrap"><span class="av-circle" style="background:hsl(150 40% 30%)">M</span></span>
+						<div class="m-body">
+							<div class="m-hdr"><span class="m-author" style="color:#f0abfc">Maya</span><span class="m-ts">12:14</span><span class="m-chip">EPHEMERAL</span></div>
+							<div class="m-txt">Ephemeral &amp; failed tints keep author and text aligned on the exact same vertical axis.</div>
+						</div>
+					</div>
+				</div>
+
+					<!-- Actionbar / Composer -->
+					<div class="actionbar">
+						<div class="typing-line">
+							<span class="av-wrap sm"><span class="av-circle" style="background:hsl(280 40% 34%)">K</span></span>
+							<span><b>Karim</b></span>
+							<span class="tdots"><i></i><i></i><i></i></span>
+						</div>
+						<div class="composer-shell">
+							<div class="composer-ctx" id="compCtx">
+								<svg width="13" height="13" viewBox="0 0 256 256"><path d="M237.66,117.66l-80,80A8,8,0,0,1,144,192V152.23c-57.1,3.24-96.25,40.27-107.24,52h0a12,12,0,0,1-20.68-9.58c3.71-32.26,21.38-63.29,49.76-87.37,23.57-20,52.22-32.69,78.16-34.91V32a8,8,0,0,1,13.66-5.66l80,80A8,8,0,0,1,237.66,117.66Z" fill="currentColor" transform="scale(-1 1) translate(-256 0)"/></svg>
+								<span>Replying to <b>Maya</b> • Looks super crisp on pitch-black now!</span>
+								<button type="button" class="xbtn-sm" id="closeCtxBtn" title="Cancel reply">
+									<svg width="12" height="12" viewBox="0 0 256 256"><line x1="200" y1="56" x2="56" y2="200" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="200" y1="200" x2="56" y2="56" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/></svg>
+								</button>
+							</div>
+							<div class="composer-row">
+								<button type="button" class="c-btn" title="Attach file"><svg width="16" height="16" viewBox="0 0 256 256"><path d="M228,128a12,12,0,0,1-12,12H140v76a12,12,0,0,1-24,0V140H40a12,12,0,0,1,0-24h76V40a12,12,0,0,1,24,0v76h76A12,12,0,0,1,228,128Z" fill="currentColor"/></svg></button>
+								<input class="c-input" type="text" placeholder="Message #general" />
+								<button type="button" class="c-btn ia" title="FLow AI (soon™)"><svg width="16" height="16" viewBox="0 0 256 256"><path d="M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48ZM172,96a12,12,0,1,1-12,12A12,12,0,0,1,172,96ZM96,184H80a16,16,0,0,1,0-32H96ZM84,120a12,12,0,1,1,12-12A12,12,0,0,1,84,120Zm60,64H112V152h32Zm32,0H160V152h16a16,16,0,0,1,0,32Z" fill="currentColor"/></svg></button>
+								<button type="button" class="c-btn send" title="Send"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+							</div>
+						</div>
+					</div>
+
+					<!-- Members column -->
+					<aside class="members">
+						<div class="mem-count">128 members • 12 online</div>
+						<div class="mem-row"><span class="av-wrap md has-dot"><span class="av-circle" style="background:hsl(210 45% 38%)">W</span><span class="p-ind online"></span></span><span class="mname" style="color:#7dd3fc">Wixonic</span><svg width="13" height="13" viewBox="0 0 256 256" style="opacity:.65"><path d="M224,56v56c0,52.72-25.52,84.67-46.93,102.19-23.06,18.86-46,25.27-47,25.53a8,8,0,0,1-4.2,0c-1-.26-23.91-6.67-47-25.53C57.52,196.67,32,164.72,32,112V56A16,16,0,0,1,48,40H208A16,16,0,0,1,224,56Z" fill="currentColor"/></svg></div>
+						<div class="mem-row"><span class="av-wrap md has-dot"><span class="av-circle" style="background:hsl(280 40% 34%)">K</span><span class="p-ind live"></span></span><span class="mname" style="color:#c4b5fd">Karim</span></div>
+						<div class="mem-row"><span class="av-wrap md has-dot"><span class="av-circle" style="background:hsl(150 40% 30%)">M</span><span class="p-ind idle"><svg viewBox="3.2 3.4 17.4 17.4"><path fill="#f5b83d" d="M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z"/></svg></span></span><span class="mname" style="color:#f0abfc">Maya</span></div>
+						<div class="mem-row"><span class="av-wrap md has-dot"><span class="av-circle" style="background:hsl(20 40% 34%)">T</span><span class="p-ind busy"><svg viewBox="0 0 16 16" width="10" height="10"><rect x="3" y="6.8" width="10" height="2.4" rx="0.4" fill="#000"/></svg></span></span><span class="mname">Theo</span></div>
+						<div class="mem-row offline"><span class="av-wrap md"><span class="av-circle" style="background:hsl(240 28% 34%)">S</span></span><span class="mname">Sora</span></div>
+					</aside>
+
+					<!-- AI Side Panel -->
+					<aside class="ai-panel">
+						<div class="ai-head">
+							<span class="ai-blob-lg"><svg width="16" height="16" viewBox="0 0 256 256"><path d="M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48ZM172,96a12,12,0,1,1-12,12A12,12,0,0,1,172,96ZM96,184H80a16,16,0,0,1,0-32H96ZM84,120a12,12,0,1,1,12-12A12,12,0,0,1,84,120Zm60,64H112V152h32Zm32,0H160V152h16a16,16,0,0,1,0,32Z" fill="currentColor"/></svg></span>
+							<b style="font-size:13px">FLow AI</b>
+							<button type="button" class="hicon-btn" id="closeAiBtn" style="margin-left:auto" title="Close"><svg width="13" height="13" viewBox="0 0 256 256"><line x1="200" y1="56" x2="56" y2="200" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="200" y1="200" x2="56" y2="56" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/></svg></button>
+						</div>
+						<div class="ai-strip">BYOK • prompts go to OpenAI</div>
+						<div class="ai-thread">
+							<svg width="32" height="32" viewBox="0 0 256 256" style="opacity:.45;margin-bottom:10px"><path d="M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48ZM172,96a12,12,0,1,1-12,12A12,12,0,0,1,172,96ZM96,184H80a16,16,0,0,1,0-32H96ZM84,120a12,12,0,1,1,12-12A12,12,0,0,1,84,120Zm60,64H112V152h32Zm32,0H160V152h16a16,16,0,0,1,0,32Z" fill="currentColor"/></svg>
+							<div style="font-size:12.5px;color:#fff">No messages yet with your agent.</div>
+							<div style="font-size:11.5px;margin-top:4px">Ask below, answers stay in this panel.</div>
+						</div>
+						<div class="ai-comp">
+							<div class="composer-shell">
+								<div class="composer-row">
+									<input class="c-input" type="text" placeholder="Ask FLow AI…" />
+									<button type="button" class="c-btn send"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+								</div>
+							</div>
+						</div>
+					</aside>
+				</div>
+
+				<!-- You-Bar -->
+				<div class="youbar-dock">
+					<span class="av-wrap has-dot"><span class="av-circle" style="background:hsl(210 45% 38%)">W</span><span class="p-ind online calm-pulse"></span></span>
+					<div class="yb-meta">
+						<div class="yb-name">Wixonic</div>
+						<div class="yb-handle">@wixonic:flow.wixonic.fr</div>
+					</div>
+					<button type="button" class="yb-btn" title="Settings">
+						<svg width="17" height="17" viewBox="0 0 256 256"><path d="M216,130.16q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z" fill="currentColor"/></svg>
+					</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- ============================================================ -->
+	<!-- SECTION 2 : PRESENCE & FILE CARD STATES                      -->
+	<!-- ============================================================ -->
+	<div class="section-head" id="presence">
+		<h2><span class="sec-num">02</span>Système de présence calibré &amp; États FLow Files</h2>
+		<span class="hint">SVG vectoriels nets à toutes les tailles (20px, 36px, 62px) • Live rouge plein / Busy barré</span>
+	</div>
+
+	<div class="panel-box" style="margin-bottom:16px">
+		<h3>Présence : 6 statuts nets et sans ambiguïté</h3>
+		<p class="panel-cap">
+			Correction par rapport au board v2 : <b>Live</b> reste une pastille <b>rouge pleine</b> (distinguée de Busy par sa barre vectorielle), le croissant <b>Idle</b> est épaissi (~2px) sans grossir son encombrement, le pulse vert n'anime que la you-bar, et aucune pastille de présence n'apparaît dans le fil des messages (uniquement liste des membres, you-bar et popover).
+		</p>
+		<div class="p-grid">
+			<div class="p-card">
+				<div class="p-sizes">
+					<span class="av-wrap sm has-dot"><span class="av-circle" style="background:hsl(210 45% 38%)">W</span><span class="p-ind online"></span></span>
+					<span class="av-wrap has-dot"><span class="av-circle" style="background:hsl(210 45% 38%)">W</span><span class="p-ind online calm-pulse"></span></span>
+				</div>
+				<b>Online</b><span class="mono">#3fb950 • pulse doux self</span>
+			</div>
+			<div class="p-card">
+				<div class="p-sizes">
+					<span class="av-wrap sm has-dot"><span class="av-circle" style="background:hsl(280 40% 34%)">K</span><span class="p-ind live"></span></span>
+					<span class="av-wrap has-dot"><span class="av-circle" style="background:hsl(280 40% 34%)">K</span><span class="p-ind live"></span></span>
+				</div>
+				<b>Live</b><span class="mono">#e5484d • pastille pleine</span>
+			</div>
+			<div class="p-card">
+				<div class="p-sizes">
+					<span class="av-wrap sm has-dot"><span class="av-circle" style="background:hsl(150 40% 30%)">M</span><span class="p-ind idle"><svg viewBox="3.2 3.4 17.4 17.4"><path fill="#f5b83d" d="M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z"/></svg></span></span>
+					<span class="av-wrap has-dot"><span class="av-circle" style="background:hsl(150 40% 30%)">M</span><span class="p-ind idle"><svg viewBox="3.2 3.4 17.4 17.4"><path fill="#f5b83d" d="M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z"/></svg></span></span>
+				</div>
+				<b>Idle</b><span class="mono">#f5b83d • croissant épaissi ~2px</span>
+			</div>
+			<div class="p-card">
+				<div class="p-sizes">
+					<span class="av-wrap sm has-dot"><span class="av-circle" style="background:hsl(20 40% 34%)">T</span><span class="p-ind busy"><svg viewBox="0 0 16 16" width="8" height="8"><rect x="2.5" y="6.6" width="11" height="2.8" rx="0.4" fill="#000"/></svg></span></span>
+					<span class="av-wrap has-dot"><span class="av-circle" style="background:hsl(20 40% 34%)">T</span><span class="p-ind busy"><svg viewBox="0 0 16 16" width="11" height="11"><rect x="2.5" y="6.6" width="11" height="2.8" rx="0.4" fill="#000"/></svg></span></span>
+				</div>
+				<b>Busy (DND)</b><span class="mono">#e5484d • barre nette</span>
+			</div>
+			<div class="p-card">
+				<div class="p-sizes">
+					<span class="av-wrap sm has-dot"><span class="av-circle" style="background:hsl(240 28% 34%)">S</span><span class="p-ind invisible"></span></span>
+					<span class="av-wrap has-dot"><span class="av-circle" style="background:hsl(240 28% 34%)">S</span><span class="p-ind invisible"></span></span>
+				</div>
+				<b>Invisible</b><span class="mono">anneau gris #6b7280</span>
+			</div>
+			<div class="p-card">
+				<div class="p-sizes">
+					<span class="av-wrap sm" style="opacity:.55"><span class="av-circle" style="background:hsl(240 28% 34%)">S</span></span>
+					<span class="av-wrap" style="opacity:.55"><span class="av-circle" style="background:hsl(240 28% 34%)">S</span></span>
+				</div>
+				<b>Offline</b><span class="mono">sans dot • atténué 55%</span>
+			</div>
+		</div>
+	</div>
+
+	<div class="grid-2">
+		<div class="panel-box">
+			<h3>FLow Files : Téléchargement &amp; Évincé FIFO</h3>
+			<div class="fcard" style="margin-top:0">
+				<div class="fcard-top">
+					<span class="fcard-ext">TAR</span>
+					<div class="fcard-info">
+						<div class="fcard-name"><span class="fn">dataset-snapshots.tar.zst</span><span class="fcard-size">4.8 GiB</span></div>
+						<div class="fcard-meta">@wixonic:flow.wixonic.fr</div>
+					</div>
+				</div>
+				<div class="fcard-prog">Downloading • <b style="color:#fff">62%</b><div class="fcard-bar"><i></i></div></div>
+				<div class="fcard-foot"><span class="fcard-exp">Expires Dec 21, 12:04</span><button type="button" class="btn sm">Cancel</button></div>
+			</div>
+
+			<div class="fcard evicted" style="margin-top:0">
+				<div class="fcard-top">
+					<span class="fcard-ext">ZIP</span>
+					<div class="fcard-info">
+						<div class="fcard-name"><span class="fn">archive-2026-build.zip</span><span class="fcard-size">1.2 GiB</span></div>
+						<div class="fcard-meta">@wixonic:flow.wixonic.fr • Expires Dec 21, 12:04</div>
+					</div>
+				</div>
+				<div class="fcard-foot"><span class="fcard-exp">Evicted</span><button type="button" class="btn prim sm">Request file</button></div>
+			</div>
+		</div>
+
+		<div class="panel-box">
+			<h3>FLow Files : Ré-upload, Expiré &amp; Popup détenteur</h3>
+			<div class="fcard evicted" style="margin-top:0">
+				<div class="fcard-top">
+					<span class="fcard-ext">ZIP</span>
+					<div class="fcard-info">
+						<div class="fcard-name"><span class="fn">archive-2026-build.zip</span><span class="fcard-size">1.2 GiB</span></div>
+						<div class="fcard-meta">@wixonic:flow.wixonic.fr • Expires Dec 21, 12:04</div>
+					</div>
+				</div>
+				<div class="fcard-foot"><span class="fcard-exp" style="color:#86efac">Reuploading…</span></div>
+			</div>
+
+			<div class="fcard expired" style="margin-top:0">
+				<div class="fcard-top">
+					<span class="fcard-ext">ZIP</span>
+					<div class="fcard-info">
+						<div class="fcard-name"><span class="fn">archive-2026-build.zip</span><span class="fcard-size">1.2 GiB</span></div>
+						<div class="fcard-meta">@wixonic:flow.wixonic.fr</div>
+					</div>
+				</div>
+				<div class="fcard-foot"><span class="fcard-exp">Expired</span></div>
+			</div>
+
+			<div class="composer-shell">
+				<div class="composer-ctx" style="padding:8px 11px">
+					<span class="fcard-ext" style="width:26px;height:26px;font-size:8.5px">ZIP</span>
+					<div style="min-width:0;flex:1">
+						<div style="font-weight:700;font-size:12px">Re-upload requested by @maya</div>
+						<div class="mono" style="font-size:10px;color:var(--text-dim)">archive-2026-build.zip • 1.2 GiB</div>
+					</div>
+					<button type="button" class="btn ghost sm">Not now</button>
+					<button type="button" class="btn prim sm">Re-upload</button>
+				</div>
+				<div class="composer-row">
+					<button type="button" class="c-btn"><svg width="16" height="16" viewBox="0 0 256 256"><path d="M228,128a12,12,0,0,1-12,12H140v76a12,12,0,0,1-24,0V140H40a12,12,0,0,1,0-24h76V40a12,12,0,0,1,24,0v76h76A12,12,0,0,1,228,128Z" fill="currentColor"/></svg></button>
+					<input class="c-input" type="text" placeholder="Message #general" />
+					<button type="button" class="c-btn send"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- ============================================================ -->
+	<!-- SECTION 3 : POPOVER, SETTINGS (LIVE PREVIEW), AUTH           -->
+	<!-- ============================================================ -->
+	<div class="section-head" id="overlays">
+		<h2><span class="sec-num">03</span>Overlays : Popover, Settings interactif &amp; Auth</h2>
+		<span class="hint">Modifie la couleur/gradient/nom dans Settings pour voir l'aperçu réagir en direct</span>
+	</div>
+
+	<div class="grid-3">
+		<!-- Profile Popover -->
+		<div class="panel-box" style="align-items:center">
+			<h3 style="width:100%">Profile Popover (C9)</h3>
+			<div class="popover-card">
+				<div class="pop-banner"></div>
+				<div class="pop-body">
+					<div class="pop-av-shell">
+						<span class="av-wrap lg has-dot"><span class="av-circle" style="background:hsl(150 40% 30%)">M</span><span class="p-ind idle"><svg viewBox="3.2 3.4 17.4 17.4"><path fill="#f5b83d" d="M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z"/></svg></span></span>
+					</div>
+					<div class="pop-name" style="color:#f0abfc">Maya</div>
+					<div class="pop-handle">@maya:flow.wixonic.fr</div>
+					<div class="pop-roles">
+						<span class="role-chip"><svg width="11" height="11" viewBox="0 0 256 256" style="color:#f09294"><path d="M224,56v56c0,52.72-25.52,84.67-46.93,102.19-23.06,18.86-46,25.27-47,25.53a8,8,0,0,1-4.2,0c-1-.26-23.91-6.67-47-25.53C57.52,196.67,32,164.72,32,112V56A16,16,0,0,1,48,40H208A16,16,0,0,1,224,56Z" fill="currentColor"/></svg>Administrator</span>
+						<span class="role-chip"><span class="mono" style="color:#c4b5fd;font-size:10px">&lt;/&gt;</span>Developer</span>
+					</div>
+					<div class="pop-bio">Developer • systems, E2EE &amp; coffee</div>
+					<div class="pop-about" id="popAbout">
+						Building minimal federated messaging tools, Matrix experiments, and audio synthesis on weekends.
+					</div>
+					<button type="button" class="pop-more" id="popMoreBtn">Read more</button>
+					<div class="pop-actions">
+						<button type="button" class="btn prim" style="flex:1">Send a DM</button>
+						<button type="button" class="btn">Public page</button>
+					</div>
+					<a class="pop-quick" href="#overlays">
+						<span>↗</span><span>maya.example</span><span class="lbl">WEBSITE</span>
+					</a>
+				</div>
+			</div>
+		</div>
+
+		<!-- Settings Modal Refonte -->
+		<div class="panel-box">
+			<h3>Settings (Profile + Storage)</h3>
+			<div class="settings-card">
+				<div class="settings-top">
+					<h4>Settings</h4>
+					<button type="button" class="hicon-btn" title="Close"><svg width="13" height="13" viewBox="0 0 256 256"><line x1="200" y1="56" x2="56" y2="200" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="200" y1="200" x2="56" y2="56" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/></svg></button>
+				</div>
+				<div class="settings-tabs">
+					<button type="button" class="stab active" data-stab="profile">Profile</button>
+					<button type="button" class="stab" data-stab="storage">Storage</button>
+				</div>
+
+				<!-- Profile Tab -->
+				<div class="settings-body" id="stabProfile">
+					<div class="s-preview-mini">
+						<div class="s-preview-ban" id="sBan" style="background:linear-gradient(100deg, #1e3a5f, #115e59)"></div>
+						<div class="s-preview-in">
+							<div class="s-preview-av">W</div>
+							<div style="min-width:0;padding-top:4px">
+								<div style="font-weight:700;font-size:13.5px;color:#7dd3fc" id="sPrevName">Wixonic</div>
+								<div class="mono" style="font-size:10px;color:var(--text-dim)" id="sPrevBio">Building FLow Matrix ecosystem</div>
+							</div>
+						</div>
+					</div>
+					<div class="s-field">
+						<label for="sName">Display name</label>
+						<input id="sName" class="s-inp" type="text" value="Wixonic" />
+					</div>
+					<div class="s-row" style="justify-content:space-between">
+						<div class="s-field">
+							<label>Name colour</label>
+							<div class="s-row">
+								<input type="color" class="swatch" id="sCol" value="#7dd3fc" />
+								<span class="mono" style="font-size:11px;color:var(--text-dim)" id="sColHex">#7dd3fc</span>
+							</div>
+						</div>
+						<div class="s-field">
+							<label>Banner gradient</label>
+							<div class="s-row">
+								<input type="color" class="swatch" id="sG1" value="#1e3a5f" />
+								<input type="color" class="swatch" id="sG2" value="#115e59" />
+							</div>
+						</div>
+					</div>
+					<div class="s-field">
+						<label for="sBio">Short bio</label>
+						<input id="sBio" class="s-inp" type="text" value="Building FLow Matrix ecosystem" />
+					</div>
+					<div class="s-row" style="justify-content:space-between">
+						<span style="font-size:12.5px">Public page (<code>/user/wixonic</code>)</span>
+						<button type="button" class="toggle-sw on" aria-pressed="true"></button>
+					</div>
+				</div>
+
+				<!-- Storage Tab -->
+				<div class="settings-body" id="stabStorage" hidden>
+					<div>
+						<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px">
+							<b>6.2 GiB used</b><span class="mono" style="color:var(--text-dim)">10 GiB limit</span>
+						</div>
+						<div class="quota-bar"><span class="pinned"></span><span class="cached"></span></div>
+						<div class="mono" style="font-size:10px;color:var(--text-dim);margin-top:5px">2.4 GiB pinned • 3.8 GiB cached • 14 server-missing</div>
+					</div>
+					<div class="s-row" style="justify-content:space-between">
+						<span style="font-size:12.5px">Auto-archive room media</span>
+						<button type="button" class="toggle-sw on" aria-pressed="true"></button>
+					</div>
+					<div class="s-row" style="justify-content:space-between">
+						<span style="font-size:12.5px">Encrypt cache at rest (AES-GCM)</span>
+						<button type="button" class="toggle-sw" aria-pressed="false"></button>
+					</div>
+					<div class="s-row">
+						<button type="button" class="btn sm">Purge thumbnails</button>
+						<button type="button" class="btn sm">Purge unpinned</button>
+						<button type="button" class="btn sm danger" style="margin-left:auto">Log out</button>
+					</div>
+				</div>
+
+				<div class="settings-foot">
+					<span class="mono" style="font-size:10.5px;color:var(--text-dim)">Ready</span>
+					<div style="display:flex;gap:8px">
+						<button type="button" class="btn">Cancel</button>
+						<button type="button" class="btn prim">Save profile</button>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- Auth Screen -->
+		<div class="panel-box">
+			<h3>Auth (Starfield + Segmented Server)</h3>
+			<div class="auth-stage">
+				<div class="auth-box">
+					<div style="text-align:center">
+						<div style="font-size:19px;font-weight:700;letter-spacing:0.01em">FLow</div>
+						<div style="font-size:12.5px;color:var(--text-dim);margin-top:2px">Sign in to your homeserver</div>
+					</div>
+					<div class="s-field">
+						<label>Homeserver</label>
+						<div class="seg" id="authSrvSeg" style="width:100%">
+							<button type="button" class="active" data-hs="flow.wixonic.fr" style="flex:1">flow.wixonic.fr</button>
+							<button type="button" data-hs="matrix.org" style="flex:1">matrix.org</button>
+							<button type="button" data-hs="custom" style="flex:1">Custom</button>
+						</div>
+						<input id="authCustomInp" class="s-inp" type="text" placeholder="example.org" style="margin-top:6px" hidden />
+					</div>
+					<div class="s-field">
+						<label>User ID</label>
+						<div class="auth-id-row">
+							<span class="aff">@</span>
+							<input id="authUser" type="text" value="wixonic" />
+							<span class="aff" id="authDom">:flow.wixonic.fr</span>
+						</div>
+					</div>
+					<div class="s-field">
+						<label>Password</label>
+						<input class="s-inp" type="password" value="••••••••••••" />
+					</div>
+					<button type="button" class="btn prim" style="width:100%;height:34px;margin-top:4px">Sign in</button>
+					<button type="button" class="btn ghost" style="width:100%;font-size:12px">No account yet? Create one</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<!-- ============================================================ -->
+	<!-- SECTION 4 : DECISIONS & CHANGELOG                            -->
+	<!-- ============================================================ -->
+	<div class="section-head" id="notes">
+		<h2><span class="sec-num">04</span>Synthèse des améliorations proposées à valider</h2>
+		<span class="hint">Dis-moi ce que tu valides ou veux ajuster avant l'implémentation</span>
+	</div>
+
+	<div class="delta-list">
+		<div class="delta-item">
+			<b>1. Palette unifiée #000 + Rayons cohérents (4 / 6 / 8 / 10px)</b>
+			<p>Suppression des gris épars (<code>#0d0f12</code>, <code>#14161a</code>, <code>#1f2023</code>) et des pilules <code>999px</code> dans Settings. Toute l'interface repose sur du noir pur + hairlines 1px.</p>
+		</div>
+		<div class="delta-item">
+			<b>2. You-Bar : Option B (Pilule alignée) retenue</b>
+			<p>La pilule est conservée mais recalée sur la largeur rail + salons (264px, marges symétriques de 8px), avec un contenu centré sur une grille stricte : avatar et bouton settings 36px, padding 8px, zone texte alignée. Fini le débordement de 24px dans le chat.</p>
+		</div>
+		<div class="delta-item">
+			<b>3. Présence : Live rouge plein, Idle épaissi &amp; pas de présence sur les messages</b>
+			<p>Live reste une pastille rouge (#e5484d) distincte de Busy grâce à sa barre SVG nette. Le croissant Idle conserve la taille du dot mais gagne en épaisseur (~2px). Aucune pastille de présence dans le fil de messages (uniquement membres, you-bar et popover).</p>
+		</div>
+		<div class="delta-item">
+			<b>4. Composer unifié, éphémères en ligne gauche &amp; cartes fichier épurées</b>
+			<p>Reply bar + files deposit bar fusionnent dans la bordure du composer. Les messages éphémères/échoués n'ont plus de fond de carte, seulement une fine ligne à gauche. Les corner ticks des cartes fichier sont supprimés.</p>
+		</div>
+		<div class="delta-item">
+			<b>5. Settings structurés avec Live Preview</b>
+			<p>Aperçu temps réel de la mini-carte profil, contrôles homogènes (toggles 40×22, hex codes), barre de quota segmentée, et un seul CTA primaire <code>Save profile</code>.</p>
+		</div>
+		<div class="delta-item">
+			<b>6. Auth condensée avec sélecteur segmenté &amp; champ User ID contenu</b>
+			<p>Les 3 boutons radio empilés sont remplacés par un contrôle segmenté compact dans un voile noir flouté au-dessus du fond étoilé. Le champ User ID ne déborde plus : l'input s'adapte et le suffixe de domaine est tronqué proprement (ellipsis).</p>
+		</div>
+	</div>
+</div>
+
+<script>
+const shell = document.getElementById("appShell");
+
+// Viewport switch
+document.getElementById("vpSeg").addEventListener("click", (e) => {
+	const btn = e.target.closest("button[data-vp]");
+	if (!btn) return;
+	document.querySelectorAll("#vpSeg button").forEach((b) => b.classList.toggle("active", b === btn));
+	shell.classList.toggle("mobile", btn.dataset.vp === "mobile");
+	if (btn.dataset.vp !== "mobile") shell.classList.remove("drawer-rooms");
+});
+
+// You-bar switch
+document.getElementById("ybSeg").addEventListener("click", (e) => {
+	const btn = e.target.closest("button[data-yb]");
+	if (!btn) return;
+	document.querySelectorAll("#ybSeg button").forEach((b) => b.classList.toggle("active", b === btn));
+	shell.dataset.youbar = btn.dataset.yb;
+});
+
+// Server switch
+const srvBtn = document.getElementById("srvBtn");
+const srvHost = document.getElementById("srvHost");
+const discPop = document.getElementById("discPop");
+const faqPop = document.getElementById("faqPop");
+const faqToggle = document.getElementById("faqToggle");
+
+document.getElementById("srvSeg").addEventListener("click", (e) => {
+	const btn = e.target.closest("button[data-srv]");
+	if (!btn) return;
+	document.querySelectorAll("#srvSeg button").forEach((b) => b.classList.toggle("active", b === btn));
+	const mode = btn.dataset.srv;
+	srvBtn.className = "server-btn" + (mode === "other" ? " other" : mode === "disc" ? " disc" : "");
+	srvHost.textContent = mode === "other" ? "matrix.org" : "flow.wixonic.fr";
+	discPop.hidden = mode !== "disc";
+	if (mode !== "flow") {
+		faqPop.hidden = true;
+		faqToggle.classList.remove("active");
+	}
+});
+
+// FAQ toggle
+const toggleFaq = (force) => {
+	const open = force !== undefined ? force : faqPop.hidden;
+	faqPop.hidden = !open;
+	faqToggle.classList.toggle("active", open);
+};
+faqToggle.addEventListener("click", () => toggleFaq());
+srvBtn.addEventListener("click", () => { if (!srvBtn.classList.contains("other")) toggleFaq(); });
+document.getElementById("faqCloseBtn").addEventListener("click", () => toggleFaq(false));
+
+// AI panel toggle
+const aiToggle = document.getElementById("aiToggle");
+const hdrAiBtn = document.getElementById("hdrAiBtn");
+const toggleAi = (force) => {
+	const open = force !== undefined ? force : !shell.classList.contains("ai-open");
+	shell.classList.toggle("ai-open", open);
+	aiToggle.classList.toggle("active", open);
+	hdrAiBtn.classList.toggle("active", open);
+};
+aiToggle.addEventListener("click", () => toggleAi());
+hdrAiBtn.addEventListener("click", () => toggleAi());
+document.getElementById("closeAiBtn").addEventListener("click", () => toggleAi(false));
+
+// Mobile rooms drawer
+document.getElementById("mobRoomsBtn").addEventListener("click", () => {
+	shell.classList.toggle("drawer-rooms");
+});
+
+// Rail selection demo
+document.getElementById("railDmBtn").addEventListener("click", () => {
+	document.getElementById("railDmBtn").classList.add("selected");
+	document.getElementById("railSpBtn").classList.remove("selected");
+});
+document.getElementById("railSpBtn").addEventListener("click", () => {
+	document.getElementById("railSpBtn").classList.add("selected");
+	document.getElementById("railDmBtn").classList.remove("selected");
+});
+
+// Section collapse demo
+document.querySelectorAll(".sec-hdr").forEach((hdr) => {
+	hdr.addEventListener("click", () => {
+		const collapsed = hdr.classList.toggle("collapsed");
+		const list = hdr.nextElementSibling;
+		if (list) list.hidden = collapsed;
+	});
+});
+
+// Reply ctx close/reopen
+document.getElementById("closeCtxBtn").addEventListener("click", () => {
+	document.getElementById("compCtx").hidden = true;
+});
+
+// Reactions toggle
+document.querySelectorAll(".react").forEach((btn) => {
+	btn.addEventListener("click", () => btn.classList.toggle("sel"));
+});
+
+// Popover Read more
+const popAbout = document.getElementById("popAbout");
+const popMoreBtn = document.getElementById("popMoreBtn");
+popMoreBtn.addEventListener("click", () => {
+	const exp = popAbout.classList.toggle("expanded");
+	popMoreBtn.textContent = exp ? "Show less" : "Read more";
+});
+
+// Settings tabs & live preview
+document.querySelectorAll(".stab").forEach((tab) => {
+	tab.addEventListener("click", () => {
+		document.querySelectorAll(".stab").forEach((t) => t.classList.toggle("active", t === tab));
+		document.getElementById("stabProfile").hidden = tab.dataset.stab !== "profile";
+		document.getElementById("stabStorage").hidden = tab.dataset.stab !== "storage";
+	});
+});
+document.querySelectorAll(".toggle-sw").forEach((sw) => {
+	sw.addEventListener("click", () => {
+		const on = sw.classList.toggle("on");
+		sw.setAttribute("aria-pressed", String(on));
+	});
+});
+const sName = document.getElementById("sName");
+const sBio = document.getElementById("sBio");
+const sCol = document.getElementById("sCol");
+const sG1 = document.getElementById("sG1");
+const sG2 = document.getElementById("sG2");
+const updatePreview = () => {
+	document.getElementById("sPrevName").textContent = sName.value || "Your name";
+	document.getElementById("sPrevName").style.color = sCol.value;
+	document.getElementById("sColHex").textContent = sCol.value;
+	document.getElementById("sPrevBio").textContent = sBio.value || "";
+	document.getElementById("sBan").style.background = `linear-gradient(100deg, ${sG1.value}, ${sG2.value})`;
+};
+[sName, sBio, sCol, sG1, sG2].forEach((el) => el.addEventListener("input", updatePreview));
+
+// Auth segmented server
+const authCustomInp = document.getElementById("authCustomInp");
+const authDom = document.getElementById("authDom");
+document.getElementById("authSrvSeg").addEventListener("click", (e) => {
+	const btn = e.target.closest("button[data-hs]");
+	if (!btn) return;
+	document.querySelectorAll("#authSrvSeg button").forEach((b) => b.classList.toggle("active", b === btn));
+	const isCustom = btn.dataset.hs === "custom";
+	authCustomInp.hidden = !isCustom;
+	authDom.textContent = ":" + (isCustom ? (authCustomInp.value.trim() || "domain") : btn.dataset.hs);
+});
+authCustomInp.addEventListener("input", () => {
+	authDom.textContent = ":" + (authCustomInp.value.trim() || "domain");
+});
+
+// Auth User ID: hug typed localpart up to the available room, then scroll
+const authUser = document.getElementById("authUser");
+const authMeasure = document.createElement("canvas").getContext("2d");
+const syncAuthUserWidth = () => {
+	const cs = getComputedStyle(authUser);
+	authMeasure.font = cs.font || `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+	const wanted = Math.ceil(authMeasure.measureText(authUser.value || authUser.placeholder || "").width) + 6;
+	const cap = Math.max(44, Math.floor(authUser.parentElement.clientWidth * 0.45));
+	authUser.style.width = `${Math.max(44, Math.min(wanted, cap))}px`;
+};
+authUser.addEventListener("input", syncAuthUserWidth);
+syncAuthUserWidth();
+</script>
+</body>
+</html>

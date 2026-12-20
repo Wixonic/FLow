@@ -12,45 +12,49 @@
 
 	<div class="actionbar">
 
-		<div class="composer-bar" hidden>
-
-			<span class="composer-bar-icon" data-icon="share" aria-hidden="true"></span>
-
-			<span class="composer-bar-text"></span>
-
-			<button class="composer-bar-cancel" type="button" tooltip="Cancel" aria-label="Cancel">×</button>
-
-		</div>
-
 		<div class="typing-bar" hidden></div>
 
-		<div class="files-deposit-bar" hidden>
+		<div class="composer-shell">
 
-			<span class="files-deposit-text"></span>
+			<div class="composer-bar" hidden>
 
-			<span class="files-deposit-chips">
-				<button type="button" class="files-deposit-chip" data-expiry-days="1">1 day</button>
-				<button type="button" class="files-deposit-chip selected" data-expiry-days="7">7 days</button>
-				<button type="button" class="files-deposit-chip" data-expiry-days="30">30 days</button>
-			</span>
+				<span class="composer-bar-icon" data-icon="share" aria-hidden="true"></span>
 
-			<span class="files-deposit-note">FLow Files server not available yet</span>
+				<span class="composer-bar-text"></span>
 
-			<button class="files-deposit-cancel" type="button" tooltip="Cancel deposit" aria-label="Cancel deposit">×</button>
+				<button class="composer-bar-cancel" type="button" tooltip="Cancel" aria-label="Cancel">×</button>
 
-		</div>
+			</div>
 
-		<div class="input-bar">
+			<div class="files-deposit-bar" hidden>
 
-			<button class="attach" type="button" tooltip="Attach file" tooltip-orientation="top" aria-label="Attach file" data-icon="plus"></button>
+				<span class="files-deposit-text"></span>
 
-			<input class="file-input" type="file" multiple hidden>
+				<span class="files-deposit-chips">
+					<button type="button" class="files-deposit-chip" data-expiry-days="1">1 day</button>
+					<button type="button" class="files-deposit-chip selected" data-expiry-days="7">7 days</button>
+					<button type="button" class="files-deposit-chip" data-expiry-days="30">30 days</button>
+				</span>
 
-			<textarea class="message-input" rows="1" aria-label="Message input"></textarea>
+				<span class="files-deposit-note">FLow Files server not available yet</span>
 
-			<button class="flow-ai-button" type="button" tooltip="FLow AI (soon™)" tooltip-orientation="top" aria-label="FLow AI (soon™)" aria-disabled="true" data-icon="robot"></button>
+				<button class="files-deposit-cancel" type="button" tooltip="Cancel deposit" aria-label="Cancel deposit">×</button>
 
-			<button class="send-button" type="button" tooltip="Send" tooltip-orientation="top" aria-label="Send">↑</button>
+			</div>
+
+			<div class="input-bar">
+
+				<button class="attach" type="button" tooltip="Attach file" tooltip-orientation="top" aria-label="Attach file" data-icon="plus"></button>
+
+				<input class="file-input" type="file" multiple hidden>
+
+				<textarea class="message-input" rows="1" aria-label="Message input"></textarea>
+
+				<button class="flow-ai-button" type="button" tooltip="FLow AI (soon)" tooltip-orientation="top" aria-label="FLow AI (soon)" aria-disabled="true" data-icon="robot"></button>
+
+				<button class="send-button" type="button" tooltip="Send" tooltip-orientation="top" aria-label="Send">↑</button>
+
+			</div>
 
 		</div>
 

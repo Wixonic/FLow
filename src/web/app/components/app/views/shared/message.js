@@ -36,13 +36,15 @@ const renderInline = (text) => {
 	// Bare user permalinks (matrix.to/#/@user:server) render as mentions
 	// so clicking them opens the profile popover like any other mention;
 	// full mxids keep their server in data-user-id for exact resolution.
+	// Stash generated anchors and mention spans before emphasis() runs so
+	// URLs containing "*" or "~" cannot be broken by markdown emphasis.
 	const mentionSpan = (localpart, server) => `<span class="mention" data-localpart="${localpart}"${server ? ` data-user-id="@${localpart}:${server}"` : ""}>@${localpart}</span>`;
 	work = work.replace(/((?:https?:\/\/[^\s<]+)|(?<![\w.-])@([\w.-]+)(?::([\w.-]+))?)/g, (match, url, mentionUser, mentionServer) => {
-		if (mentionUser) return mentionSpan(mentionUser, mentionServer);
+		if (mentionUser) return stash(mentionSpan(mentionUser, mentionServer));
 		const clean = url.replace(/[.,;:!?]+$/, "");
 		const permalink = clean.match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
-		if (permalink) return mentionSpan(permalink[1], permalink[2]) + url.slice(clean.length);
-		return `<a class="link unlink" href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>${url.slice(clean.length)}`;
+		if (permalink) return stash(mentionSpan(permalink[1], permalink[2])) + url.slice(clean.length);
+		return stash(`<a class="link unlink" href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>`) + url.slice(clean.length);
 	});
 	work = emphasis(work);
 	return work.replace(/PLH(\d+)END/g, (match, index) => placeholders[Number(index)] ?? match);
@@ -110,6 +112,12 @@ const mutedLine = (text, title) => {
 // Media msgtypes keep a placeholder line this tranche; real image /
 // video / audio rendering lands with the full Matrix rendering tranche.
 const QUICK_REACTIONS = ["👍", "❤️", "😂"];
+
+const ACTION_ICONS = {
+	reply: '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M237.66,117.66l-80,80A8,8,0,0,1,144,192V152.23c-57.1,3.24-96.25,40.27-107.24,52h0a12,12,0,0,1-20.68-9.58c3.71-32.26,21.38-63.29,49.76-87.37,23.57-20,52.22-32.69,78.16-34.91V32a8,8,0,0,1,13.66-5.66l80,80A8,8,0,0,1,237.66,117.66Z" transform="scale(-1 1) translate(-256 0)"/></svg>',
+	edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+	redact: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>'
+};
 
 export const renderMessage = ({ message, author, grouped, reply, reactions = [], canEdit = false, canRedact = false, encrypted = false }) => {
 	const article = element("article", `message${grouped ? " grouped" : ""}${message.sendFailed ? " failed" : ""}${message.ephemeral ? " ephemeral" : ""}`);
@@ -183,10 +191,10 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 	} else if (message.redacted) {
 		content.append(mutedLine("Message removed"));
 	} else if (message.msgtype === "m.file" && message.file) {
-		// Reorganized file card: icon tile, name with size, uploader
-		// line, hairline footer with actions. Download goes through
-		// the Matrix media repository; Copy SHA-256 hashes the
-		// downloaded blob on click.
+		// Clean hairline card: icon tile, name with size, uploader line,
+		// hairline footer with actions. Download goes through the Matrix
+		// media repository; Copy SHA-256 hashes the downloaded blob on
+		// click.
 		let downloadUrl = null;
 		try {
 			downloadUrl = store.client?.mxcUrlToHttp?.(message.file.mxcUrl, undefined, undefined, undefined, false, false, true) ?? null;
@@ -196,15 +204,16 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 		const extension = ((message.file.name.split(".").pop() ?? "FILE").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4)) || "FILE";
 		const card = element("div", "file-card");
 		const main = element("div", "file-card-main");
-		const nameLine = element("div", "file-card-name", message.file.name);
+		const nameLine = element("div", "file-card-name");
+		nameLine.append(element("span", "file-card-filename", message.file.name));
 		const sizeText = formatSize(message.file.sizeBytes);
 		if (sizeText) nameLine.append(element("span", "file-card-size", sizeText));
-		main.append(nameLine, element("div", "file-card-meta", message.authorId));
+		main.append(nameLine, element("div", "file-card-meta", message.authorId ?? ""));
 		const foot = element("div", "file-card-foot");
 		const encryptedFile = message.file.encryptedFile ?? null;
-		// Decrypted-bytes resolver for E2EE files (hash/download must
-		// never expose ciphertext as if it were the file).
-		const resolvePlaintext = async () => {
+		// Authenticated media resolver (works for both E2EE and MSC3916
+		// authenticated Matrix media endpoints, reusing the media cache).
+		const resolveFileBytes = async () => {
 			const record = await mediaCache.resolveBytes({
 				mxcUrl: message.file.mxcUrl,
 				fetchUrl: downloadUrl,
@@ -217,28 +226,27 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 			return record.bytes;
 		};
 		if (downloadUrl) {
-			const download = encryptedFile
-				? element("button", "file-card-download", "Download")
-				: element("a", "file-card-download unlink", "Download");
-			if (encryptedFile) {
-				download.type = "button";
-				download.addEventListener("click", async () => {
-					try {
-						const bytes = await resolvePlaintext();
-						const url = URL.createObjectURL(new Blob([bytes], { type: message.file.mimetype ?? undefined }));
-						const link = element("a");
-						link.href = url;
-						link.download = message.file.name;
-						link.click();
-						setTimeout(() => URL.revokeObjectURL(url), 4000);
-					} catch { /* media unavailable */ }
-				});
-			} else {
-				download.href = downloadUrl;
-				download.download = message.file.name;
-				download.target = "_blank";
-				download.rel = "noopener noreferrer";
-			}
+			const download = element("button", "file-card-download", "Download");
+			download.type = "button";
+			download.addEventListener("click", async () => {
+				if (download.disabled) return;
+				download.disabled = true;
+				download.textContent = "Downloading…";
+				try {
+					const bytes = await resolveFileBytes();
+					const url = URL.createObjectURL(new Blob([bytes], { type: message.file.mimetype ?? undefined }));
+					const link = element("a");
+					link.href = url;
+					link.download = message.file.name;
+					link.click();
+					setTimeout(() => URL.revokeObjectURL(url), 4000);
+					download.textContent = "Download";
+				} catch {
+					download.textContent = "Retry";
+				} finally {
+					download.disabled = false;
+				}
+			});
 			foot.append(download);
 			const copyButton = (label, produce) => {
 				const button = element("button", "file-card-copy", label);
@@ -254,18 +262,15 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 			};
 			foot.append(copyButton("Copy link", async () => downloadUrl));
 			foot.append(copyButton("Copy SHA-256", async () => {
-				const bytes = encryptedFile
-					? await resolvePlaintext()
-					: new Uint8Array(await (await fetch(downloadUrl)).arrayBuffer());
+				const bytes = await resolveFileBytes();
 				const hash = await crypto.subtle.digest("SHA-256", bytes);
 				return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 			}));
 		}
-		// Corner ticks kept from the board (C6).
-		const tick = (corner) => element("span", `file-card-tick ${corner}`);
-		card.append(tick("tl"), tick("tr"), tick("bl"), tick("br"), element("span", "file-card-icon", extension), main, foot);
+		// Clean card: icon tile, name + size, uploader, hairline footer.
+		card.append(element("span", "file-card-icon", extension), main, foot);
 		content.append(card);
-		if (message.text && message.text !== message.file.name) {
+		if (message.text && message.text.trim() !== message.file.name.trim()) {
 			const text = element("div");
 			text.innerHTML = renderMessageText(message.text);
 			content.append(text);
@@ -352,7 +357,7 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 					try {
 						const originalUrl = client.mxcUrlToHttp(message.file.mxcUrl, undefined, undefined, undefined, false, false, true);
 						const url = await mediaCache.getObjectUrl({ mxcUrl: message.file.mxcUrl, fetchUrl: originalUrl, context: "original-open", kind: "original", encryptedFile: encrypted, contentType: message.file.mimetype ?? undefined });
-						if (url) {
+						if (url && viewer.isConnected) {
 							full.src = url;
 							download.href = url;
 						}
@@ -413,17 +418,24 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 	if (!message.pending && !message.decryptionFailure && !message.redacted) {
 		const actions = element("span", "message-actions");
 		const actionButton = (action, label, extra = {}) => {
-			const button = element("button", "message-action", label);
+			const button = element("button", "message-action");
 			button.type = "button";
 			button.dataset.action = action;
-			button.setAttribute("aria-label", label.length <= 2 ? `React with ${label}` : action);
 			if (extra.key) button.dataset.key = extra.key;
+			if (extra.icon) {
+				button.innerHTML = ACTION_ICONS[action] ?? "";
+				button.setAttribute("tooltip", label);
+			} else {
+				button.textContent = label;
+			}
+			button.setAttribute("aria-label", label.length <= 2 ? `React with ${label}` : label);
 			return button;
 		};
-		actions.append(actionButton("reply", "Reply"));
+		actions.append(actionButton("reply", "Reply", { icon: true }));
+		if (canEdit) actions.append(actionButton("edit", "Edit", { icon: true }));
+		if (canRedact) actions.append(actionButton("redact", "Redact", { icon: true }));
+		if (QUICK_REACTIONS.length > 0) actions.append(element("span", "message-action-sep"));
 		for (const key of QUICK_REACTIONS) actions.append(actionButton("react", key, { key }));
-		if (canEdit) actions.append(actionButton("edit", "Edit"));
-		if (canRedact) actions.append(actionButton("redact", "Redact"));
 		article.append(actions);
 	}
 

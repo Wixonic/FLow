@@ -34,7 +34,7 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 		mode = next;
 		clearError();
 		const register = mode === "register";
-		title.textContent = register ? "Create account" : "Sign in";
+		title.textContent = register ? "Create your FLow account" : "Sign in to your homeserver";
 		submit.textContent = register ? "Create account" : "Sign in";
 		toggle.textContent = register ? "Already have an account? Sign in" : "No account yet? Create one";
 		confirmField.hidden = !register;
@@ -84,13 +84,27 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 		userIdSuffix.textContent = `:${serverNameOf(parts.serverName) || serverNameOf(homeserverValue()) || "domain"}`;
 
 		// Size the input to its text so the suffix hugs the localpart
-		// ("@wixonic:flow.wixonic.fr") instead of sitting at the far end.
+		// ("@wixonic:flow.wixonic.fr") instead of sitting at the far end,
+		// but clamp it to the room left by the prefix and the (possibly
+		// truncated) domain suffix so a long User ID never overflows.
+		const row = userId.parentElement;
+		const rowStyle = getComputedStyle(row);
+		const rowWidth = row.clientWidth || row.getBoundingClientRect().width;
+		const innerWidth = Math.max(0, rowWidth
+			- Number.parseFloat(rowStyle.paddingLeft)
+			- Number.parseFloat(rowStyle.paddingRight));
+		const prefixWidth = userIdPrefix.hidden ? 0 : userIdPrefix.getBoundingClientRect().width;
+		const suffixWidth = userIdSuffix.hidden ? 0 : Math.min(userIdSuffix.scrollWidth, innerWidth * 0.55);
+
 		const font = getComputedStyle(userId);
 		measure.font = font.font || `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;
-		userId.style.width = `${Math.ceil(measure.measureText(userId.value || userId.placeholder).width) + 4}px`;
+		const wanted = Math.ceil(measure.measureText(userId.value || userId.placeholder).width) + 6;
+		const cap = Math.max(44, innerWidth - prefixWidth - suffixWidth - 2);
+		userId.style.width = `${Math.max(44, Math.min(wanted, cap))}px`;
 	};
 	userId.addEventListener("input", syncUserIdAffixes);
 	customHomeserver.addEventListener("input", syncUserIdAffixes);
+	window.addEventListener("resize", syncUserIdAffixes);
 
 	const syncCustomHomeserver = () => {
 		const custom = selectedServer() === "custom";
@@ -141,6 +155,7 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 		servers.forEach((radio) => radio.removeEventListener("change", syncCustomHomeserver));
 		userId.removeEventListener("input", syncUserIdAffixes);
 		customHomeserver.removeEventListener("input", syncUserIdAffixes);
+		window.removeEventListener("resize", syncUserIdAffixes);
 		form.removeEventListener("submit", handleSubmit);
 		auth.remove();
 	};
