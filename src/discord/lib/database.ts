@@ -103,6 +103,16 @@ export class BridgeDatabase {
 				room_id TEXT NOT NULL
 			);
 
+			CREATE TABLE IF NOT EXISTS bridge_state (
+				key TEXT PRIMARY KEY,
+				value TEXT NOT NULL
+			);
+
+			CREATE TABLE IF NOT EXISTS processed_events (
+				event_id TEXT PRIMARY KEY,
+				created_at INTEGER NOT NULL
+			);
+
 			CREATE INDEX IF NOT EXISTS messages_matrix_event ON messages (matrix_event_id);
 			CREATE INDEX IF NOT EXISTS pairing_codes_expires ON pairing_codes (expires_at);
 		`);
@@ -227,5 +237,42 @@ export class BridgeDatabase {
 	hasDirectRoom(roomId: string): boolean {
 		const row = this.connection.prepare("SELECT 1 AS found FROM direct_rooms WHERE room_id = ? LIMIT 1").get(roomId) as unknown as { found: number } | undefined;
 		return row !== undefined;
+	}
+
+	// Persisted bridge state (currently the @system /sync token)
+
+	getState(key: string): string | undefined {
+		const row = this.connection.prepare("SELECT value FROM bridge_state WHERE key = ?").get(key) as unknown as { value: string } | undefined;
+		return row?.value;
+	}
+
+	setState(key: string, value: string): void {
+		this.connection.prepare(`
+			INSERT INTO bridge_state (key, value) VALUES (?, ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value
+		`).run(key, value);
+	}
+
+	clearState(key: string): void {
+		this.connection.prepare("DELETE FROM bridge_state WHERE key = ?").run(key);
+	}
+
+	// Timeline events already handled by /sync processing. This makes
+	// restarts and /sync replays idempotent even if the token is lost.
+
+	hasProcessedEvent(eventId: string): boolean {
+		const row = this.connection.prepare("SELECT 1 AS found FROM processed_events WHERE event_id = ? LIMIT 1").get(eventId) as unknown as { found: number } | undefined;
+		return row !== undefined;
+	}
+
+	markProcessedEvent(eventId: string): void {
+		this.connection.prepare(`
+			INSERT INTO processed_events (event_id, created_at) VALUES (?, ?)
+			ON CONFLICT (event_id) DO NOTHING
+		`).run(eventId, Date.now());
+	}
+
+	pruneProcessedEvents(maximumAgeMilliseconds = 30 * 24 * 60 * 60_000): void {
+		this.connection.prepare("DELETE FROM processed_events WHERE created_at <= ?").run(Date.now() - maximumAgeMilliseconds);
 	}
 };

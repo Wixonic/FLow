@@ -48,7 +48,9 @@ export class MatrixSystemClient {
 	async sync(since: string | undefined, timeoutMilliseconds: number): Promise<MatrixSync> {
 		const query = new URLSearchParams({ timeout: String(timeoutMilliseconds) });
 		if (since !== undefined) query.set("since", since);
-		return this.rawRequest<MatrixSync>("GET", `/_matrix/client/v3/sync?${query.toString()}`, undefined, true);
+		// The homeserver may hold the request for the full long-poll
+		// window, so the client timeout must exceed it.
+		return this.rawRequest<MatrixSync>("GET", `/_matrix/client/v3/sync?${query.toString()}`, undefined, true, timeoutMilliseconds + 15_000);
 	}
 
 	async joinRoom(roomId: string): Promise<void> {
@@ -66,7 +68,8 @@ export class MatrixSystemClient {
 		const serverName = match[1] ?? "";
 		const mediaId = match[2] ?? "";
 		const response = await fetch(`${this.config.homeserverUrl}/_matrix/client/v1/media/download/${encodeURIComponent(serverName)}/${encodeURIComponent(mediaId)}`, {
-			headers: this.accessToken ? { authorization: `Bearer ${this.accessToken}` } : undefined
+			headers: this.accessToken ? { authorization: `Bearer ${this.accessToken}` } : undefined,
+			signal: AbortSignal.timeout(120_000)
 		});
 
 		if (!response.ok) throw new Error(`Media download failed (${response.status}).`);
@@ -76,7 +79,7 @@ export class MatrixSystemClient {
 		};
 	}
 
-	private async rawRequest<T = any>(method: string, pathname: string, body: unknown, authenticated: boolean): Promise<T> {
+	private async rawRequest<T = any>(method: string, pathname: string, body: unknown, authenticated: boolean, timeoutMilliseconds: number = 30_000): Promise<T> {
 		let response: Response;
 
 		try {
@@ -86,7 +89,8 @@ export class MatrixSystemClient {
 					...(body !== undefined ? { "content-type": "application/json" } : {}),
 					...(authenticated && this.accessToken ? { authorization: `Bearer ${this.accessToken}` } : {})
 				},
-				body: body === undefined ? undefined : JSON.stringify(body)
+				body: body === undefined ? undefined : JSON.stringify(body),
+				signal: AbortSignal.timeout(timeoutMilliseconds)
 			});
 		} catch (error) {
 			throw new Error(
@@ -107,7 +111,7 @@ export class MatrixSystemClient {
 			}
 		}
 
-		if (!response.ok) throw new Error(`Matrix request ${method} ${pathname} failed (${response.status}): ${payload.error ?? text}`);
+		if (!response.ok) throw new Error(`Matrix request ${method} ${pathname} failed (${response.status})${payload.errcode ? ` ${payload.errcode}` : ""}: ${payload.error ?? text}`);
 		return payload as T;
 	}
 }

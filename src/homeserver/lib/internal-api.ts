@@ -245,7 +245,7 @@ export class InternalApi {
 		return { user_id: user.userIdentifier, kind: user.kind };
 	}
 
-	private static async handleMediaUpload(searchParams: URLSearchParams, request: IncomingMessage): Promise<{ content_uri: string }> {
+	private static async handleMediaUpload(searchParams: URLSearchParams, request: IncomingMessage): Promise<{ content_uri: string; content_type: string }> {
 		const uploaderId = searchParams.get("uploader") ?? "";
 		const user = User.find(uploaderId);
 
@@ -264,7 +264,7 @@ export class InternalApi {
 		});
 
 		internalLogger.info(`Uploaded media ${result.contentUri} as ${user.userIdentifier}.`);
-		return { content_uri: result.contentUri };
+		return { content_uri: result.contentUri, content_type: result.contentType };
 	}
 
 	private static roomInfo(roomIdentifier: string, userIdentifier?: string): Record<string, unknown> {

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { PermissionFlagsBits, WebhookClient, type Attachment, type GuildMember, type Message, type TextChannel } from "discord.js";
+import { AttachmentBuilder, PermissionFlagsBits, WebhookClient, type Attachment, type GuildMember, type Message, type TextChannel } from "discord.js";
 
 import type { BridgeContext } from "./context.ts";
 import type { InternalRoomInfo } from "./internal.ts";
@@ -18,9 +18,24 @@ const escapeHtml = (value: string): string => value
 const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 
 const downloadBytes = async (url: string): Promise<Buffer> => {
-	const response = await fetch(url);
+	const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
 	if (!response.ok) throw new Error(`Discord download failed (${response.status}).`);
 	return Buffer.from(await response.arrayBuffer());
+};
+
+// Discord's declared content type can be missing or inaccurate; the real
+// type matters because the homeserver stores (and serves) the sniffed
+// type, and thumbnail generation keys off it.
+const sniffContentType = (bytes: Buffer, declared: string): string => {
+	if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+	if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+	if (bytes.length >= 6 && (bytes.toString("ascii", 0, 6) === "GIF87a" || bytes.toString("ascii", 0, 6) === "GIF89a")) return "image/gif";
+	if (bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+	if (bytes.length >= 12 && bytes.toString("ascii", 4, 8) === "ftyp") return bytes.toString("ascii", 8, 12) === "avif" || bytes.toString("ascii", 8, 12) === "avis" ? "image/avif" : "video/mp4";
+	if (bytes.length >= 4 && bytes.toString("ascii", 0, 4) === "OggS") return "audio/ogg";
+	if (bytes.length >= 3 && bytes.toString("ascii", 0, 3) === "ID3") return "audio/mpeg";
+	if (bytes.length >= 5 && bytes.toString("ascii", 0, 5) === "%PDF-") return "application/pdf";
+	return declared;
 };
 
 // Discord author -> Matrix ghost. The avatar is downloaded once and cached by content hash so unchanged avatars are never re-uploaded.
@@ -47,10 +62,11 @@ export const ensureDiscordGhost = async (
 			const hash = sha256(bytes);
 
 			if (!cached || cached.avatar_hash !== hash) {
-				const contentUri = await ctx.internal.uploadMedia(bytes, `avatar-${discordUserId}`, "image/png", matrixUserId).catch(async () => {
+				const uploaded = await ctx.internal.uploadMedia(bytes, `avatar-${discordUserId}`, sniffContentType(bytes, "image/png"), matrixUserId).catch(async () => {
 					// Avatar uploads may be detected with their real type by the server sniffing; fall back to a generic name.
 					return ctx.internal.uploadMedia(bytes, `avatar-${discordUserId}.png`, "image/png", matrixUserId);
 				});
+				const contentUri = uploaded.contentUri;
 				await ctx.internal.ensureGhost(discordUserId, displayName, contentUri);
 				ctx.db.upsertGhost({ discord_user_id: discordUserId, matrix_user_id: matrixUserId, display_name: displayName, avatar_hash: hash, avatar_url: contentUri });
 			}
@@ -144,24 +160,30 @@ const attachmentEventContent = async (
 		return undefined;
 	}
 
-	const contentType = attachment.contentType ?? "application/octet-stream";
-	const contentUri = await ctx.internal.uploadMedia(bytes, attachment.name, contentType, ghostId).catch((error) => {
+	const declaredContentType = attachment.contentType ?? "application/octet-stream";
+	const contentType = sniffContentType(bytes, declaredContentType);
+	const uploaded = await ctx.internal.uploadMedia(bytes, attachment.name, contentType, ghostId).catch((error) => {
 		ctx.logger.warn(`Media upload failed for ${attachment.name}:`, error);
 		return undefined;
 	});
-	if (!contentUri) return undefined;
+	if (!uploaded) return undefined;
+
+	// Trust the type the server actually stored (it re-sniffs the bytes);
+	// a declared/stored mismatch breaks thumbnails and strict clients.
+	const storedContentType = uploaded.contentType;
+	const contentUri = uploaded.contentUri;
 
 	const name = attachment.name;
 	const info: Record<string, unknown> = {
 		size: attachment.size,
-		mimetype: contentType
+		mimetype: storedContentType
 	};
 	if (attachment.width) info.w = attachment.width;
 	if (attachment.height) info.h = attachment.height;
 
-	if (contentType.startsWith("image/")) return { msgtype: "m.image", body: name, url: contentUri, info };
-	if (contentType.startsWith("video/")) return { msgtype: "m.video", body: name, url: contentUri, info };
-	if (contentType.startsWith("audio/")) {
+	if (storedContentType.startsWith("image/")) return { msgtype: "m.image", body: name, url: contentUri, info };
+	if (storedContentType.startsWith("video/")) return { msgtype: "m.video", body: name, url: contentUri, info };
+	if (storedContentType.startsWith("audio/")) {
 		const content: Record<string, unknown> = { msgtype: "m.audio", body: name, url: contentUri, info };
 		const durationMs = attachment.duration !== null && attachment.duration !== undefined ? Math.round(attachment.duration * 1000) : undefined;
 		if (durationMs !== undefined) {
@@ -334,7 +356,7 @@ export const backfillChannel = async (ctx: BridgeContext, channel: TextChannel, 
 
 // --- Matrix -> Discord ---------------------------------------------------
 
-const profileCache = new Map<string, { displayName: string; avatarDataUri: string | undefined; expiresAt: number }>();
+const profileCache = new Map<string, { displayName: string; avatarUrl: string | undefined; expiresAt: number }>();
 const roomInfoCache = new Map<string, { info: InternalRoomInfo; expiresAt: number }>();
 
 const getRoomInfo = async (ctx: BridgeContext, roomId: string): Promise<InternalRoomInfo> => {
@@ -346,26 +368,37 @@ const getRoomInfo = async (ctx: BridgeContext, roomId: string): Promise<Internal
 	return info;
 };
 
-const getSenderProfile = async (ctx: BridgeContext, userId: string): Promise<{ displayName: string; avatarDataUri: string | undefined }> => {
+const getSenderProfile = async (ctx: BridgeContext, userId: string): Promise<{ displayName: string; avatarUrl: string | undefined }> => {
 	const cached = profileCache.get(userId);
 	if (cached && cached.expiresAt > Date.now()) return cached;
 
 	let displayName = userId;
-	let avatarDataUri: string | undefined;
+	let avatarUrl: string | undefined;
 
 	try {
 		const profile = await ctx.matrix.fetchProfile(userId);
 		if (profile.displayname) displayName = profile.displayname;
 
 		if (profile.avatar_url) {
-			const { bytes, contentType } = await ctx.matrix.downloadMedia(profile.avatar_url);
-			if (bytes.length <= 256 * 1024) avatarDataUri = `data:${contentType};base64,${bytes.toString("base64")}`;
+			// Prefer a public URL Discord can fetch itself: the legacy
+			// media download route needs no token. Data URIs are rejected
+			// or ignored by webhook avatar handling in practice, which
+			// left webhook messages with the default Discord avatar.
+			const match = /^mxc:\/\/([^/]+)\/(.+)$/.exec(profile.avatar_url);
+			const isLocalHomeserver = ctx.config.homeserverUrl.includes("localhost") || ctx.config.homeserverUrl.includes("127.0.0.1");
+
+			if (match && !isLocalHomeserver) {
+				avatarUrl = `${ctx.config.homeserverUrl}/_matrix/media/v3/download/${encodeURIComponent(match[1] ?? "")}/${encodeURIComponent(match[2] ?? "")}`;
+			} else {
+				const { bytes, contentType } = await ctx.matrix.downloadMedia(profile.avatar_url);
+				if (bytes.length <= 256 * 1024) avatarUrl = `data:${contentType};base64,${bytes.toString("base64")}`;
+			}
 		}
 	} catch {
 		// Fall back to the raw user id as display name.
 	}
 
-	const value = { displayName, avatarDataUri, expiresAt: Date.now() + 5 * 60_000 };
+	const value = { displayName, avatarUrl, expiresAt: Date.now() + 5 * 60_000 };
 	profileCache.set(userId, value);
 	return value;
 };
@@ -395,13 +428,36 @@ const canPingRoom = async (ctx: BridgeContext, roomId: string, userId: string): 
 	}
 };
 
-const matrixFileAttachment = async (ctx: BridgeContext, content: Record<string, any>): Promise<{ attachment: Buffer; name: string } | undefined> => {
+const matrixFileAttachment = async (ctx: BridgeContext, content: Record<string, any>): Promise<{ bytes: Buffer; name: string; contentType: string } | undefined> => {
 	const url = typeof content.url === "string" ? content.url : undefined;
 	if (!url) return undefined;
 
 	try {
-		const { bytes } = await ctx.matrix.downloadMedia(url);
-		return { attachment: bytes, name: typeof content.body === "string" && content.body !== "" ? content.body : "file" };
+		const { bytes, contentType } = await ctx.matrix.downloadMedia(url);
+		const declared = typeof content.info?.mimetype === "string" && content.info.mimetype !== "" ? content.info.mimetype : contentType;
+		const resolvedType = sniffContentType(bytes, declared);
+		let name = typeof content.body === "string" && content.body !== "" ? content.body : "file";
+		// Discord infers the type from the filename extension (Buffer
+		// uploads carry no content type), so guarantee a matching one.
+		if (!/\.[a-z0-9]{2,5}$/i.test(name)) {
+			const extensionByType: Record<string, string> = {
+				"image/png": "png",
+				"image/jpeg": "jpg",
+				"image/gif": "gif",
+				"image/webp": "webp",
+				"image/avif": "avif",
+				"image/svg+xml": "svg",
+				"video/mp4": "mp4",
+				"video/webm": "webm",
+				"audio/ogg": "ogg",
+				"audio/mpeg": "mp3",
+				"audio/wav": "wav",
+				"application/pdf": "pdf"
+			};
+			const extension = extensionByType[resolvedType];
+			if (extension) name = `${name}.${extension}`;
+		}
+		return { bytes, name, contentType: resolvedType };
 	} catch (error) {
 		ctx.logger.warn("Matrix media download failed:", error);
 		return undefined;
@@ -415,6 +471,10 @@ export const matrixMessageToDiscord = async (
 ): Promise<void> => {
 	const link = ctx.db.getByMatrixRoom(roomId);
 	if (!link || !ctx.discord.client) return;
+
+	// Already relayed (e.g. replayed by an initial /sync after a token
+	// reset): never send the same Matrix event to Discord twice.
+	if (ctx.db.getByMatrixEvent(event.event_id)) return;
 
 	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id).catch(() => undefined);
 	if (!channel || !channel.isTextBased()) return;
@@ -431,13 +491,21 @@ export const matrixMessageToDiscord = async (
 
 	const file = ["m.file", "m.image", "m.video", "m.audio"].includes(content.msgtype) ? await matrixFileAttachment(ctx, content) : undefined;
 	const rawBody = typeof content.body === "string" ? content.body : "";
-	const chunks = chunkText(rawBody === "" && file ? "" : rawBody);
+	// For media events the body is the filename, not a caption: only send
+	// it as text when it differs from the attachment name.
+	const caption = file && rawBody === file.name ? "" : rawBody;
+	const chunks = chunkText(caption === "" && file ? "" : caption);
 	const bodies = chunks.length > 0 ? chunks : [""];
+
+	// Fresh AttachmentBuilder per attempt: builders carry the explicit
+	// name + content type Discord needs to render images inline, and a
+	// builder should not be reused after a failed send.
+	const makeFile = (): AttachmentBuilder | undefined => file ? new AttachmentBuilder(file.bytes, { name: file.name }) : undefined;
 
 	const sendViaBot = async (text: string, withFile: boolean) => {
 		return textChannel.send({
 			content: text === "" ? undefined : `**${profile.displayName}** : ${text}`,
-			files: withFile && file ? [file] : undefined,
+			files: withFile ? [makeFile()].filter((entry): entry is AttachmentBuilder => entry !== undefined) : undefined,
 			...(replyReference ? { reply: { messageReference: replyReference.discord_message_id } } : {}),
 			allowedMentions: { parse: [] }
 		});
@@ -455,8 +523,8 @@ export const matrixMessageToDiscord = async (
 				const sent = await webhook.send({
 					content: text,
 					username: profile.displayName.slice(0, 80),
-					avatarURL: profile.avatarDataUri,
-					files: index === 0 && file ? [file] : undefined,
+					avatarURL: profile.avatarUrl,
+					files: index === 0 ? [makeFile()].filter((entry): entry is AttachmentBuilder => entry !== undefined) : undefined,
 					allowedMentions: { parse: allowRoomPing ? ["users", "roles"] : ["users"] }
 				});
 				if (!sentId) sentId = sent.id;

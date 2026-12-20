@@ -56,6 +56,7 @@ export interface MediaUploadOptions {
 export interface MediaUploadResult {
 	mediaIdentifier: string;
 	contentUri: string;
+	contentType: string;
 };
 
 export interface MediaDimensions {
@@ -269,7 +270,8 @@ export class Media {
 
 			return {
 				mediaIdentifier,
-				contentUri: `mxc://${configuration.server.name}/${mediaIdentifier}`
+				contentUri: `mxc://${configuration.server.name}/${mediaIdentifier}`,
+				contentType
 			};
 		} finally {
 			if (activePath !== undefined) await Media.unlinkIfPresent(activePath);

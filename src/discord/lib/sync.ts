@@ -45,6 +45,40 @@ const handleMirrorCommand = async (ctx: BridgeContext, roomId: string, senderId:
 // Process one @system /sync payload: auto-join invites, learn direct rooms,
 // handle !mirror commands (replies are posted in the room chat) and
 // relay regular Matrix messages towards Discord.
+const processTimelineEvent = async (ctx: BridgeContext, roomId: string, isDirectRoom: boolean, event: any): Promise<void> => {
+	if (event.type === "m.room.pinned_events" && Array.isArray(event.content?.pinned)) {
+		await matrixPinsToDiscord(ctx, roomId, event.content.pinned.filter((id: unknown) => typeof id === "string")).catch(() => undefined);
+		return;
+	}
+	if (event.type !== "m.room.message") return;
+
+	ctx.logger.debug(`Timeline message from ${event.sender} in ${roomId}: ${typeof event.content?.body === "string" ? event.content.body.slice(0, 80) : "(no body)"}`);
+
+	if (typeof event.event_id === "string" && ctx.db.hasProcessedEvent(event.event_id)) return;
+
+	if (event.sender === ctx.config.systemUserId) return;
+	if (isDirectRoom) return;
+
+	const content = event.content ?? {};
+	const body = typeof content.body === "string" ? content.body : "";
+
+	if (isMirrorCommand(body) && content["m.relates_to"]?.rel_type !== "m.replace") {
+		await handleMirrorCommand(ctx, roomId, event.sender, body);
+		if (typeof event.event_id === "string") ctx.db.markProcessedEvent(event.event_id);
+		return;
+	}
+
+	if (content["fr.wixonic.bridge.origin"] !== undefined) return;
+	if (typeof event.sender === "string" && event.sender.startsWith("@_discord_")) return;
+
+	if (content["m.equal"]?.["m.relates_to"]?.rel_type === "m.replace" || content["m.new_content"] !== undefined) {
+		await matrixEditToDiscord(ctx, roomId, event);
+	} else {
+		await matrixMessageToDiscord(ctx, roomId, event);
+	}
+	if (typeof event.event_id === "string") ctx.db.markProcessedEvent(event.event_id);
+};
+
 export const processSync = async (ctx: BridgeContext, sync: any): Promise<void> => {
 	const rooms = sync.rooms ?? {};
 
@@ -79,36 +113,14 @@ export const processSync = async (ctx: BridgeContext, sync: any): Promise<void> 
 		}
 
 		for (const event of joined.timeline?.events ?? []) {
-			if (event.type === "m.room.pinned_events" && Array.isArray(event.content?.pinned)) {
-				await matrixPinsToDiscord(ctx, roomId, event.content.pinned.filter((id: unknown) => typeof id === "string")).catch(() => undefined);
-				continue;
-			}
-			if (event.type !== "m.room.message") continue;
-
-			ctx.logger.debug(`Timeline message from ${event.sender} in ${roomId}: ${typeof event.content?.body === "string" ? event.content.body.slice(0, 80) : "(no body)"}`);
-
-			if (event.sender === ctx.config.systemUserId) continue;
-			if (isDirectRoom) continue;
-
-			const content = event.content ?? {};
-			const body = typeof content.body === "string" ? content.body : "";
-
-			if (isMirrorCommand(body) && content["m.relates_to"]?.rel_type !== "m.replace") {
-				await handleMirrorCommand(ctx, roomId, event.sender, body);
-				continue;
-			}
-
-			if (content["fr.wixonic.bridge.origin"] !== undefined) continue;
-			if (typeof event.sender === "string" && event.sender.startsWith("@_discord_")) continue;
-
+			// One bad event must never stall the whole batch (and with it
+			// the persisted /sync token): isolate each event, log it, and
+			// mark it processed so it is not retried forever.
 			try {
-				if (content["m.equal"]?.["m.relates_to"]?.rel_type === "m.replace" || content["m.new_content"] !== undefined) {
-					await matrixEditToDiscord(ctx, roomId, event);
-				} else {
-					await matrixMessageToDiscord(ctx, roomId, event);
-				}
+				await processTimelineEvent(ctx, roomId, isDirectRoom, event);
 			} catch (error) {
-				ctx.logger.error(`Matrix -> Discord relay failed for ${event.event_id}:`, error);
+				ctx.logger.error(`Failed to process timeline event ${event.event_id ?? "?"} in ${roomId}:`, error);
+				if (typeof event.event_id === "string") ctx.db.markProcessedEvent(event.event_id);
 			}
 		}
 	}

@@ -58,7 +58,12 @@ const main = async (): Promise<void> => {
 	}
 
 	let stopping = false;
-	let since: string | undefined;
+	// Resume from the persisted /sync token so restarts do not replay the
+	// whole timeline; processed_events in the DB is the second line of
+	// defence if the token has to be reset.
+	db.pruneProcessedEvents();
+	let since: string | undefined = db.getState("sync_since");
+	if (since !== undefined) logger.info("Resuming Matrix /sync from the persisted token.");
 	let failures = 0;
 
 	const stop = async () => {
@@ -77,10 +82,27 @@ const main = async (): Promise<void> => {
 	while (!stopping) {
 		try {
 			const sync = await matrix.sync(since, 30_000);
-			since = sync.next_batch ?? since;
-			failures = 0;
 			await processSync(ctx, sync);
+			failures = 0;
+
+			if (sync.next_batch !== undefined) {
+				since = sync.next_batch;
+				db.setState("sync_since", since);
+			}
 		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+
+			// The homeserver no longer knows our token (e.g. stream reset):
+			// forget it and restart from a full sync instead of retrying
+			// the same invalid token forever. processed_events prevents
+			// the replayed timeline from being relayed twice.
+			if (since !== undefined && message.includes("M_UNKNOWN_POS")) {
+				logger.warn("Persisted /sync token rejected by the homeserver; restarting from a full sync (already-relayed events are skipped).");
+				since = undefined;
+				db.clearState("sync_since");
+				continue;
+			}
+
 			failures++;
 			const delay = Math.min(60, failures * 2) * 1000;
 			logger.error(`Matrix /sync loop failed (attempt ${failures}), retrying in ${delay / 1000}s:`, error);

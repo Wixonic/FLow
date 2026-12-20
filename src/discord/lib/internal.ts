@@ -41,7 +41,7 @@ export class InternalClient {
 
 	async health(): Promise<boolean> {
 		try {
-			const response = await fetch(`${this.baseUrl}/internal/health`);
+			const response = await fetch(`${this.baseUrl}/internal/health`, { signal: AbortSignal.timeout(5_000) });
 			return response.ok;
 		} catch {
 			return false;
@@ -104,7 +104,7 @@ export class InternalClient {
 		return result.event_id;
 	}
 
-	async uploadMedia(bytes: Uint8Array, filename: string, contentType: string, uploaderId: string): Promise<string> {
+	async uploadMedia(bytes: Uint8Array, filename: string, contentType: string, uploaderId: string): Promise<{ contentUri: string; contentType: string }> {
 		const pathname = "/internal/media";
 		const query = `?filename=${encodeURIComponent(filename)}&content_type=${encodeURIComponent(contentType)}&uploader=${encodeURIComponent(uploaderId)}`;
 		const headers = this.signHeaders("POST", pathname, Buffer.alloc(0));
@@ -116,7 +116,8 @@ export class InternalClient {
 			response = await fetch(`${this.baseUrl}${pathname}${query}`, {
 				method: "POST",
 				headers,
-				body: bytes as any
+				body: bytes as any,
+				signal: AbortSignal.timeout(120_000)
 			});
 		} catch (error) {
 			throw new InternalApiError(`Could not reach the FLow internal API at ${this.baseUrl}. Is the Server/homeserver running?`, 0, error);
@@ -124,7 +125,8 @@ export class InternalClient {
 
 		const payload = await InternalClient.readPayload(response);
 		if (!response.ok) throw new InternalApiError(`Media upload failed (${response.status}).`, response.status, payload);
-		return (payload as { content_uri: string }).content_uri;
+		const result = payload as { content_uri: string; content_type?: string };
+		return { contentUri: result.content_uri, contentType: result.content_type ?? contentType };
 	}
 
 	private async request<T = Record<string, unknown>>(method: string, pathname: string, body?: unknown): Promise<T> {
@@ -139,7 +141,8 @@ export class InternalClient {
 			response = await fetch(`${this.baseUrl}${pathname}`, {
 				method,
 				headers,
-				body: payload
+				body: payload,
+				signal: AbortSignal.timeout(30_000)
 			});
 		} catch (error) {
 			throw new InternalApiError(`Could not reach the FLow internal API at ${this.baseUrl}. Is the Server/homeserver running?`, 0, error);
