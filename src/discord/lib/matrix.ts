@@ -57,6 +57,11 @@ export class MatrixSystemClient {
 		await this.rawRequest("POST", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/join`, {}, true);
 	}
 
+	async resolveRoomAlias(alias: string): Promise<string | undefined> {
+		const result = await this.rawRequest<{ room_id?: unknown }>("GET", `/_matrix/client/v3/directory/room/${encodeURIComponent(alias)}`, undefined, true);
+		return typeof result.room_id === "string" ? result.room_id : undefined;
+	}
+
 	async fetchProfile(userId: string): Promise<MatrixProfile> {
 		return this.rawRequest<MatrixProfile>("GET", `/_matrix/client/v3/profile/${encodeURIComponent(userId)}`, undefined, true);
 	}

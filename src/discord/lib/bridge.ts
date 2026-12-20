@@ -119,7 +119,87 @@ export const syncDiscordPresenceFromPresence = async (ctx: BridgeContext, presen
 interface FormattedText {
 	body: string;
 	formattedBody: string;
+	mentionedUserIds: string[];
+	mentionsRoom: boolean;
 }
+
+// Matrix has no native markdown: clients send the plain body plus an
+// optional formatted_body HTML part (org.matrix.custom.html). Convert
+// Discord markdown to that HTML subset (FLow Web renders the plain
+// body with its own mini-markdown, Element and other clients render
+// the HTML). Code spans/blocks and links are stashed first so their
+// contents are never reinterpreted as emphasis.
+const discordMarkdownToHtml = (html: string): string => {
+	const stashes: string[] = [];
+	const stash = (value: string): string => {
+		stashes.push(value);
+		return `@@FLOWHTML${stashes.length - 1}@@`;
+	};
+
+	let work = html
+		.replace(/```(\w*)\n?([\s\S]*?)```/g, (_whole, language: string, code: string) => stash(`<pre><code class="language-${escapeHtml(language)}">${code.replace(/^\n/, "").replace(/\n$/, "")}</code></pre>`))
+		.replace(/`([^`\n]+)`/g, (_whole, code: string) => stash(`<code>${code}</code>`))
+		.replace(/\[([^\]]+)\]\((<?)(https?:\/\/[^\s)>]+)\1\)/g, (_whole, label: string, _angle: string, url: string) => stash(`<a href="${url}">${label}</a>`))
+		.replace(/\*\*\*([^*]+)\*\*\*/g, "<strong><em>$1</em></strong>")
+		.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+		.replace(/__([^_]+)__/g, "<u>$1</u>")
+		.replace(/~~([^~]+)~~/g, "<del>$1</del>")
+		.replace(/\*([^*\n]+)\*/g, "<em>$1</em>")
+		.replace(/\b_([^_\n]+)_\b/g, "<em>$1</em>")
+		.replace(/\|\|([^|]+)\|\|/g, "<span data-mx-spoiler>$1</span>");
+
+	const lines = work.split("\n");
+	const out: string[] = [];
+	let quote: string[] = [];
+	let listItems: string[] = [];
+	let listTag = "";
+
+	const flushQuote = (): void => {
+		if (quote.length === 0) return;
+		out.push(`<blockquote>${quote.join("<br>")}</blockquote>`);
+		quote = [];
+	};
+
+	const flushList = (): void => {
+		if (listItems.length === 0) return;
+		out.push(`<${listTag}>${listItems.map((item) => `<li>${item}</li>`).join("")}</${listTag}>`);
+		listItems = [];
+		listTag = "";
+	};
+
+	for (const line of lines) {
+		if (line.startsWith("&gt;")) {
+			flushList();
+			quote.push(line.replace(/^&gt; ?/, ""));
+			continue;
+		}
+		flushQuote();
+
+		const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+		if (heading) {
+			flushList();
+			const level = heading[1]?.length ?? 1;
+			out.push(`<h${level}>${heading[2] ?? ""}</h${level}>`);
+			continue;
+		}
+
+		const item = /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(line);
+		if (item) {
+			const tag = /^\s*\d+\./.test(line) ? "ol" : "ul";
+			if (listTag !== "" && listTag !== tag) flushList();
+			listTag = tag;
+			listItems.push(item[1] ?? "");
+			continue;
+		}
+
+		flushList();
+		out.push(line);
+	}
+	flushQuote();
+	flushList();
+
+	return out.join("\n").replace(/@@FLOWHTML(\d+)@@/g, (whole, index: string) => stashes[Number(index)] ?? whole);
+};
 
 const formatDiscordText = (ctx: BridgeContext, message: Message): FormattedText => {
 	const canPingEveryone = ((message.member as GuildMember | null)?.permissions?.has(PermissionFlagsBits.MentionEveryone) ?? false);
@@ -136,19 +216,35 @@ const formatDiscordText = (ctx: BridgeContext, message: Message): FormattedText 
 		return `<a href="https://matrix.to/#/${encodeURIComponent(ghost)}">${escapeHtml(ghost)}</a>`;
 	});
 
-	// Channel mentions -> plain #name when known.
+	// Channel mentions -> #name, linked to the Matrix room this
+	// channel is bridged to (matrix.to) or, when unlinked, to the
+	// Discord channel itself.
 	html = html.replace(/&lt;#(\d+)&gt;/g, (_whole, id: string) => {
 		const channel = ctx.discord.client?.channels.cache.get(id) as { name?: string } | undefined;
-		return channel?.name ? `#${escapeHtml(channel.name)}` : `#${id}`;
+		if (!channel?.name) return `#${id}`;
+
+		const bridgedRoomId = ctx.db.getByDiscordChannel(id)?.matrix_room_id;
+		const href = bridgedRoomId
+			? `https://matrix.to/#/${encodeURIComponent(bridgedRoomId)}`
+			: message.guildId
+				? `https://discord.com/channels/${message.guildId}/${id}`
+				: undefined;
+
+		return href ? `<a href="${href}">#${escapeHtml(channel.name)}</a>` : `#${escapeHtml(channel.name)}`;
 	});
 	body = body.replace(/<#(\d+)>/g, (_whole, id: string) => {
 		const channel = ctx.discord.client?.channels.cache.get(id) as { name?: string } | undefined;
 		return channel?.name ? `#${channel.name}` : `#${id}`;
 	});
 
-	// Role mentions stay textual (no ping on Matrix).
-	body = body.replace(/<@&(\d+)>/g, "@role");
-	html = html.replace(/&lt;@&amp;(\d+)&gt;/g, "@role");
+	// Role mentions stay textual (no ping on Matrix), with the real
+	// role name when the guild cache knows it.
+	const roleName = (id: string): string => {
+		const guild = message.guildId ? ctx.discord.client?.guilds.cache.get(message.guildId) : undefined;
+		return (guild as { roles?: { cache: Map<string, { name?: string }> } } | undefined)?.roles?.cache.get(id)?.name ?? "role";
+	};
+	body = body.replace(/<@&(\d+)>/g, (_whole, id: string) => `@${roleName(id)}`);
+	html = html.replace(/&lt;@&amp;(\d+)&gt;/g, (_whole, id: string) => `@${escapeHtml(roleName(id))}`);
 
 	// @everyone/@here: only kept as-is when the author may ping everyone,
 	// otherwise neutralised so the mirror never grants extra pings.
@@ -161,9 +257,15 @@ const formatDiscordText = (ctx: BridgeContext, message: Message): FormattedText 
 	body = body.replace(/<(a)?:(\w+):\d+>/g, ":$2:");
 	html = html.replace(/&lt;(a)?:(\w+):\d+&gt;/g, ":$2:");
 
+	const mentionedUserIds = [...message.mentions.users.keys()]
+		.filter((id) => id !== message.author.id && id !== ctx.discord.user?.id)
+		.map((id) => ghostUserId(ctx, id));
+
 	return {
 		body,
-		formattedBody: html.replaceAll("\n", "<br>")
+		formattedBody: discordMarkdownToHtml(html).replaceAll("\n", "<br>"),
+		mentionedUserIds,
+		mentionsRoom: canPingEveryone && message.mentions.everyone
 	};
 };
 
@@ -276,6 +378,11 @@ export const discordMessageToMatrix = async (ctx: BridgeContext, message: Messag
 		}
 		if (relatesTo) content["m.relates_to"] = relatesTo;
 
+		const mentions: Record<string, unknown> = {};
+		if (formatted.mentionedUserIds.length > 0) mentions.user_ids = formatted.mentionedUserIds;
+		if (formatted.mentionsRoom) mentions.room = true;
+		if (Object.keys(mentions).length > 0) content["m.mentions"] = mentions;
+
 		primaryEventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_${message.id}`);
 		ctx.db.rememberMessage({
 			discord_message_id: message.id,
@@ -330,6 +437,11 @@ export const discordEditToMatrix = async (ctx: BridgeContext, message: Message):
 		newContent.format = "org.matrix.custom.html";
 		newContent.formatted_body = formatted.formattedBody;
 	}
+
+	const mentions: Record<string, unknown> = {};
+	if (formatted.mentionedUserIds.length > 0) mentions.user_ids = formatted.mentionedUserIds;
+	if (formatted.mentionsRoom) mentions.room = true;
+	if (Object.keys(mentions).length > 0) newContent["m.mentions"] = mentions;
 
 	await ctx.internal.sendMessage(link.matrix_room_id, ghostId, {
 		msgtype: "m.text",
@@ -508,6 +620,148 @@ const matrixFileAttachment = async (ctx: BridgeContext, content: Record<string, 
 	}
 };
 
+// --- Matrix text -> Discord markdown ---------------------------------------
+// Matrix messages carry a plain body plus optional formatted_body HTML
+// (Element/Web send the HTML, FLow Web sends plain markdown-ish text).
+// Prefer the HTML when present and rebuild Discord markdown from it;
+// otherwise rewrite the plain body: ghost MXIDs become real Discord
+// mentions, other MXIDs lose their server part, and linked room ids /
+// aliases become <#channel> mentions.
+
+const decodeHtmlEntities = (value: string): string => value
+	.replace(/&#x([0-9a-fA-F]+);/g, (_whole, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
+	.replace(/&#(\d+);/g, (_whole, code: string) => String.fromCodePoint(Number(code)))
+	.replaceAll("&nbsp;", " ")
+	.replaceAll("&quot;", '"')
+	.replaceAll("&apos;", "'")
+	.replaceAll("&#39;", "'")
+	.replaceAll("&lt;", "<")
+	.replaceAll("&gt;", ">")
+	.replaceAll("&amp;", "&");
+
+const stripHtmlTags = (value: string): string => value.replace(/<[^>]+>/g, "");
+
+const matrixToTarget = (href: string): string | undefined => {
+	const match = /^https:\/\/matrix\.to\/#\/(.+)$/.exec(href);
+	if (!match) return undefined;
+
+	const raw = match[1] ?? "";
+	let decoded = raw;
+	try {
+		decoded = decodeURIComponent(raw);
+	} catch {
+		// Keep the raw target when it is not valid percent-encoding.
+	}
+
+	// Event permalinks append /$eventid after the room/user target.
+	return decoded.split("/")[0] ?? decoded;
+};
+
+const channelForRoomTarget = async (ctx: BridgeContext, target: string): Promise<string | undefined> => {
+	let roomId = target;
+	if (target.startsWith("#")) {
+		roomId = await ctx.matrix.resolveRoomAlias(target).catch(() => undefined) ?? "";
+	}
+	if (roomId === "") return undefined;
+	return ctx.db.getByMatrixRoom(roomId)?.discord_channel_id;
+};
+
+const matrixUserToDiscord = (userId: string): string => {
+	const ghost = /^@_discord_(\d+):/.exec(userId);
+	if (ghost) return `<@${ghost[1] ?? ""}>`;
+
+	const localpart = /^@([\w.-]+):/.exec(userId)?.[1];
+	return localpart ? `@${localpart}` : userId;
+};
+
+const matrixHtmlToDiscord = async (ctx: BridgeContext, html: string): Promise<string> => {
+	// Resolve room aliases in matrix.to links up front (async lookup
+	// cannot run inside a regex replacement).
+	const aliasChannels = new Map<string, string | undefined>();
+	for (const match of html.matchAll(/href="(https:\/\/matrix\.to\/#\/[^"]+)"/gi)) {
+		const target = matrixToTarget(decodeHtmlEntities(match[1] ?? ""));
+		if (target?.startsWith("#") && !aliasChannels.has(target)) {
+			aliasChannels.set(target, await channelForRoomTarget(ctx, target));
+		}
+	}
+
+	const stashes: string[] = [];
+	const stash = (value: string): string => {
+		stashes.push(value);
+		return `@@FLOWHTML${stashes.length - 1}@@`;
+	};
+
+	let work = html
+		.replace(/<pre[^>]*(?:class="[^"]*language-([A-Za-z0-9+-]+)[^"]*")?[^>]*>([\s\S]*?)<\/pre>/gi, (_whole, language: string | undefined, code: string) => stash("```" + (language ?? "") + "\n" + decodeHtmlEntities(stripHtmlTags(code)).replace(/\n$/, "") + "\n```"))
+		.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_whole, code: string) => stash("`" + decodeHtmlEntities(stripHtmlTags(code)) + "`"));
+
+	work = work.replace(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_whole, rawHref: string, inner: string) => {
+		const href = decodeHtmlEntities(rawHref);
+		const text = decodeHtmlEntities(stripHtmlTags(inner)).trim();
+		const target = matrixToTarget(href);
+
+		if (target?.startsWith("@")) return matrixUserToDiscord(target);
+		if (target?.startsWith("!")) {
+			const channelId = ctx.db.getByMatrixRoom(target)?.discord_channel_id;
+			return channelId ? `<#${channelId}>` : text || target;
+		}
+		if (target?.startsWith("#")) {
+			const channelId = aliasChannels.get(target);
+			return channelId ? `<#${channelId}>` : text || target;
+		}
+		if (href.startsWith("mailto:")) return text || href.slice("mailto:".length);
+		return text === "" || text === href ? href : `[${text}](${href})`;
+	});
+
+	work = work
+		.replace(/<br\s*\/?>/gi, "\n")
+		.replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (_whole, inner: string) => {
+			const text = decodeHtmlEntities(stripHtmlTags(inner.replace(/<br\s*\/?>/gi, "\n")));
+			return "\n" + text.split("\n").map((line) => `> ${line}`).join("\n") + "\n";
+		})
+		.replace(/<span[^>]*data-mx-spoiler[^>]*>([\s\S]*?)<\/span>/gi, "||$1||")
+		.replace(/<\/(p|div|h[1-6]|ul|ol)>/gi, "\n\n")
+		.replace(/<li[^>]*>/gi, "\n- ")
+		.replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**")
+		.replace(/<(em|i)[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*")
+		.replace(/<u[^>]*>([\s\S]*?)<\/u>/gi, "__$1__")
+		.replace(/<(del|s|strike)[^>]*>([\s\S]*?)<\/\1>/gi, "~~$2~~")
+		.replace(/<[^>]+>/g, "");
+
+	return decodeHtmlEntities(work)
+		.replace(/@@FLOWHTML(\d+)@@/g, (whole, index: string) => stashes[Number(index)] ?? whole)
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+};
+
+const matrixPlainToDiscord = async (ctx: BridgeContext, body: string): Promise<string> => {
+	let text = body;
+
+	// Linked rooms -> <#channel> (room ids synchronously, aliases via
+	// the directory lookup). Unlinked targets keep their Matrix form.
+	for (const match of text.matchAll(/(?<![\w/])!([\w+/=-]+:[\w.-]+)/g)) {
+		const roomId = `!${match[1] ?? ""}`;
+		const channelId = ctx.db.getByMatrixRoom(roomId)?.discord_channel_id;
+		if (channelId) text = text.replaceAll(roomId, `<#${channelId}>`);
+	}
+
+	const aliases = new Set([...text.matchAll(/(?<![\w./-])#([\w.-]+:[\w.-]+)/g)].map((match) => `#${match[1] ?? ""}`));
+	for (const alias of aliases) {
+		const channelId = await channelForRoomTarget(ctx, alias);
+		if (channelId) text = text.replaceAll(alias, `<#${channelId}>`);
+	}
+
+	return text.replace(/(?<![\w.-])@(_discord_(\d+)|([\w.-]+)):[\w.-]+/g, (whole, _ghost: string, ghostId: string | undefined, localpart: string | undefined) => ghostId ? `<@${ghostId}>` : `@${localpart ?? whole}`);
+};
+
+const matrixContentToDiscordText = async (ctx: BridgeContext, content: Record<string, any>): Promise<string> => {
+	const formatted = typeof content.formatted_body === "string" ? content.formatted_body : "";
+	if (content.format === "org.matrix.custom.html" && formatted.trim() !== "") {
+		return matrixHtmlToDiscord(ctx, formatted);
+	}
+	return matrixPlainToDiscord(ctx, typeof content.body === "string" ? content.body : "");
+};
+
 export const matrixMessageToDiscord = async (
 	ctx: BridgeContext,
 	roomId: string,
@@ -534,7 +788,7 @@ export const matrixMessageToDiscord = async (
 		: undefined;
 
 	const file = ["m.file", "m.image", "m.video", "m.audio"].includes(content.msgtype) ? await matrixFileAttachment(ctx, content) : undefined;
-	const rawBody = typeof content.body === "string" ? content.body : "";
+	const rawBody = await matrixContentToDiscordText(ctx, content);
 	// For media events the body is the filename, not a caption: only send
 	// it as text when it differs from the attachment name.
 	const caption = file && rawBody === file.name ? "" : rawBody;
@@ -610,7 +864,8 @@ export const matrixEditToDiscord = async (
 	const mapped = ctx.db.getByMatrixEvent(originalEventId);
 	if (!mapped) return;
 
-	const newBody = typeof event.content["m.new_content"]?.body === "string" ? chunkText(event.content["m.new_content"].body).join("\n") : "";
+	const newContent = (typeof event.content["m.new_content"] === "object" && event.content["m.new_content"] !== null ? event.content["m.new_content"] : {}) as Record<string, any>;
+	const newBody = chunkText(await matrixContentToDiscordText(ctx, newContent)).join("\n");
 	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id).catch(() => undefined);
 	if (!channel || !channel.isTextBased()) return;
 
