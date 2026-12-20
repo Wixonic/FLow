@@ -164,7 +164,8 @@ export class Room extends BaseComponent {
 			? `!${Event.computeCreateEventReferenceHash(creator.userIdentifier, creationContent, createdAt).slice(1)}`
 			: Room.generateIdentifier();
 
-		if (alias !== undefined && Room.findByAlias(alias)) throw new ErrorResponse("This room alias is already in use.", {
+		const existingAliasRoom = alias === undefined ? undefined : Room.findByAlias(alias);
+		if (alias !== undefined && existingAliasRoom && !Room.canReclaimAliasRoom(existingAliasRoom, creator.userIdentifier)) throw new ErrorResponse("This room alias is already in use.", {
 			errcode: ErrorCode.RoomInUse
 		});
 
@@ -270,6 +271,8 @@ export class Room extends BaseComponent {
 				database.connection.prepare(`
 					INSERT INTO room_aliases (alias, room_identifier)
 					VALUES (?, ?)
+					ON CONFLICT (alias) DO UPDATE SET
+						room_identifier = excluded.room_identifier
 				`).run(alias, roomIdentifier);
 			}
 
@@ -392,6 +395,12 @@ export class Room extends BaseComponent {
 			stateKey: userIdentifier,
 			content
 		});
+
+		// The last joined/invited member leaving abandons the room: free its aliases so they can be published on another room instead of staying reserved by an empty room forever.
+		if (!Room.roomHasJoinedOrInvitedMember(room.roomIdentifier)) {
+			database.connection.prepare("DELETE FROM room_aliases WHERE room_identifier = ?").run(room.roomIdentifier);
+			changeNotifier.notify();
+		}
 
 		return room;
 	};
@@ -617,12 +626,27 @@ export class Room extends BaseComponent {
 		return rows.map((row) => row.alias);
 	};
 
+	private static roomHasJoinedOrInvitedMember(roomIdentifier: string): boolean {
+		const row = database.connection.prepare(`
+			SELECT COUNT(*) AS count
+			FROM room_members
+			WHERE room_identifier = ? AND membership IN ('join', 'invite')
+		`).get(roomIdentifier) as unknown as MembershipCountRow | undefined;
+
+		return Number(row?.count ?? 0) > 0;
+	};
+
+	// An alias left behind on an abandoned room (no joined/invited members) can be reclaimed by that room's creator: they can no longer delete it from inside the room because leaving it was required to abandon it, and the alias would otherwise stay reserved forever (rooms created before leave freed aliases).
+	private static canReclaimAliasRoom(existingRoom: Room, userIdentifier: string): boolean {
+		return existingRoom.creator === userIdentifier && !Room.roomHasJoinedOrInvitedMember(existingRoom.roomIdentifier);
+	};
+
 	static setAlias(alias: string, room: Room, userIdentifier: string): void {
 		Room.requireAliasPermission(room, userIdentifier);
 
 		const existing = Room.findByAlias(alias);
 
-		if (existing && existing.roomIdentifier !== room.roomIdentifier) throw new ErrorResponse("This room alias is already in use.", {
+		if (existing && existing.roomIdentifier !== room.roomIdentifier && !Room.canReclaimAliasRoom(existing, userIdentifier)) throw new ErrorResponse("This room alias is already in use.", {
 			errcode: ErrorCode.RoomInUse
 		});
 

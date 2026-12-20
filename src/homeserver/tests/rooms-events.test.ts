@@ -7,6 +7,7 @@ import {
 	closeHomeserver,
 	configuration,
 	createRoom,
+	database,
 	registerUser,
 	requestJson,
 	sendEvent,
@@ -612,4 +613,48 @@ test("room aliases and the public room directory work", async () => {
 	const afterRepublish = await requestJson("GET", "/_matrix/client/v3/publicRooms");
 	assert.equal(afterRepublish.status, 200);
 	assert.ok(afterRepublish.body.chunk.some((entry: any) => entry.room_id === roomId));
+});
+
+test("leaving an empty room frees its alias, and a stuck alias can be reclaimed by its creator", async () => {
+	const session = await registerUser("alias-reclaim");
+	const alias = `#reclaimable:${configuration.server.name}`;
+	const encodedAlias = encodeURIComponent(alias);
+
+	const oldRoomId = await createRoom(session, { room_alias_name: "reclaimable" });
+	const newRoomId = await createRoom(session, {});
+
+	// While the old room still has its creator joined, the alias stays taken.
+	const taken = await requestJson("PUT", `/_matrix/client/v3/directory/room/${encodedAlias}`, {
+		token: session.accessToken,
+		body: { room_id: newRoomId }
+	});
+	assertError(taken, 400, "M_ROOM_IN_USE");
+
+	// The sole member leaves: the abandoned room frees the alias.
+	const leave = await requestJson("POST", `/_matrix/client/v3/rooms/${encodeURIComponent(oldRoomId)}/leave`, {
+		token: session.accessToken,
+		body: {}
+	});
+	assert.equal(leave.status, 200, JSON.stringify(leave.body));
+
+	// Alias rows are checked in the DB directly below: repeated
+	// unauthenticated directory GETs trip the homeserver rate limiter.
+	const aliasRow = (value: string): string | undefined => (database.connection.prepare("SELECT room_identifier FROM room_aliases WHERE alias = ?").get(value) as unknown as { room_identifier: string } | undefined)?.room_identifier;
+	assert.equal(aliasRow(alias), undefined);
+
+	const republished = await requestJson("PUT", `/_matrix/client/v3/directory/room/${encodedAlias}`, {
+		token: session.accessToken,
+		body: { room_id: newRoomId }
+	});
+	assert.equal(republished.status, 200, JSON.stringify(republished.body));
+	assert.equal(aliasRow(alias), newRoomId);
+
+	// Pre-fix state: an alias row still pointing at the abandoned room
+	// (e.g. left behind before leave freed aliases) can be reclaimed
+	// by the old room's creator when publishing it on a new room.
+	const stuckAlias = `#stuck-create:${configuration.server.name}`;
+	database.connection.prepare("INSERT INTO room_aliases (alias, room_identifier) VALUES (?, ?)").run(stuckAlias, oldRoomId);
+
+	const createdRoomId = await createRoom(session, { room_alias_name: "stuck-create" });
+	assert.equal(aliasRow(stuckAlias), createdRoomId);
 });
