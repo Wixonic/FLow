@@ -15,10 +15,10 @@ export const command: BridgeCommand = {
 			.setDescription("Start linking with a Matrix room (one-time code)"))
 		.addSubcommand((sub) => sub
 			.setName("confirm")
-			.setDescription("Confirm the link with the code received by DM on Matrix")
+			.setDescription("Confirm the link with the code posted by @system in the Matrix room")
 			.addStringOption((option) => option
 				.setName("code")
-				.setDescription("Code M received by DM from @system:flow.wixonic.fr on Matrix")
+				.setDescription("Code M posted by @system:flow.wixonic.fr in the Matrix room")
 				.setRequired(true)))
 		.addSubcommand((sub) => sub
 			.setName("unlink")
@@ -96,8 +96,8 @@ export const command: BridgeCommand = {
 						"",
 						"1. Invite `@system:flow.wixonic.fr` into the Matrix room to link.",
 						`2. In that Matrix room, send: \`!mirror link ${code}\``,
-						"3. @system will send you a second code by private DM (nothing appears in the public room).",
-						"4. Come back here with `/mirror confirm code:<code received by DM>`."
+						"3. @system will post a second code in that Matrix room chat.",
+						"4. Come back here with `/mirror confirm code:<code posted in the Matrix room>`."
 					].join("\n"),
 					...ephemeral
 				});

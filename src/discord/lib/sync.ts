@@ -5,11 +5,13 @@ import {
 	matrixPinsToDiscord,
 	syncMatrixMetadataToDiscord
 } from "./mirror.ts";
-import { handleMatrixLink, matrixLinkStatus, sendDirectMessage, unlinkByMatrix } from "./pairing.ts";
+import { handleMatrixLink, matrixLinkStatus, sendRoomMessage, unlinkByMatrix } from "./pairing.ts";
 
 const isMirrorCommand = (body: string): boolean => body.startsWith("!mirror");
 
 const handleMirrorCommand = async (ctx: BridgeContext, roomId: string, senderId: string, body: string): Promise<void> => {
+	ctx.logger.info(`!mirror command received from ${senderId} in ${roomId}: ${body}`);
+
 	const [command, ...args] = body.trim().split(/\s+/);
 	void command;
 
@@ -21,7 +23,7 @@ const handleMirrorCommand = async (ctx: BridgeContext, roomId: string, senderId:
 				ctx.logger.warn("!mirror link failed:", error);
 				return "Internal error while linking. Please try again in a moment.";
 			});
-		await sendDirectMessage(ctx, senderId, reply).catch((error) => ctx.logger.warn("Matrix linking DM failed:", error));
+		await sendRoomMessage(ctx, roomId, reply).catch((error) => ctx.logger.warn("Matrix room reply failed:", error));
 		return;
 	}
 
@@ -30,27 +32,29 @@ const handleMirrorCommand = async (ctx: BridgeContext, roomId: string, senderId:
 			ctx.logger.warn("!mirror unlink failed:", error);
 			return "Internal error while removing the link.";
 		});
-		await sendDirectMessage(ctx, senderId, reply).catch(() => undefined);
+		await sendRoomMessage(ctx, roomId, reply).catch(() => undefined);
 		return;
 	}
 
 	if (body.startsWith("!mirror status")) {
 		const reply = await matrixLinkStatus(ctx, roomId, senderId).catch(() => "Status unavailable right now.");
-		await sendDirectMessage(ctx, senderId, reply).catch(() => undefined);
+		await sendRoomMessage(ctx, roomId, reply).catch(() => undefined);
 	}
 };
 
 // Process one @system /sync payload: auto-join invites, learn direct rooms,
-// handle !mirror commands (always silently, replies go to DM only) and
+// handle !mirror commands (replies are posted in the room chat) and
 // relay regular Matrix messages towards Discord.
 export const processSync = async (ctx: BridgeContext, sync: any): Promise<void> => {
 	const rooms = sync.rooms ?? {};
 
 	for (const roomId of Object.keys(rooms.invite ?? {})) {
-		await ctx.matrix.joinRoom(roomId).catch((error) => {
+		try {
+			await ctx.matrix.joinRoom(roomId);
+			ctx.logger.info(`@system joined room ${roomId} on invite.`);
+		} catch (error) {
 			ctx.logger.warn(`Could not join invited room ${roomId}:`, error);
-		});
-		ctx.logger.info(`@system joined room ${roomId} on invite.`);
+		}
 	}
 
 	for (const [roomId, joined] of Object.entries<any>(rooms.join ?? {})) {
@@ -80,6 +84,9 @@ export const processSync = async (ctx: BridgeContext, sync: any): Promise<void> 
 				continue;
 			}
 			if (event.type !== "m.room.message") continue;
+
+			ctx.logger.debug(`Timeline message from ${event.sender} in ${roomId}: ${typeof event.content?.body === "string" ? event.content.body.slice(0, 80) : "(no body)"}`);
+
 			if (event.sender === ctx.config.systemUserId) continue;
 			if (isDirectRoom) continue;
 

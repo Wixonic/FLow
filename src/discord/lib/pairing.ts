@@ -26,16 +26,10 @@ export const normalizeCode = (value: string): string => {
 
 export const ghostUserId = (ctx: BridgeContext, discordUserId: string): string => `@_discord_${discordUserId}:${ctx.config.serverName}`;
 
-// Send a private Matrix DM from @system, creating/reusing the direct room.
-// Used for pairing codes so nothing about the link appears in public rooms.
-export const sendDirectMessage = async (ctx: BridgeContext, matrixUserId: string, text: string): Promise<void> => {
-	let roomId = ctx.db.getDirectRoom(matrixUserId);
-
-	if (!roomId) roomId = await ctx.matrix.getDirectRoomId(matrixUserId).catch(() => undefined);
-	if (!roomId) roomId = await ctx.matrix.createDirectRoom(matrixUserId);
-
-	ctx.db.setDirectRoom(matrixUserId, roomId);
-	await ctx.internal.sendMessage(roomId, ctx.config.systemUserId, { msgtype: "m.text", body: text }, `dm_${randomUUID()}`);
+// Send a message from @system directly in a Matrix room (pairing replies
+// and confirmations are posted in the room chat, not by DM).
+export const sendRoomMessage = async (ctx: BridgeContext, roomId: string, text: string): Promise<void> => {
+	await ctx.internal.sendMessage(roomId, ctx.config.systemUserId, { msgtype: "m.text", body: text }, `sys_${randomUUID()}`);
 };
 
 export const adminStrictError = "You must be a strict admin (power level 100) in this Matrix room.";
@@ -76,7 +70,7 @@ export const startDiscordLink = (ctx: BridgeContext, guildId: string, channelId:
 };
 
 // Step 2: the admin runs `!mirror link <Code D>` inside the Matrix room.
-// The reply (code M) is only ever sent by DM, never in the public room.
+// The reply (code M) is posted by @system in that same room chat.
 export const handleMatrixLink = async (ctx: BridgeContext, roomId: string, userId: string, rawCode: string): Promise<string> => {
 	const matrixError = await checkMatrixRoomForLink(ctx, roomId, userId);
 	if (matrixError) return matrixError;
@@ -138,7 +132,7 @@ export const confirmDiscordLink = async (
 	}
 
 	const row = ctx.db.findCode(hashCode(normalizeCode(rawCode)), "matrix");
-	if (!row) return { ok: false, message: "Invalid Matrix code. Check the code you received by DM on Matrix." };
+	if (!row) return { ok: false, message: "Invalid Matrix code. Check the code posted by @system in the Matrix room." };
 
 	if (row.expires_at <= Date.now()) {
 		ctx.db.deleteCode(row.code_hash);
@@ -183,8 +177,8 @@ export const confirmDiscordLink = async (
 	});
 	ctx.db.deleteCode(row.code_hash);
 
-	await sendDirectMessage(ctx, matrixUserId, `Successfully linked: #${channel.name} (Discord) <-> ${matrixRoomId} (Matrix).`).catch((error) => {
-		ctx.logger.warn("Could not send the Matrix DM confirmation:", error);
+	await sendRoomMessage(ctx, matrixRoomId, `Successfully linked: #${channel.name} (Discord) <-> ${matrixRoomId} (Matrix).`).catch((error) => {
+		ctx.logger.warn("Could not post the confirmation in the Matrix room:", error);
 	});
 
 	return { ok: true, message: `Linked to ${matrixRoomId}.${webhookId ? "" : " (webhook unavailable, the bot will relay messages)"}` };
@@ -209,7 +203,7 @@ export const unlinkByDiscord = async (
 	ctx.db.deleteChannel(channel.id);
 
 	if (link.linked_by_matrix) {
-		await sendDirectMessage(ctx, link.linked_by_matrix, `The mirror for ${link.matrix_room_id} was removed from Discord.`).catch(() => undefined);
+		await sendRoomMessage(ctx, link.matrix_room_id, `The mirror for ${link.matrix_room_id} was removed from Discord.`).catch(() => undefined);
 	}
 
 	return { ok: true, message: "Link removed. The bot-created webhook was deleted." };

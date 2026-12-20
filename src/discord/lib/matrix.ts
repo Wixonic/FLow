@@ -18,7 +18,7 @@ export interface MatrixSync {
 	[key: string]: unknown;
 }
 
-// Minimal Matrix client for the @system bot: login, long-poll /sync, join on invite, DM room creation and media download. All mirrored message writes go through the internal API instead.
+// Minimal Matrix client for the @system bot: login, long-poll /sync, join on invite and media download. All mirrored message writes go through the internal API instead, and pairing replies are posted directly in the room chat (no DMs).
 export class MatrixSystemClient {
 	private accessToken: string | undefined;
 
@@ -57,29 +57,6 @@ export class MatrixSystemClient {
 
 	async fetchProfile(userId: string): Promise<MatrixProfile> {
 		return this.rawRequest<MatrixProfile>("GET", `/_matrix/client/v3/profile/${encodeURIComponent(userId)}`, undefined, true);
-	}
-
-	async getDirectRoomId(userId: string): Promise<string | undefined> {
-		try {
-			const direct = await this.rawRequest<Record<string, string>>(
-				"GET",
-				`/_matrix/client/v3/user/${encodeURIComponent(this.config.systemUserId)}/account_data/m.direct`,
-				undefined,
-				true
-			);
-			return direct[userId];
-		} catch {
-			return undefined;
-		}
-	}
-
-	async createDirectRoom(userId: string): Promise<string> {
-		const result = await this.rawRequest<{ room_id: string }>("POST", "/_matrix/client/v3/createRoom", {
-			preset: "trusted_private_chat",
-			is_direct: true,
-			invite: [userId]
-		}, true);
-		return result.room_id;
 	}
 
 	async downloadMedia(contentUri: string): Promise<{ bytes: Buffer; contentType: string }> {
