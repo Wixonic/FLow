@@ -53,7 +53,17 @@ test("auth_metadata satisfies client discovery requirements and msc4108 is adver
 	}
 
 	assert.match(metadata.body.authorization_endpoint, /^https:\/\/flow\.wixonic\.fr\//);
+	// The issuer and the API endpoints live on the API host (api.*), not on
+	// the MXID domain (flow.wixonic.fr) where only the web pages live.
+	assert.match(metadata.body.issuer, /^https:\/\/api\.[^/]+$/);
+	assert.match(metadata.body.token_endpoint, /^https:\/\/api\.[^/]+\/_matrix\/client\/v1\/oauth2\/token$/);
+	assert.match(metadata.body.registration_endpoint, /^https:\/\/api\.[^/]+\/_matrix\/client\/v1\/oauth2\/register$/);
+	assert.match(metadata.body.revocation_endpoint, /^https:\/\/api\.[^/]+\/_matrix\/client\/v1\/oauth2\/revoke$/);
 	assert.match(metadata.body.device_authorization_endpoint, /\/_matrix\/client\/v1\/oauth2\/device_authorization$/);
+
+	const wellKnown = await requestJson("GET", "/.well-known/oauth-authorization-server");
+	assert.equal(wellKnown.status, 200, JSON.stringify(wellKnown.body));
+	assert.deepEqual(wellKnown.body, metadata.body);
 	assert.ok(metadata.body.grant_types_supported.includes("authorization_code"));
 	assert.ok(metadata.body.grant_types_supported.includes("refresh_token"));
 	assert.ok(metadata.body.grant_types_supported.includes("device_authorization_grant"));
@@ -77,20 +87,27 @@ test("rendezvous channel lifecycle follows the MSC4108 session protocol", async 
 	const etag = created.headers.get("etag");
 	assert.ok(etag);
 	assert.ok(created.headers.get("expires"));
+	// matrix-rust-sdk (Element X) requires ETag, Expires and Last-Modified
+	// on every rendezvous GET (200 and 304 alike) and aborts the QR login
+	// when one is missing.
+	assert.ok(!Number.isNaN(Date.parse(created.headers.get("last-modified") ?? "")));
 	// Cross-origin clients (Element Desktop) cannot read ETag/Expires
 	// unless they are explicitly exposed; without this the MSC4108
 	// client cancels the channel (ETagMissing) right after creating it.
-	assert.equal(created.headers.get("access-control-expose-headers"), "etag, expires");
+	assert.equal(created.headers.get("access-control-expose-headers"), "etag, expires, last-modified");
 
 	const unchanged = await request("GET", new URL(url).pathname, {
 		headers: { "if-none-match": etag as string }
 	});
 	assert.equal(unchanged.status, 304);
+	assert.ok(unchanged.headers.get("etag"));
+	assert.ok(unchanged.headers.get("expires"));
+	assert.ok(!Number.isNaN(Date.parse(unchanged.headers.get("last-modified") ?? "")));
 
 	const read = await request("GET", new URL(url).pathname);
 	assert.equal(read.status, 200);
 	assert.equal(read.headers.get("content-type"), "text/plain");
-	assert.equal(read.headers.get("access-control-expose-headers"), "etag, expires");
+	assert.equal(read.headers.get("access-control-expose-headers"), "etag, expires, last-modified");
 	assert.equal(await read.text(), "first-payload");
 
 	const conflict = await request("PUT", new URL(url).pathname, {
@@ -104,7 +121,7 @@ test("rendezvous channel lifecycle follows the MSC4108 session protocol", async 
 		headers: { "content-type": "text/plain", "if-match": etag as string }
 	});
 	assert.equal(written.status, 200);
-	assert.equal(written.headers.get("access-control-expose-headers"), "etag, expires");
+	assert.equal(written.headers.get("access-control-expose-headers"), "etag, expires, last-modified");
 	const newEtag = written.headers.get("etag");
 	assert.ok(newEtag && newEtag !== etag);
 

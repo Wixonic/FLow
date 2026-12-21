@@ -202,7 +202,7 @@ GET  /_matrix/client/unstable/org.matrix.msc4108/rendezvous/:channelIdentifier  
 DEL  /_matrix/client/unstable/org.matrix.msc4108/rendezvous/:channelIdentifier   (public)
 ```
 
-The `authorization_endpoint` and `verification_uri` in the metadata point to the web interface (`FLOW_OAUTH_WEB_BASE_URL`, default `https://flow.wixonic.fr`): `/oauth/authorize/` and `/qr-login/?user_code=…`. The core serves no HTML; consent is collected by the web app and reported through the authenticated approve/deny/authorize endpoints. Advertised `unstable_features` include `org.matrix.msc4108`.
+The `authorization_endpoint` and `verification_uri` in the metadata point to the web interface (`FLOW_OAUTH_WEB_BASE_URL`, default `https://flow.wixonic.fr`): `/oauth/authorize/` and `/qr-login/?user_code=…`. The `issuer` and the token/registration/device-authorization/revocation endpoints point at the API host instead (`FLOW_OAUTH_API_BASE_URL`, default `https://api.<server_name>`), which also serves the same metadata at `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration`. The core serves no HTML; consent is collected by the web app and reported through the authenticated approve/deny/authorize endpoints. Advertised `unstable_features` include `org.matrix.msc4108`.
 
 ## Federation (inbound)
 

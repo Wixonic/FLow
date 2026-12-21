@@ -13,6 +13,7 @@ interface RendezvousChannelRow {
 	etag: string;
 	version: number;
 	expires_at: number;
+	updated_at: number;
 };
 
 export interface RendezvousChannel {
@@ -20,6 +21,7 @@ export interface RendezvousChannel {
 	data: string;
 	etag: string;
 	expiresAt: number;
+	updatedAt: number;
 };
 
 // MSC4108 rendezvous channel: an unauthenticated, short-lived mailbox keyed
@@ -38,15 +40,16 @@ export class Rendezvous extends BaseComponent {
 		const expiresAt = now + configuration.oauth.rendezvousTtlMilliseconds;
 
 		database.connection.prepare(`
-			INSERT INTO rendezvous_channels (channel_identifier, data, etag, version, created_at, expires_at)
-			VALUES (?, ?, ?, 1, ?, ?)
-		`).run(channelIdentifier, data, etag, now, expiresAt);
+			INSERT INTO rendezvous_channels (channel_identifier, data, etag, version, created_at, updated_at, expires_at)
+			VALUES (?, ?, ?, 1, ?, ?, ?)
+		`).run(channelIdentifier, data, etag, now, now, expiresAt);
 
 		return {
 			channelIdentifier,
 			data,
 			etag,
-			expiresAt
+			expiresAt,
+			updatedAt: now
 		};
 	};
 
@@ -59,7 +62,8 @@ export class Rendezvous extends BaseComponent {
 			channelIdentifier: row.channel_identifier,
 			data: row.data,
 			etag: row.etag,
-			expiresAt: Number(row.expires_at)
+			expiresAt: Number(row.expires_at),
+			updatedAt: Number(row.updated_at)
 		};
 	};
 
@@ -78,16 +82,18 @@ export class Rendezvous extends BaseComponent {
 
 			const version = Number(row.version) + 1;
 			const etag = Rendezvous.makeEtag(version);
+			const updatedAt = Date.now();
 
 			database.connection.prepare(`
-				UPDATE rendezvous_channels SET data = ?, etag = ?, version = ? WHERE channel_identifier = ?
-			`).run(data, etag, version, channelIdentifier);
+				UPDATE rendezvous_channels SET data = ?, etag = ?, version = ?, updated_at = ? WHERE channel_identifier = ?
+			`).run(data, etag, version, updatedAt, channelIdentifier);
 
 			return {
 				channelIdentifier,
 				data,
 				etag,
-				expiresAt: Number(row.expires_at)
+				expiresAt: Number(row.expires_at),
+				updatedAt
 			};
 		});
 	};
@@ -102,7 +108,7 @@ export class Rendezvous extends BaseComponent {
 
 	private static findLive(channelIdentifier: string): RendezvousChannelRow | undefined {
 		const row = database.connection.prepare(`
-			SELECT channel_identifier, data, etag, version, expires_at
+			SELECT channel_identifier, data, etag, version, expires_at, updated_at
 			FROM rendezvous_channels
 			WHERE channel_identifier = ?
 		`).get(channelIdentifier) as unknown as RendezvousChannelRow | undefined;

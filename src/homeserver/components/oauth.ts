@@ -102,9 +102,7 @@ function requireString(value: string | undefined, field: string): string {
 // created through Client.create.
 export class OAuth extends BaseComponent {
 	static issuer(): string {
-		const serverName = configuration.server.name;
-
-		return serverName.includes("localhost") || serverName.startsWith("127.") ? `http://${serverName}` : `https://${serverName}`;
+		return configuration.oauth.apiBaseUrl;
 	};
 
 	static metadata(): Record<string, unknown> {

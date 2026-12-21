@@ -13,6 +13,7 @@ import { migration0010 } from "./0010-sliding-sync.ts";
 import { migration0011 } from "./0011-room-tags-account-data.ts";
 import { migration0012 } from "./0012-oauth-qr-login.ts";
 import { migration0013 } from "./0013-sliding-sync-room-tags-reset.ts";
+import { migration0014 } from "./0014-rendezvous-updated-at.ts";
 
 export const migrations: readonly Migration[] = [
 	migration0001,
@@ -27,5 +28,6 @@ export const migrations: readonly Migration[] = [
 	migration0010,
 	migration0011,
 	migration0012,
-	migration0013
+	migration0013,
+	migration0014
 ];

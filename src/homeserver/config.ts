@@ -59,6 +59,13 @@ export const configuration = Freezer.deepFreeze({
 		// consent pages (verification_uri / authorization_endpoint). The
 		// core itself serves no HTML.
 		webBaseUrl: (process.env.FLOW_OAUTH_WEB_BASE_URL ?? "https://flow.wixonic.fr").replace(/\/+$/, ""),
+		// Base URL of this API (the issuer): token, registration, device
+		// authorization and revocation endpoints live here, unlike the
+		// consent pages above. The server name is the MXID domain, whose
+		// well-known delegation points at the api.* host, so the default
+		// prefixes it; override with FLOW_OAUTH_API_BASE_URL when the API
+		// host differs.
+		apiBaseUrl: (process.env.FLOW_OAUTH_API_BASE_URL ?? (serverName.includes("localhost") || serverName.startsWith("127.") ? `http://${serverName}` : `https://api.${serverName}`)).replace(/\/+$/, ""),
 		rendezvousTtlMilliseconds: 10 * 60_000,
 		rendezvousMaximumPayloadBytes: 64 * 1024,
 		deviceAuthorizationTtlMilliseconds: 10 * 60_000,

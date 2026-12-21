@@ -28,7 +28,7 @@ import { OAuth, OAuthError } from "./oauth.ts";
 import { Presence } from "./presence.ts";
 import { Receipt } from "./receipt.ts";
 import { Room } from "./room.ts";
-import { Rendezvous } from "./rendezvous.ts";
+import { Rendezvous, type RendezvousChannel } from "./rendezvous.ts";
 import { RoomAccountData } from "./room-account-data.ts";
 import { SlidingSync } from "./sliding-sync.ts";
 import { Synchronizer, type SyncFilterOptions } from "./synchronizer.ts";
@@ -96,6 +96,8 @@ export class Server extends BaseComponent {
 		Route.get("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handleGetRoomKeys),
 		Route.delete("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handleDeleteRoomKeys),
 		Route.get("/_matrix/client/v1/auth_metadata", Server.handleAuthMetadata, true, false),
+		Route.get("/.well-known/oauth-authorization-server", Server.handleAuthMetadata, true, false),
+		Route.get("/.well-known/openid-configuration", Server.handleAuthMetadata, true, false),
 		Route.post("/_matrix/client/v1/oauth2/register", Server.handleOauthRegister, true, false),
 		Route.post("/_matrix/client/v1/oauth2/device_authorization", Server.handleDeviceAuthorization, true, false),
 		Route.post("/_matrix/client/v1/oauth2/token", Server.handleOauthToken, true, false),
@@ -1140,6 +1142,20 @@ export class Server extends BaseComponent {
 		return Response.json(OAuth.issueAuthorizationCode(client.userIdentifier, await readJsonObject(request)));
 	};
 
+	// Every rendezvous response carries ETag, Expires and Last-Modified:
+	// matrix-js-sdk needs ETag visible cross-origin (hence the explicit
+	// CORS expose list), and matrix-rust-sdk (Element X) fails the whole
+	// receive step when any of the three headers is missing, including on
+	// 304 responses.
+	private static rendezvousHeaders(channel: RendezvousChannel): Record<string, string> {
+		return {
+			etag: channel.etag,
+			expires: new Date(channel.expiresAt).toUTCString(),
+			"last-modified": new Date(channel.updatedAt).toUTCString(),
+			"access-control-expose-headers": "etag, expires, last-modified"
+		};
+	};
+
 	private static async handleRendezvousCreate(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
 		const channel = Rendezvous.create(await Server.readRendezvousPayload(request));
 		const url = new URL(request.url);
@@ -1147,11 +1163,7 @@ export class Server extends BaseComponent {
 		return Response.json({
 			url: `${url.origin}/_matrix/client/unstable/org.matrix.msc4108/rendezvous/${channel.channelIdentifier}`
 		}, {
-			headers: {
-				etag: channel.etag,
-				expires: new Date(channel.expiresAt).toUTCString(),
-				"access-control-expose-headers": "etag, expires"
-			}
+			headers: Server.rendezvousHeaders(channel)
 		});
 	};
 
@@ -1161,11 +1173,7 @@ export class Server extends BaseComponent {
 
 		return new Response(null, {
 			status: HTTPCode.OK.Status,
-			headers: {
-				etag: channel.etag,
-				expires: new Date(channel.expiresAt).toUTCString(),
-				"access-control-expose-headers": "etag, expires"
-			}
+			headers: Server.rendezvousHeaders(channel)
 		});
 	};
 
@@ -1178,18 +1186,13 @@ export class Server extends BaseComponent {
 
 		if (request.headers.get("if-none-match") === channel.etag) return new Response(null, {
 			status: HTTPCode.NotModified.Status,
-			headers: {
-				etag: channel.etag,
-				"access-control-expose-headers": "etag, expires"
-			}
+			headers: Server.rendezvousHeaders(channel)
 		});
 
 		return new Response(channel.data, {
 			headers: {
 				"content-type": "text/plain",
-				etag: channel.etag,
-				expires: new Date(channel.expiresAt).toUTCString(),
-				"access-control-expose-headers": "etag, expires"
+				...Server.rendezvousHeaders(channel)
 			}
 		});
 	};
