@@ -165,7 +165,7 @@ Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are loc
 
 ## Out of scope for v1
 
-- Full Matrix federation parity (spec-exact state resolution v2, cross-server auth chain repair beyond the pending queue, knocking, remote room upgrades). Sliding Sync is implemented in its stable v4 form only (no unstable endpoint).
+- Full Matrix federation parity (spec-exact state resolution v2, cross-server auth chain repair beyond the pending queue, knocking, remote room upgrades). Sliding Sync is implemented in both its stable v4 form and the historical native unstable form current Element X builds use, sharing one engine.
 - Native voice and video (an Element Call link is acceptable).
 - Mobile apps (conditional phase).
 - Search inside encrypted rooms.

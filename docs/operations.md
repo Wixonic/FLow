@@ -317,7 +317,7 @@ curl -s https://api.flow.wixonic.fr/_matrix/key/v2/server
 
 ## Not covered yet
 
-- Full federation parity (spec-exact state resolution v2 — a custom resolver exists — knock-restricted joins, richer cross-server device-list gossip). Sliding Sync is implemented in its stable v4 form only.
+- Full federation parity (spec-exact state resolution v2 — a custom resolver exists — knock-restricted joins, richer cross-server device-list gossip). Sliding Sync is implemented in both its stable v4 and historical native unstable forms, sharing one engine.
 - Internal API for the bridge (HMAC, `127.0.0.1` binding).
 - TURN server.
 - Push gateway.

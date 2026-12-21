@@ -29,9 +29,12 @@ export const configuration = Freezer.deepFreeze({
 			"v1.11"
 		],
 		unstableFeatures: {
-			// Stable Simplified Sliding Sync (MSC4186, POST /_matrix/client/v4/sync).
-			// The historical unstable endpoint is intentionally not advertised:
-			// FLow only serves the stable v4 shape.
+			// Simplified Sliding Sync (MSC4186) in both shapes: the historical
+			// native endpoint used by currently published Element X builds
+			// (POST /_matrix/client/unstable/org.matrix.simplified_msc3575/sync)
+			// and the stable v4 endpoint (POST /_matrix/client/v4/sync). The
+			// two shapes are not wire-compatible; both share one engine.
+			"org.matrix.simplified_msc3575": true,
 			"org.matrix.simplified_msc3575.stable": true
 		}
 	},

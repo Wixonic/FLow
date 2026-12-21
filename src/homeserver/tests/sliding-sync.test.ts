@@ -82,17 +82,129 @@ async function setupRoom(creator: TestSession, member: TestSession, name: string
 	return roomId;
 };
 
-test("stable sliding sync is advertised and the unstable endpoint is not", async () => {
+test("both sliding sync shapes are advertised", async () => {
 	const versions = await requestJson("GET", "/_matrix/client/versions");
 
 	assert.equal(versions.status, 200);
 	assert.equal(versions.body.unstable_features["org.matrix.simplified_msc3575.stable"], true);
-	assert.equal(versions.body.unstable_features["org.matrix.simplified_msc3575"], undefined);
+	assert.equal(versions.body.unstable_features["org.matrix.simplified_msc3575"], true);
+});
 
-	const unstable = await requestJson("POST", "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync", {
+test("the historical unstable endpoint serves current Element X clients", async () => {
+	const creator = await registerUser("sliding-unstable");
+	const member = await registerUser("sliding-unstable-member");
+	const roomId = await setupRoom(creator, member, "Unstable room");
+
+	const firstMessage = await sendEvent(member, roomId, "m.room.message", {
+		msgtype: "m.text",
+		body: "unstable first"
+	}, "sliding-unstable-1");
+
+	const unstableBody = (extra: JsonObject = {}): JsonObject => ({
+		conn_id: "main",
+		txn_id: "txn-1",
+		lists: {
+			all: {
+				ranges: [[0, 19]],
+				timeline_limit: 5,
+				required_state: [
+					["*", "*"],
+					["m.room.member", "$LAZY"]
+				],
+				filters: {
+					is_invite: false
+				}
+			}
+		},
+		extensions: {
+			to_device: {
+				enabled: true
+			},
+			e2ee: {
+				enabled: true
+			},
+			typing: {
+				enabled: true,
+				rooms: ["*"]
+			},
+			receipts: {
+				enabled: true
+			}
+		},
+		...extra
+	});
+
+	const unstableSync = async (session: TestSession, body: JsonObject, query: string = ""): Promise<JsonObject> => {
+		const result = await requestJson("POST", `/_matrix/client/unstable/org.matrix.simplified_msc3575/sync${query}`, {
+			token: session.accessToken,
+			body
+		});
+
+		if (result.status !== 200) throw new Error(`Unstable sliding sync failed (${result.status}): ${JSON.stringify(result.body)}`);
+
+		return result.body;
+	};
+
+	const initial = await unstableSync(creator, unstableBody());
+	assert.equal(typeof initial.pos, "string");
+	assert.equal(initial.txn_id, "txn-1");
+	assert.ok(initial.lists.all.count >= 1);
+
+	const room = initial.rooms[roomId];
+	assert.ok(room);
+	assert.equal(room.initial, true);
+	assert.equal(room.name, "Unstable room");
+	assert.equal(room.membership, undefined);
+	assert.deepEqual(room.lists, undefined);
+	assert.equal(typeof room.notification_count, "number");
+	assert.ok(room.timeline.some((event: any) => event.event_id === firstMessage));
+	assert.ok(room.required_state.some((event: any) => event.type === "m.room.name"));
+	assert.equal(room.invite_state, undefined);
+	assert.ok(Array.isArray(initial.extensions.to_device.events));
+	assert.equal(initial.extensions.to_device.messages, undefined);
+
+	const empty = await unstableSync(creator, unstableBody(), `?pos=${encodeURIComponent(initial.pos)}&timeout=0`);
+	assert.deepEqual(empty.rooms, {});
+
+	const typing = await requestJson("PUT", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/typing/${encodeURIComponent(member.userId)}`, {
+		token: member.accessToken,
+		body: {
+			typing: true,
+			timeout: 30_000
+		}
+	});
+	assert.equal(typing.status, 200);
+
+	const afterTyping = await unstableSync(creator, unstableBody(), `?pos=${encodeURIComponent(empty.pos)}&timeout=0`);
+	assert.equal(afterTyping.extensions.typing.rooms[roomId].type, "m.typing");
+	assert.deepEqual(afterTyping.extensions.typing.rooms[roomId].content.user_ids, [member.userId]);
+
+	const receipt = await requestJson("POST", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/receipt/m.read/${encodeURIComponent(firstMessage)}`, {
+		token: member.accessToken,
 		body: {}
 	});
-	assertError(unstable, 404, "M_UNRECOGNIZED");
+	assert.equal(receipt.status, 200);
+
+	const afterReceipt = await unstableSync(creator, unstableBody(), `?pos=${encodeURIComponent(afterTyping.pos)}&timeout=0`);
+	assert.equal(afterReceipt.extensions.receipts.rooms[roomId].type, "m.receipt");
+	assert.equal(typeof afterReceipt.extensions.receipts.rooms[roomId].content[firstMessage]["m.read"][member.userId].ts, "number");
+
+	const secondMessage = await sendEvent(member, roomId, "m.room.message", {
+		msgtype: "m.text",
+		body: "unstable second"
+	}, "sliding-unstable-2");
+
+	const incremental = await unstableSync(creator, unstableBody(), `?pos=${encodeURIComponent(afterReceipt.pos)}&timeout=0`);
+	assert.deepEqual(incremental.rooms[roomId].timeline.map((event: any) => event.event_id), [secondMessage]);
+
+	// The stable and unstable connections on the same conn_id are independent:
+	// a stable pos is not valid on the unstable namespace and vice versa.
+	const stableInitial = await slidingSync(creator, slidingBody());
+	const cross = await requestJson("POST", `/_matrix/client/unstable/org.matrix.simplified_msc3575/sync?pos=${encodeURIComponent(stableInitial.pos)}`, {
+		token: creator.accessToken,
+		body: unstableBody()
+	});
+	assertError(cross, 400, "M_UNKNOWN_POS");
 });
 
 test("initial, incremental and retried sliding sync", async () => {

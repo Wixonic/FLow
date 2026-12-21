@@ -398,9 +398,9 @@ Ephemeral events:
 - receipts;
 - presence (local and federated, from the `presence` table).
 
-### Sliding Sync (stable, MSC4186)
+### Sliding Sync (MSC4186, stable + historical native)
 
-`POST /_matrix/client/v4/sync` implements the stable Simplified Sliding Sync endpoint, advertised as `org.matrix.simplified_msc3575.stable` in `/_matrix/client/versions`. Only the stable shape is served: the historical unstable endpoint and the old MSC3575 proxy protocol are intentionally not implemented.
+Simplified Sliding Sync (MSC4186) is served in both shapes, sharing one engine: the stable `POST /_matrix/client/v4/sync` (advertised as `org.matrix.simplified_msc3575.stable`) and the historical native endpoint `POST /_matrix/client/unstable/org.matrix.simplified_msc3575/sync` (advertised as `org.matrix.simplified_msc3575`), which is what currently published Element X / matrix-rust-sdk builds send their sync loop to. The old MSC3575 proxy protocol is not implemented. The shapes are not wire-compatible: the unstable shape is translated to the stable shape before the engine runs (query `pos`/`timeout`/`set_presence`, `ranges`, required-state `[type, state_key]` pairs with `*` wildcards and `$LAZY`, `is_invite`, Synapse-shaped extensions) and the response is translated back (`invite_state`, `unstable`-style rooms with unread counts, to-device under `events`, typing/receipts as full ephemeral events). Connections are namespaced per shape, so the same `conn_id` can be used on both endpoints independently; a `pos` from one shape is not valid on the other.
 
 Requests carry `conn_id`, `pos`, `timeout`, and `set_presence` in the JSON body (an omitted `set_presence` means `online`, per the stable spec). Lists support inclusive `range`s and the `is_dm`, `spaces`, `is_encrypted`, `is_invited`, `room_types`/`not_room_types`, and `tags`/`not_tags` filters; rooms are ordered by latest activity and `count` ignores the range. Room subscriptions complement list ranges. At most 100 lists and 100 subscriptions per request; `timeline_limit` is capped at 100.
 
@@ -596,7 +596,7 @@ Request limits:
 |---|---|
 | Room versions | Versions `< 6` are rejected. |
 | Federation | Subset only: no knock-restricted joins, no federated room upgrades. |
-| Sync | Stable Sliding Sync only (`/v4/sync`); the historical unstable endpoint and MSC3575 proxy protocol are not served, and the profiles/thread/sticky-events extensions are ignored. |
+| Sync | Sliding Sync in stable (`/v4/sync`) and historical native shapes; the MSC3575 proxy protocol is not served, the `spaces`/`tags` list filters are dropped in the unstable shape, and the profiles/thread/sticky-events extensions are ignored. |
 | E2EE | Fallback keys are not managed; `device_lists.left` is always empty. |
 | Remote media | Downloads cached on disk (30-day eviction); thumbnails proxied live. |
 | SSRF | Federation/preview hostnames are resolved and checked before the request, but the HTTP client resolves them again; DNS rebinding is not fully mitigated. |

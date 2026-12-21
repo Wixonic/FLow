@@ -56,6 +56,7 @@ export class Server extends BaseComponent {
 		Route.get("/_matrix/client/v3/user/:userIdentifier/filter/:filterIdentifier", Server.handleGetFilter),
 		Route.get("/_matrix/client/v3/sync", Server.handleSync),
 		Route.post("/_matrix/client/v4/sync", Server.handleSlidingSync, false),
+		Route.post("/_matrix/client/unstable/org.matrix.simplified_msc3575/sync", Server.handleUnstableSlidingSync, false),
 		Route.get("/_matrix/client/v3/joined_rooms", Server.handleJoinedRooms),
 		Route.get("/_matrix/client/v3/profile/:userIdentifier", Server.handleGetProfile, true, false),
 		Route.get("/_matrix/client/v3/profile/:userIdentifier/displayname", Server.handleGetDisplayName, true, false),
@@ -701,6 +702,14 @@ export class Server extends BaseComponent {
 		const body = await readJsonObject(request);
 
 		return Response.json(await server.slidingSync.synchronize(client.userIdentifier, client.deviceIdentifier, body));
+	};
+
+	private static async handleUnstableSlidingSync(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+		const body = await readJsonObject(request, true);
+		const query = new URL(request.url).searchParams;
+
+		return Response.json(await server.slidingSync.synchronizeUnstable(client.userIdentifier, client.deviceIdentifier, body, query));
 	};
 
 	private static readSyncFilter(client: Client, filterParameter: string | null): SyncFilterOptions {

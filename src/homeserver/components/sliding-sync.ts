@@ -18,10 +18,15 @@ import { RoomAccountData } from "./room-account-data.ts";
 import { Tag } from "./tag.ts";
 import { typing } from "./typing.ts";
 
-// Stable Simplified Sliding Sync (MSC4186): POST /_matrix/client/v4/sync,
-// plus the stable extensions (to-device MSC4538, E2EE MSC4543, account data
-// MSC4548, receipts MSC4551, typing MSC4508). The historical unstable
-// endpoint is deliberately not served.
+// Simplified Sliding Sync (MSC4186) is served in both its shapes, sharing
+// one engine: the stable endpoint POST /_matrix/client/v4/sync and the
+// historical native endpoint
+// POST /_matrix/client/unstable/org.matrix.simplified_msc3575/sync used by
+// currently published Element X / matrix-rust-sdk builds. The unstable shape
+// is translated to/from the stable one at the edge (see
+// synchronizeUnstable); the two shapes are not wire-compatible. Extensions:
+// to-device (MSC4538/MSC3885), E2EE (MSC4543/MSC3884), account data
+// (MSC4548), receipts (MSC4551/MSC3960), typing (MSC4508).
 //
 // A connection is a row keyed by (user, device, conn_id). The `pos` token is
 // `v1_<generation>_<stream>`. Two tokens are valid at any time: the last
@@ -83,6 +88,7 @@ interface ListFilters {
 
 interface ParsedList extends RoomConfig {
 	range?: [number, number];
+	ranges?: Array<[number, number]>;
 	filters: ListFilters;
 };
 
@@ -275,6 +281,288 @@ export class SlidingSync extends BaseComponent {
 		return result.body;
 	};
 
+	// Historical native endpoint used by currently published Element X:
+	// POST /_matrix/client/unstable/org.matrix.simplified_msc3575/sync with
+	// `pos`/`timeout`/`set_presence` as query parameters, `ranges` instead of
+	// `range`, required_state as [type, state_key] pairs ("*" wildcards,
+	// "$LAZY" for lazy members), `is_invite` instead of `is_invited`, and
+	// Synapse-shaped extensions. It is translated to the stable shape, run
+	// through the same engine under a namespaced conn_id, and translated back.
+	async synchronizeUnstable(userIdentifier: string, deviceIdentifier: string, body: Record<string, unknown>, query: URLSearchParams): Promise<Record<string, unknown>> {
+		const translated = SlidingSync.translateUnstableRequest(body, query);
+		const stableResponse = await this.synchronize(userIdentifier, deviceIdentifier, translated.stableBody);
+
+		return this.translateUnstableResponse(userIdentifier, stableResponse, translated.transactionIdentifier);
+	};
+
+	private static translateUnstableRequest(body: Record<string, unknown>, query: URLSearchParams): { stableBody: Record<string, unknown>; transactionIdentifier?: string } {
+		const readObject = (value: unknown, name: string): Record<string, unknown> => {
+			if (!isRecord(value)) throw badJson(`The ${name} field must be an object.`);
+
+			return value;
+		};
+
+		const requiredStateFromPairs = (value: unknown, name: string): Record<string, unknown> => {
+			if (value === undefined) return {
+				include: []
+			};
+
+			if (!Array.isArray(value)) throw badJson(`The ${name} field must be an array of [type, state_key] pairs.`);
+
+			const include: Array<Record<string, string>> = [];
+			let lazyMembers = false;
+
+			for (const [index, entry] of value.entries()) {
+				if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== "string" || typeof entry[1] !== "string") throw badJson(`The ${name}[${index}] field must be a [type, state_key] pair of strings.`);
+
+				const type = entry[0] as string;
+				const stateKey = entry[1] as string;
+
+				if (type === "m.room.member" && stateKey === "$LAZY") {
+					lazyMembers = true;
+					continue;
+				}
+
+				const element: Record<string, string> = {};
+
+				if (type !== "*") element.type = type;
+				if (stateKey !== "*") element.state_key = stateKey;
+
+				include.push(element);
+			}
+
+			return {
+				include,
+				...(lazyMembers ? { lazy_members: true } : {})
+			};
+		};
+
+		const stableBody: Record<string, unknown> = {};
+
+		if (body.conn_id !== undefined && typeof body.conn_id !== "string") throw badJson("The conn_id field must be a string.");
+
+		stableBody.conn_id = `unstable:${typeof body.conn_id === "string" ? body.conn_id : ""}`;
+
+		const pos = query.get("pos") ?? (typeof body.pos === "string" ? body.pos : undefined);
+
+		if (pos !== undefined) stableBody.pos = pos;
+
+		const timeoutQuery = query.get("timeout");
+
+		if (timeoutQuery !== null) {
+			const timeout = Number(timeoutQuery);
+
+			if (!Number.isFinite(timeout) || timeout < 0) throw invalidParameter("Invalid timeout parameter.");
+
+			stableBody.timeout = timeout;
+		} else if (body.timeout !== undefined) stableBody.timeout = body.timeout;
+
+		const setPresence = query.get("set_presence") ?? (typeof body.set_presence === "string" ? body.set_presence : undefined);
+
+		if (setPresence !== undefined) stableBody.set_presence = setPresence;
+
+		if (body.lists !== undefined) {
+			const lists = readObject(body.lists, "lists");
+			const translatedLists: Record<string, unknown> = {};
+
+			for (const [name, value] of Object.entries(lists)) {
+				const list = readObject(value, `lists.${name}`);
+				const translatedList: Record<string, unknown> = {};
+
+				if (list.ranges !== undefined) translatedList.ranges = list.ranges;
+				if (list.range !== undefined) translatedList.range = list.range;
+
+				translatedList.timeline_limit = list.timeline_limit;
+				translatedList.required_state = requiredStateFromPairs(list.required_state, `lists.${name}.required_state`);
+
+				if (list.filters !== undefined) {
+					const filters = readObject(list.filters, `lists.${name}.filters`);
+					const translatedFilters: Record<string, unknown> = {};
+
+					if (filters.is_dm !== undefined) translatedFilters.is_dm = filters.is_dm;
+					if (filters.is_encrypted !== undefined) translatedFilters.is_encrypted = filters.is_encrypted;
+					if (filters.is_invite !== undefined) translatedFilters.is_invited = filters.is_invite;
+					if (filters.is_invited !== undefined) translatedFilters.is_invited = filters.is_invited;
+					if (filters.room_types !== undefined) translatedFilters.room_types = filters.room_types;
+					if (filters.not_room_types !== undefined) translatedFilters.not_room_types = filters.not_room_types;
+
+					translatedList.filters = translatedFilters;
+				}
+
+				translatedLists[name] = translatedList;
+			}
+
+			stableBody.lists = translatedLists;
+		}
+
+		if (body.room_subscriptions !== undefined) {
+			const subscriptions = readObject(body.room_subscriptions, "room_subscriptions");
+			const translatedSubscriptions: Record<string, unknown> = {};
+
+			for (const [roomIdentifier, value] of Object.entries(subscriptions)) {
+				const subscription = readObject(value, `room_subscriptions.${roomIdentifier}`);
+				const translatedSubscription: Record<string, unknown> = {};
+
+				if (subscription.timeline_limit !== undefined) translatedSubscription.timeline_limit = subscription.timeline_limit;
+				translatedSubscription.required_state = requiredStateFromPairs(subscription.required_state, `room_subscriptions.${roomIdentifier}.required_state`);
+				translatedSubscriptions[roomIdentifier] = translatedSubscription;
+			}
+
+			stableBody.room_subscriptions = translatedSubscriptions;
+		}
+
+		if (body.extensions !== undefined) {
+			const extensions = readObject(body.extensions, "extensions");
+			const translatedExtensions: Record<string, unknown> = {};
+
+			for (const [key, value] of Object.entries(extensions)) {
+				const name = extensionAliases.get(key);
+
+				if (name === undefined || translatedExtensions[name] !== undefined) continue;
+
+				const extension = readObject(value, `extensions.${key}`);
+				const translatedExtension: Record<string, unknown> = {};
+
+				if (extension.enabled !== undefined) translatedExtension.enabled = extension.enabled;
+				if (extension.lists !== undefined) translatedExtension.lists = extension.lists;
+
+				// In the unstable shape "*" in rooms means every room
+				// subscription, which is also the stable default when the
+				// field is omitted.
+				if (Array.isArray(extension.rooms) && !extension.rooms.includes("*")) translatedExtension.rooms = extension.rooms;
+				else if (extension.rooms !== undefined && !Array.isArray(extension.rooms)) translatedExtension.rooms = extension.rooms;
+
+				if (extension.limit !== undefined) translatedExtension.limit = extension.limit;
+				if (extension.since !== undefined) translatedExtension.since = extension.since;
+
+				translatedExtensions[name] = translatedExtension;
+			}
+
+			stableBody.extensions = translatedExtensions;
+		}
+
+		return {
+			stableBody,
+			transactionIdentifier: typeof body.txn_id === "string" ? body.txn_id : undefined
+		};
+	};
+
+	private translateUnstableResponse(userIdentifier: string, stableResponse: Record<string, unknown>, transactionIdentifier?: string): Record<string, unknown> {
+		const response: Record<string, unknown> = {};
+
+		if (transactionIdentifier !== undefined) response.txn_id = transactionIdentifier;
+
+		response.pos = stableResponse.pos;
+		response.lists = stableResponse.lists ?? {};
+
+		const stableRooms = isRecord(stableResponse.rooms) ? stableResponse.rooms : {};
+		const rooms: Record<string, unknown> = {};
+
+		for (const [roomIdentifier, value] of Object.entries(stableRooms)) {
+			if (!isRecord(value)) continue;
+
+			if (Array.isArray(value.stripped_state)) {
+				const stripped: Record<string, unknown> = {
+					invite_state: value.stripped_state
+				};
+
+				if (typeof value.bump_stamp === "number") stripped.bump_stamp = value.bump_stamp;
+
+				rooms[roomIdentifier] = stripped;
+				continue;
+			}
+
+			const room: Record<string, unknown> = {};
+
+			if (typeof value.name === "string") room.name = value.name;
+			if (typeof value.avatar === "string") room.avatar = value.avatar;
+			if (value.initial === true) room.initial = true;
+			if (typeof value.is_dm === "boolean") room.is_dm = value.is_dm;
+
+			room.notification_count = this.unreadNotificationCount(roomIdentifier, userIdentifier);
+			room.highlight_count = 0;
+
+			if (Array.isArray(value.timeline)) room.timeline = value.timeline;
+			if (Array.isArray(value.required_state)) room.required_state = value.required_state.filter((entry) => isRecord(entry) && entry.content !== undefined);
+			if (typeof value.prev_batch === "string") room.prev_batch = value.prev_batch;
+			if (value.limited === true) room.limited = true;
+			if (typeof value.joined_count === "number") room.joined_count = value.joined_count;
+			if (typeof value.invited_count === "number") room.invited_count = value.invited_count;
+			if (typeof value.num_live === "number") room.num_live = value.num_live;
+			if (typeof value.bump_stamp === "number") room.bump_stamp = value.bump_stamp;
+			if (Array.isArray(value.heroes)) room.heroes = value.heroes;
+
+			rooms[roomIdentifier] = room;
+		}
+
+		response.rooms = rooms;
+
+		if (isRecord(stableResponse.extensions)) {
+			const stableExtensions = stableResponse.extensions;
+			const extensions: Record<string, unknown> = {};
+
+			if (isRecord(stableExtensions.to_device)) {
+				extensions.to_device = {
+					next_batch: stableExtensions.to_device.next_batch,
+					events: stableExtensions.to_device.messages ?? []
+				};
+			}
+
+			if (stableExtensions.e2ee !== undefined) extensions.e2ee = stableExtensions.e2ee;
+			if (stableExtensions.account_data !== undefined) extensions.account_data = stableExtensions.account_data;
+
+			if (isRecord(stableExtensions.receipts) && isRecord(stableExtensions.receipts.rooms)) {
+				const receiptRooms: Record<string, unknown> = {};
+
+				for (const [roomIdentifier, content] of Object.entries(stableExtensions.receipts.rooms)) {
+					receiptRooms[roomIdentifier] = {
+						type: "m.receipt",
+						content
+					};
+				}
+
+				extensions.receipts = {
+					rooms: receiptRooms
+				};
+			}
+
+			if (isRecord(stableExtensions.typing) && isRecord(stableExtensions.typing.rooms)) {
+				const typingRooms: Record<string, unknown> = {};
+
+				for (const [roomIdentifier, content] of Object.entries(stableExtensions.typing.rooms)) {
+					typingRooms[roomIdentifier] = {
+						type: "m.typing",
+						content
+					};
+				}
+
+				extensions.typing = {
+					rooms: typingRooms
+				};
+			}
+
+			if (Object.keys(extensions).length > 0) response.extensions = extensions;
+		}
+
+		return response;
+	};
+
+	private unreadNotificationCount(roomIdentifier: string, userIdentifier: string): number {
+		const lastRead = Receipt.lastRead(roomIdentifier, userIdentifier);
+		const row = database.connection.prepare(`
+			SELECT COUNT(*) AS count
+			FROM events e
+			WHERE e.room_identifier = ? AND e.type IN ('m.room.message', 'm.room.encrypted') AND e.sender != ? AND e.stream_ordering > ?
+				AND NOT EXISTS (
+					SELECT 1
+					FROM events r
+					WHERE r.room_identifier = e.room_identifier AND r.redacts = e.event_identifier
+				)
+		`).get(roomIdentifier, userIdentifier, lastRead) as unknown as { count: number } | undefined;
+
+		return Number(row?.count ?? 0);
+	};
+
 	// A sliding-sync `pos` (and the numeric `prev_batch` tokens this server
 	// issues) may be used as `from`/`to` in /messages and /relations.
 	streamOrderingFromPos(userIdentifier: string, deviceIdentifier: string, token: string): number | undefined {
@@ -431,6 +719,23 @@ export class SlidingSync extends BaseComponent {
 					range = [start, end];
 				}
 
+				let ranges: Array<[number, number]> | undefined;
+
+				if (list.ranges !== undefined) {
+					if (!Array.isArray(list.ranges)) throw badJson(`The lists.${name}.ranges field must be an array of [start, end] pairs.`);
+
+					ranges = list.ranges.map((item, index) => {
+						if (!Array.isArray(item) || item.length !== 2 || item.some((part) => typeof part !== "number" || !Number.isSafeInteger(part) || (part as number) < 0)) throw badJson(`The lists.${name}.ranges[${index}] field must be a [start, end] pair of non-negative integers.`);
+
+						const start = item[0] as number;
+						const end = item[1] as number;
+
+						if (start > end) throw badJson(`The lists.${name}.ranges[${index}] field is inverted.`);
+
+						return [start, end] as [number, number];
+					});
+				}
+
 				let filters: ListFilters = {
 					spaces: [],
 					tags: [],
@@ -467,6 +772,7 @@ export class SlidingSync extends BaseComponent {
 				lists.set(name, {
 					...config,
 					range,
+					ranges,
 					filters
 				});
 			}
@@ -961,7 +1267,9 @@ export class SlidingSync extends BaseComponent {
 				count: filtered.length
 			};
 
-			const inRange = list.range === undefined ? filtered : filtered.slice(list.range[0], list.range[1] + 1);
+			const inRange = list.ranges !== undefined
+				? filtered.filter((unused, index) => list.ranges?.some(([start, end]) => index >= start && index <= end))
+				: list.range === undefined ? filtered : filtered.slice(list.range[0], list.range[1] + 1);
 
 			for (const candidate of inRange) {
 				const names = roomLists.get(candidate.roomIdentifier) ?? [];
