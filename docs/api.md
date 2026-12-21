@@ -185,6 +185,25 @@ PUT  /_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier
 DEL  /_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier
 ```
 
+## QR-code login (MSC4108) and OAuth
+
+```text
+GET  /_matrix/client/v1/auth_metadata                          (public)
+POST /_matrix/client/v1/oauth2/register                        (public, dynamic client registration)
+POST /_matrix/client/v1/oauth2/device_authorization            (public, form-encoded)
+POST /_matrix/client/v1/oauth2/token                           (public, form-encoded: device_code / refresh_token / authorization_code grants)
+POST /_matrix/client/v1/oauth2/revoke                          (public, form-encoded)
+POST /_matrix/client/v1/oauth2/device_authorization/approve    (authenticated; called by the web consent page)
+POST /_matrix/client/v1/oauth2/device_authorization/deny       (authenticated; called by the web consent page)
+POST /_matrix/client/v1/oauth2/authorize                       (authenticated; called by the web consent page, returns { code, redirect_uri })
+POST /_matrix/client/unstable/org.matrix.msc4108/rendezvous    (public, text/plain channel creation)
+PUT  /_matrix/client/unstable/org.matrix.msc4108/rendezvous/:channelIdentifier   (public, If-Match)
+GET  /_matrix/client/unstable/org.matrix.msc4108/rendezvous/:channelIdentifier   (public, If-None-Match)
+DEL  /_matrix/client/unstable/org.matrix.msc4108/rendezvous/:channelIdentifier   (public)
+```
+
+The `authorization_endpoint` and `verification_uri` in the metadata point to the web interface (`FLOW_OAUTH_WEB_BASE_URL`, default `https://flow.wixonic.fr`): `/oauth/authorize/` and `/qr-login/?user_code=…`. The core serves no HTML; consent is collected by the web app and reported through the authenticated approve/deny/authorize endpoints. Advertised `unstable_features` include `org.matrix.msc4108`.
+
 ## Federation (inbound)
 
 ```text

@@ -96,6 +96,17 @@ export class InternalClient {
 		return result.event_id;
 	}
 
+	async setTyping(roomId: string, userId: string, typing: boolean, timeoutMilliseconds?: number): Promise<void> {
+		await this.request("PUT", `/internal/rooms/${encodeURIComponent(roomId)}/typing/${encodeURIComponent(userId)}`, {
+			typing,
+			...(timeoutMilliseconds !== undefined ? { timeout: timeoutMilliseconds } : {})
+		});
+	}
+
+	async sendReceipt(roomId: string, userId: string, eventId: string): Promise<void> {
+		await this.request("POST", `/internal/rooms/${encodeURIComponent(roomId)}/receipt/m.read/${encodeURIComponent(eventId)}`, { user_id: userId });
+	}
+
 	async redact(roomId: string, eventId: string, userId: string, transactionId: string, reason?: string): Promise<string> {
 		const result = await this.request<{ event_id: string }>(
 			"PUT",

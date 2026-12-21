@@ -24,9 +24,11 @@ import { Event } from "./event.ts";
 import { FederationHandlers } from "./federation.ts";
 import { Filter } from "./filter.ts";
 import { Media } from "./media.ts";
+import { OAuth, OAuthError } from "./oauth.ts";
 import { Presence } from "./presence.ts";
 import { Receipt } from "./receipt.ts";
 import { Room } from "./room.ts";
+import { Rendezvous } from "./rendezvous.ts";
 import { RoomAccountData } from "./room-account-data.ts";
 import { SlidingSync } from "./sliding-sync.ts";
 import { Synchronizer, type SyncFilterOptions } from "./synchronizer.ts";
@@ -93,6 +95,18 @@ export class Server extends BaseComponent {
 		Route.put("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handlePutRoomKeys),
 		Route.get("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handleGetRoomKeys),
 		Route.delete("/_matrix/client/v3/room_keys/keys/:roomIdentifier/:sessionIdentifier", Server.handleDeleteRoomKeys),
+		Route.get("/_matrix/client/v1/auth_metadata", Server.handleAuthMetadata, true, false),
+		Route.post("/_matrix/client/v1/oauth2/register", Server.handleOauthRegister, true, false),
+		Route.post("/_matrix/client/v1/oauth2/device_authorization", Server.handleDeviceAuthorization, true, false),
+		Route.post("/_matrix/client/v1/oauth2/token", Server.handleOauthToken, true, false),
+		Route.post("/_matrix/client/v1/oauth2/revoke", Server.handleOauthRevoke, true, false),
+		Route.post("/_matrix/client/v1/oauth2/device_authorization/approve", Server.handleApproveDeviceAuthorization),
+		Route.post("/_matrix/client/v1/oauth2/device_authorization/deny", Server.handleDenyDeviceAuthorization),
+		Route.post("/_matrix/client/v1/oauth2/authorize", Server.handleIssueAuthorizationCode),
+		Route.post("/_matrix/client/unstable/org.matrix.msc4108/rendezvous", Server.handleRendezvousCreate, true, false),
+		Route.put("/_matrix/client/unstable/org.matrix.msc4108/rendezvous/:channelIdentifier", Server.handleRendezvousWrite, true, false),
+		Route.get("/_matrix/client/unstable/org.matrix.msc4108/rendezvous/:channelIdentifier", Server.handleRendezvousRead, false, false),
+		Route.delete("/_matrix/client/unstable/org.matrix.msc4108/rendezvous/:channelIdentifier", Server.handleRendezvousDelete, true, false),
 
 		Route.get("/_matrix/federation/v1/version", FederationHandlers.handleVersion, false, false),
 		Route.get("/_matrix/key/v2/server", FederationHandlers.handleServerKeys, false, false),
@@ -1044,6 +1058,142 @@ export class Server extends BaseComponent {
 		const client = Client.require(request);
 
 		return Response.json(Encryption.storeSignatures(client.userIdentifier, await readJsonObject(request)));
+	};
+
+	private static oauthResponse(callback: () => Record<string, unknown>): Response {
+		try {
+			return Response.json(callback());
+		} catch (error) {
+			if (error instanceof OAuthError) return error.toResponse();
+
+			throw error;
+		}
+	};
+
+	private static async readForm(request: HomeserverRequest): Promise<URLSearchParams> {
+		const text = await request.text();
+
+		if (Buffer.byteLength(text, "utf8") > configuration.request.maximumBodyBytes) throw new ErrorResponse("Request body is too large.", {
+			errcode: ErrorCode.TooLarge
+		});
+
+		return new URLSearchParams(text);
+	};
+
+	private static async readRendezvousPayload(request: HomeserverRequest): Promise<string> {
+		const contentLength = request.headers.get("content-length");
+
+		if (contentLength !== null && Number(contentLength) > configuration.oauth.rendezvousMaximumPayloadBytes) throw new ErrorResponse("Rendezvous payload is too large.", {
+			errcode: ErrorCode.TooLarge
+		});
+
+		return request.text();
+	};
+
+	private static handleAuthMetadata(): Response {
+		return Response.json(OAuth.metadata());
+	};
+
+	private static async handleOauthRegister(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const body = await readJsonObject(request, true);
+
+		return Server.oauthResponse(() => OAuth.registerClient(body));
+	};
+
+	private static async handleDeviceAuthorization(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const form = await Server.readForm(request);
+
+		return Server.oauthResponse(() => OAuth.startDeviceAuthorization(form));
+	};
+
+	private static async handleOauthToken(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const form = await Server.readForm(request);
+
+		return Server.oauthResponse(() => OAuth.token(form));
+	};
+
+	private static async handleOauthRevoke(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const form = await Server.readForm(request);
+
+		return Server.oauthResponse(() => {
+			OAuth.revoke(form);
+
+			return {};
+		});
+	};
+
+	private static async handleApproveDeviceAuthorization(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+
+		return Response.json(OAuth.decideDeviceAuthorization(client.userIdentifier, await readJsonObject(request), "approved"));
+	};
+
+	private static async handleDenyDeviceAuthorization(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+
+		return Response.json(OAuth.decideDeviceAuthorization(client.userIdentifier, await readJsonObject(request), "denied"));
+	};
+
+	private static async handleIssueAuthorizationCode(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+
+		return Response.json(OAuth.issueAuthorizationCode(client.userIdentifier, await readJsonObject(request)));
+	};
+
+	private static async handleRendezvousCreate(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const channel = Rendezvous.create(await Server.readRendezvousPayload(request));
+		const url = new URL(request.url);
+
+		return Response.json({
+			url: `${url.origin}/_matrix/client/unstable/org.matrix.msc4108/rendezvous/${channel.channelIdentifier}`
+		}, {
+			headers: {
+				etag: channel.etag,
+				expires: new Date(channel.expiresAt).toUTCString()
+			}
+		});
+	};
+
+	private static async handleRendezvousWrite(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const data = await Server.readRendezvousPayload(request);
+		const channel = Rendezvous.write(parameters.channelIdentifier ?? "", data, request.headers.get("if-match") ?? undefined);
+
+		return new Response(null, {
+			status: HTTPCode.OK.Status,
+			headers: {
+				etag: channel.etag,
+				expires: new Date(channel.expiresAt).toUTCString()
+			}
+		});
+	};
+
+	private static handleRendezvousRead(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const channel = Rendezvous.read(parameters.channelIdentifier ?? "");
+
+		if (!channel) throw new ErrorResponse("Rendezvous channel not found.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		if (request.headers.get("if-none-match") === channel.etag) return new Response(null, {
+			status: HTTPCode.NotModified.Status,
+			headers: {
+				etag: channel.etag
+			}
+		});
+
+		return new Response(channel.data, {
+			headers: {
+				"content-type": "text/plain",
+				etag: channel.etag,
+				expires: new Date(channel.expiresAt).toUTCString()
+			}
+		});
+	};
+
+	private static handleRendezvousDelete(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		Rendezvous.delete(parameters.channelIdentifier ?? "");
+
+		return Response.json({});
 	};
 
 	private static handleGetRoomKeysVersion(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {

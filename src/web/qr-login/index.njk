@@ -1,0 +1,39 @@
+---
+layout: main.njk
+title: FLow QR login
+description: Approve a device sign-in.
+loader: false
+scripts:
+- /qr-login/main.js
+---
+
+<main>
+
+	<h1>Sign in a new device</h1>
+
+	<p>Code: <strong id="code"></strong></p>
+
+	<p id="error" role="alert"></p>
+
+	<form id="login-form">
+		<label>
+			User ID
+			<input id="user-id" required placeholder="@you:flow.wixonic.fr" autocomplete="username" />
+		</label>
+		<br />
+		<label>
+			Password
+			<input id="password" type="password" required autocomplete="current-password" />
+		</label>
+		<br />
+		<button type="submit">Sign in</button>
+	</form>
+
+	<div id="actions" hidden>
+		<button id="approve" type="button">Approve</button>
+		<button id="deny" type="button">Deny</button>
+	</div>
+
+	<p id="done" hidden>Done — you can close this page.</p>
+
+</main>

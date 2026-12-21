@@ -35,7 +35,12 @@ export const configuration = Freezer.deepFreeze({
 			// and the stable v4 endpoint (POST /_matrix/client/v4/sync). The
 			// two shapes are not wire-compatible; both share one engine.
 			"org.matrix.simplified_msc3575": true,
-			"org.matrix.simplified_msc3575.stable": true
+			"org.matrix.simplified_msc3575.stable": true,
+			// MSC4108 QR-code login: homeserver-hosted rendezvous channel plus
+			// the OAuth 2.0 device authorization grant. Browsers are sent to
+			// the web interface (flow.wixonic.fr) for login/consent; the core
+			// only exposes JSON APIs.
+			"org.matrix.msc4108": true
 		}
 	},
 
@@ -47,6 +52,19 @@ export const configuration = Freezer.deepFreeze({
 	registration: {
 		enabled: process.env.FLOW_REGISTRATION_ENABLED === "true" || process.env.CLIENT === "dev",
 		sessionLifetimeMilliseconds: 10 * 60_000
+	},
+
+	oauth: {
+		// Base URL of the web interface hosting the QR-login and OAuth
+		// consent pages (verification_uri / authorization_endpoint). The
+		// core itself serves no HTML.
+		webBaseUrl: (process.env.FLOW_OAUTH_WEB_BASE_URL ?? "https://flow.wixonic.fr").replace(/\/+$/, ""),
+		rendezvousTtlMilliseconds: 10 * 60_000,
+		rendezvousMaximumPayloadBytes: 64 * 1024,
+		deviceAuthorizationTtlMilliseconds: 10 * 60_000,
+		deviceAuthorizationPollIntervalSeconds: 5,
+		authorizationCodeTtlMilliseconds: 10 * 60_000,
+		refreshTokenTtlMilliseconds: 365 * 24 * 60 * 60_000
 	},
 
 	media: {

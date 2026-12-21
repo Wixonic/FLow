@@ -503,6 +503,7 @@ Delivery semantics:
 - `POST /_matrix/client/v3/keys/signatures/upload` stores signatures for known local devices, cached remote devices, and cross-signing keys, and reports per-key failures (`M_INVALID_SIGNATURE`, `M_NOT_FOUND`);
 - changing cross-signing keys requires `m.login.password` UIA;
 - `POST /_matrix/client/v3/delete_devices` revokes multiple devices with `m.login.password` UIA.
+- QR-code login (MSC4108) is supported: the rendezvous channel endpoint, `GET /_matrix/client/v1/auth_metadata`, dynamic client registration, the OAuth device authorization grant, the authorization code grant (PKCE S256) and refresh-token rotation/revocation. Consent happens in the web interface (`FLOW_OAUTH_WEB_BASE_URL`, default `https://flow.wixonic.fr/qr-login/` and `/oauth/authorize/`), which calls the authenticated approve/deny/authorize APIs; the core serves no HTML. Issued access tokens are ordinary FLow sessions bound to the device ID requested in the OAuth scope.
 
 Ghosts never receive keys. Encrypted rooms cannot be mirrored by the bridge.
 

@@ -11,6 +11,8 @@ import { migration0008 } from "./0008-media-thumbnail-coalesce.ts";
 import { migration0009 } from "./0009-room-directory-and-fallback-keys.ts";
 import { migration0010 } from "./0010-sliding-sync.ts";
 import { migration0011 } from "./0011-room-tags-account-data.ts";
+import { migration0012 } from "./0012-oauth-qr-login.ts";
+import { migration0013 } from "./0013-sliding-sync-room-tags-reset.ts";
 
 export const migrations: readonly Migration[] = [
 	migration0001,
@@ -23,5 +25,7 @@ export const migrations: readonly Migration[] = [
 	migration0008,
 	migration0009,
 	migration0010,
-	migration0011
+	migration0011,
+	migration0012,
+	migration0013
 ];

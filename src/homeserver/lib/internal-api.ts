@@ -9,6 +9,8 @@ import { logger } from "../../shared/logger.ts";
 import { configuration } from "../config.ts";
 import { Media } from "../components/media.ts";
 import { Presence } from "../components/presence.ts";
+import { Receipt } from "../components/receipt.ts";
+import { typing } from "../components/typing.ts";
 import { Device } from "../components/device.ts";
 import { Event } from "../components/event.ts";
 import { Room } from "../components/room.ts";
@@ -205,6 +207,22 @@ export class InternalApi {
 			return InternalApi.sendJson(response, 200, { joined: true });
 		}
 
+		// PUT /internal/rooms/:roomId/typing/:userId
+		if (method === "PUT" && segments.length === 5 && segments[1] === "rooms" && segments[3] === "typing") {
+			const body = InternalApi.parseJson(rawBody);
+			const result = InternalApi.handleTyping(segments[2] ?? "", segments[4] ?? "", body);
+			internalLogger.debug(`Set typing of ${result.user_id} in ${segments[2] ?? ""} to ${result.typing}.`);
+			return InternalApi.sendJson(response, 200, result);
+		}
+
+		// POST /internal/rooms/:roomId/receipt/:receiptType/:eventId
+		if (method === "POST" && segments.length === 6 && segments[1] === "rooms" && segments[3] === "receipt") {
+			const body = InternalApi.parseJson(rawBody);
+			const result = InternalApi.handleReceipt(segments[2] ?? "", segments[4] ?? "", segments[5] ?? "", body);
+			internalLogger.debug(`Set receipt (${result.receipt_type}) of ${result.user_id} in ${segments[2] ?? ""} to ${result.event_id}.`);
+			return InternalApi.sendJson(response, 200, result);
+		}
+
 		// PUT /internal/rooms/:roomId/send/:type/:txnId
 		if (method === "PUT" && segments.length === 6 && segments[1] === "rooms" && segments[3] === "send") {
 			const body = InternalApi.parseJson(rawBody);
@@ -367,6 +385,41 @@ export class InternalApi {
 		await roomQueue.run(roomIdentifier, () => database.transaction(() => {
 			InternalApi.joinIfNeeded(roomIdentifier, user);
 		}));
+	}
+
+	private static requireJoined(roomIdentifier: string, userIdentifier: string): void {
+		if (Room.membership(roomIdentifier, userIdentifier)?.membership !== "join") throw new InternalError("User is not joined to this room.", 403);
+	}
+
+	private static handleTyping(roomIdentifier: string, userIdentifier: string, body: Record<string, unknown>): { user_id: string; typing: boolean } {
+		Room.require(roomIdentifier);
+		InternalApi.assertUnencrypted(roomIdentifier);
+
+		const user = InternalApi.requireBridgeUser(userIdentifier);
+		InternalApi.requireJoined(roomIdentifier, user.userIdentifier);
+
+		if (typeof body.typing !== "boolean") throw new InternalError("The typing field must be a boolean.", 400);
+
+		const timeoutMilliseconds = typeof body.timeout === "number" && Number.isFinite(body.timeout) ? Math.floor(body.timeout) : undefined;
+		typing.set(roomIdentifier, user.userIdentifier, body.typing, timeoutMilliseconds);
+		Presence.markActive(user.userIdentifier);
+
+		return { user_id: user.userIdentifier, typing: body.typing };
+	}
+
+	private static handleReceipt(roomIdentifier: string, receiptType: string, eventIdentifier: string, body: Record<string, unknown>): { user_id: string; receipt_type: string; event_id: string } {
+		if (receiptType !== "m.read") throw new InternalError("Only m.read receipts may be set through this endpoint.", 400);
+
+		Room.require(roomIdentifier);
+		InternalApi.assertUnencrypted(roomIdentifier);
+
+		const user = InternalApi.requireBridgeUser(InternalApi.requireString(body.user_id, "user_id"));
+		InternalApi.requireJoined(roomIdentifier, user.userIdentifier);
+
+		Receipt.set(roomIdentifier, user.userIdentifier, receiptType, eventIdentifier);
+		Presence.markActive(user.userIdentifier);
+
+		return { user_id: user.userIdentifier, receipt_type: receiptType, event_id: eventIdentifier };
 	}
 
 	private static async handleSend(roomIdentifier: string, type: string, transactionIdentifier: string, body: Record<string, unknown>): Promise<{ event_id: string }> {

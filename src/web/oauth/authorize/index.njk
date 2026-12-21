@@ -1,0 +1,34 @@
+---
+layout: main.njk
+title: FLow authorize
+description: Authorize a client sign-in.
+loader: false
+scripts:
+- /oauth/authorize/main.js
+---
+
+<main>
+
+	<h1>Authorize sign-in</h1>
+
+	<p id="error" role="alert"></p>
+
+	<form id="login-form">
+		<label>
+			User ID
+			<input id="user-id" required placeholder="@you:flow.wixonic.fr" autocomplete="username" />
+		</label>
+		<br />
+		<label>
+			Password
+			<input id="password" type="password" required autocomplete="current-password" />
+		</label>
+		<br />
+		<button type="submit">Sign in</button>
+	</form>
+
+	<div id="actions" hidden>
+		<button id="authorize" type="button">Authorize</button>
+	</div>
+
+</main>

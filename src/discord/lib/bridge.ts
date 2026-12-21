@@ -38,6 +38,26 @@ const sniffContentType = (bytes: Buffer, declared: string): string => {
 	return declared;
 };
 
+const extensionByContentType: Record<string, string> = {
+	"image/png": "png",
+	"image/jpeg": "jpg",
+	"image/gif": "gif",
+	"image/webp": "webp",
+	"image/avif": "avif",
+	"video/mp4": "mp4",
+	"video/webm": "webm",
+	"video/quicktime": "mov",
+	"audio/ogg": "ogg",
+	"audio/mpeg": "mp3",
+	"audio/mp4": "m4a",
+	"application/pdf": "pdf"
+};
+
+// Animated avatars must be fetched as GIF: forcing png strips the
+// animation client-side (Discord serves a single static frame then).
+const discordAvatarUrl = (user: Message["author"]): string =>
+	user.displayAvatarURL({ extension: user.avatar?.startsWith("a_") ? "gif" : "png", size: 128 });
+
 // Discord author -> Matrix ghost. The avatar is downloaded once and cached by content hash so unchanged avatars are never re-uploaded.
 export const ensureDiscordGhost = async (
 	ctx: BridgeContext,
@@ -66,9 +86,12 @@ export const ensureDiscordGhost = async (
 			const hash = sha256(bytes);
 
 			if (!cached || cached.avatar_hash !== hash) {
-				const uploaded = await ctx.internal.uploadMedia(bytes, `avatar-${discordUserId}`, sniffContentType(bytes, "image/png"), matrixUserId).catch(async () => {
-					// Avatar uploads may be detected with their real type by the server sniffing; fall back to a generic name.
-					return ctx.internal.uploadMedia(bytes, `avatar-${discordUserId}.png`, "image/png", matrixUserId);
+				const contentType = sniffContentType(bytes, "image/png");
+				const extension = extensionByContentType[contentType];
+				const filename = extension ? `avatar-${discordUserId}.${extension}` : `avatar-${discordUserId}`;
+				const uploaded = await ctx.internal.uploadMedia(bytes, filename, contentType, matrixUserId).catch(async () => {
+					// Avatar uploads may be detected with their real type by the server sniffing; retry once.
+					return ctx.internal.uploadMedia(bytes, filename, contentType, matrixUserId);
 				});
 				const contentUri = uploaded.contentUri;
 				await ctx.internal.ensureGhost(discordUserId, displayName, contentUri);
@@ -114,6 +137,25 @@ export const syncDiscordPresenceFromPresence = async (ctx: BridgeContext, presen
 	const customStatus = presence.activities.find((activity) => activity.type === ActivityType.Custom)?.state?.trim();
 	const activityName = presence.activities.find((activity) => activity.type !== ActivityType.Custom)?.name?.trim();
 	await syncDiscordPresence(ctx, user.id, presence.status, customStatus || activityName || undefined);
+};
+
+// Discord typing -> Matrix m.typing for an existing ghost. Typing alone
+// must never provision a ghost or join it to a room, so unknown ghosts
+// are ignored (least surprise, same rule as presence above). The
+// internal API also rejects typing for ghosts not joined to the room.
+export const syncDiscordTyping = async (ctx: BridgeContext, discordUserId: string, channelId: string): Promise<void> => {
+	if (!ctx.db || !ctx.internal || discordUserId === ctx.discord?.user?.id) return;
+
+	const link = ctx.db.getByDiscordChannel(channelId);
+	if (!link || !ctx.db.getGhost(discordUserId)) return;
+
+	await ctx.internal.setTyping(link.matrix_room_id, ghostUserId(ctx, discordUserId), true, 30_000)
+		.catch((error) => ctx.logger.debug(`Could not sync Discord typing for ${discordUserId}:`, error));
+};
+
+const clearDiscordTyping = async (ctx: BridgeContext, roomId: string, ghostId: string): Promise<void> => {
+	await ctx.internal.setTyping(roomId, ghostId, false)
+		.catch((error) => ctx.logger.debug(`Could not clear typing for ${ghostId}:`, error));
 };
 
 interface FormattedText {
@@ -269,41 +311,105 @@ const formatDiscordText = (ctx: BridgeContext, message: Message): FormattedText 
 	};
 };
 
-const embedsToText = (message: Message): string => {
+const embedsToText = (message: Message, excludedIndexes: ReadonlySet<number> = new Set()): string => {
 	const parts: string[] = [];
 
-	for (const embed of message.embeds) {
+	message.embeds.forEach((embed, index) => {
+		if (excludedIndexes.has(index)) return;
 		if (embed.title) parts.push(embed.title);
 		if (embed.description) parts.push(embed.description);
 		for (const field of embed.fields) parts.push(`${field.name} : ${field.value}`);
 		if (embed.url && embed.title) parts.push(embed.url);
-	}
+	});
 
 	return parts.join("\n");
 };
 
-const attachmentEventContent = async (
+interface EmbedMedia {
+	url: string;
+	width: number | null;
+	height: number | null;
+	title: string | null;
+}
+
+const mediaUrlExtension = /\.(gif|png|jpe?g|webp|avif|mp4|webm|mov)(?:[?#].*)?$/i;
+
+// GIF/media link unfurls (Klipy/Tenor/Giphy, direct image links) arrive
+// as embeds, not attachments: without this they were flattened to the
+// page URL and title as text and the actual GIF was lost. Only embeds
+// whose main media is direct media are extracted, so ordinary link
+// embeds (YouTube pages, articles, site icons) stay textual.
+const extractEmbedMedia = (message: Message): { media: EmbedMedia[]; embedIndexes: Set<number>; pageUrls: Set<string> } => {
+	const media: EmbedMedia[] = [];
+	const embedIndexes = new Set<number>();
+	const pageUrls = new Set<string>();
+	const seen = new Set<string>();
+
+	message.embeds.forEach((embed, index) => {
+		const provider = embed.provider?.name ?? "";
+		const isGifProvider = /tenor|giphy|klipy/i.test(provider);
+		const video = embed.video?.url ? embed.video : null;
+		const image = embed.image?.url ? embed.image : null;
+		const thumbnail = embed.thumbnail?.url ? embed.thumbnail : null;
+
+		const embedType = embed.data.type ?? "";
+		let chosen: { url: string; width?: number; height?: number } | null = null;
+		if (video && (embedType === "gifv" || mediaUrlExtension.test(video.url))) {
+			chosen = video;
+		} else if (image && (embedType === "image" || embedType === "gifv" || isGifProvider)) {
+			chosen = image;
+		} else if (thumbnail && (embedType === "gifv" || isGifProvider) && mediaUrlExtension.test(thumbnail.url)) {
+			chosen = thumbnail;
+		}
+
+		if (!chosen || seen.has(chosen.url)) return;
+
+		seen.add(chosen.url);
+		embedIndexes.add(index);
+		if (embed.url) pageUrls.add(embed.url);
+		media.push({ url: chosen.url, width: chosen.width ?? null, height: chosen.height ?? null, title: embed.title });
+	});
+
+	return { media, embedIndexes, pageUrls };
+};
+
+interface RemoteMediaSource {
+	url: string;
+	name: string;
+	width?: number | null;
+	height?: number | null;
+	declaredContentType?: string | null;
+	size?: number;
+	durationMs?: number;
+}
+
+const mediaEventContent = async (
 	ctx: BridgeContext,
 	ghostId: string,
-	attachment: Attachment
+	source: RemoteMediaSource
 ): Promise<Record<string, unknown> | undefined> => {
-	if (attachment.size > maximumAttachmentBytes) {
-		ctx.logger.warn(`Attachment ${attachment.name} is too large (${attachment.size} bytes), skipping.`);
+	if (source.size !== undefined && source.size > maximumAttachmentBytes) {
+		ctx.logger.warn(`Media ${source.name} is too large (${source.size} bytes), skipping.`);
 		return undefined;
 	}
 
 	let bytes: Buffer;
 	try {
-		bytes = await downloadBytes(attachment.url);
+		bytes = await downloadBytes(source.url);
 	} catch (error) {
-		ctx.logger.warn(`Could not download ${attachment.name}:`, error);
+		ctx.logger.warn(`Could not download ${source.name}:`, error);
 		return undefined;
 	}
 
-	const declaredContentType = attachment.contentType ?? "application/octet-stream";
+	if (bytes.length > maximumAttachmentBytes) {
+		ctx.logger.warn(`Media ${source.name} is too large (${bytes.length} bytes), skipping.`);
+		return undefined;
+	}
+
+	const declaredContentType = source.declaredContentType ?? "application/octet-stream";
 	const contentType = sniffContentType(bytes, declaredContentType);
-	const uploaded = await ctx.internal.uploadMedia(bytes, attachment.name, contentType, ghostId).catch((error) => {
-		ctx.logger.warn(`Media upload failed for ${attachment.name}:`, error);
+	const uploaded = await ctx.internal.uploadMedia(bytes, source.name, contentType, ghostId).catch((error) => {
+		ctx.logger.warn(`Media upload failed for ${source.name}:`, error);
 		return undefined;
 	});
 	if (!uploaded) return undefined;
@@ -313,24 +419,30 @@ const attachmentEventContent = async (
 	const storedContentType = uploaded.contentType;
 	const contentUri = uploaded.contentUri;
 
-	const name = attachment.name;
+	// Keep the filename extension in sync with the stored type: clients
+	// (and Discord on the way back) infer rendering from it.
+	let name = source.name;
+	const extension = extensionByContentType[storedContentType];
+	if (extension) {
+		name = /\.[a-z0-9]{2,5}$/i.test(name) ? name.replace(/\.[a-z0-9]{2,5}$/i, `.${extension}`) : `${name}.${extension}`;
+	}
+
 	const info: Record<string, unknown> = {
-		size: attachment.size,
+		size: bytes.length,
 		mimetype: storedContentType
 	};
-	if (attachment.width) info.w = attachment.width;
-	if (attachment.height) info.h = attachment.height;
+	if (source.width) info.w = source.width;
+	if (source.height) info.h = source.height;
 
 	if (storedContentType.startsWith("image/")) return { msgtype: "m.image", body: name, url: contentUri, info };
 	if (storedContentType.startsWith("video/")) return { msgtype: "m.video", body: name, url: contentUri, info };
 	if (storedContentType.startsWith("audio/")) {
 		const content: Record<string, unknown> = { msgtype: "m.audio", body: name, url: contentUri, info };
-		const durationMs = attachment.duration !== null && attachment.duration !== undefined ? Math.round(attachment.duration * 1000) : undefined;
-		if (durationMs !== undefined) {
-			info.duration = durationMs;
-			content["org.matrix.msc1767.audio"] = { duration: durationMs };
+		if (source.durationMs !== undefined) {
+			info.duration = source.durationMs;
+			content["org.matrix.msc1767.audio"] = { duration: source.durationMs };
 			// Voice messages on Discord become voice messages on Matrix.
-			content["org.matrix.msc3245.voice"] = { duration_ms: durationMs };
+			content["org.matrix.msc3245.voice"] = { duration_ms: source.durationMs };
 		}
 		return content;
 	}
@@ -338,26 +450,95 @@ const attachmentEventContent = async (
 	return { msgtype: "m.file", body: name, url: contentUri, info, filename: name };
 };
 
-export const discordMessageToMatrix = async (ctx: BridgeContext, message: Message): Promise<void> => {
+const attachmentEventContent = async (
+	ctx: BridgeContext,
+	ghostId: string,
+	attachment: Attachment
+): Promise<Record<string, unknown> | undefined> =>
+	mediaEventContent(ctx, ghostId, {
+		url: attachment.url,
+		name: attachment.name,
+		width: attachment.width,
+		height: attachment.height,
+		declaredContentType: attachment.contentType,
+		size: attachment.size,
+		durationMs: attachment.duration !== null && attachment.duration !== undefined ? Math.round(attachment.duration * 1000) : undefined
+	});
+
+const contentTypeByExtension: Record<string, string> = {
+	gif: "image/gif",
+	png: "image/png",
+	jpg: "image/jpeg",
+	jpeg: "image/jpeg",
+	webp: "image/webp",
+	avif: "image/avif",
+	mp4: "video/mp4",
+	webm: "video/webm",
+	mov: "video/quicktime"
+};
+
+const sanitizeMediaName = (value: string, fallback: string): string => {
+	const cleaned = value.replace(/[\u0000-\u001f\u007f/\\?%*:|"<>]/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+|\.+$/g, "").slice(0, 80);
+	return cleaned === "" ? fallback : cleaned;
+};
+
+const embedMediaEventContent = async (
+	ctx: BridgeContext,
+	ghostId: string,
+	media: EmbedMedia
+): Promise<Record<string, unknown> | undefined> => {
+	let baseName = "media";
+	let declaredContentType: string | null = null;
+	try {
+		const parsed = new URL(media.url);
+		const file = decodeURIComponent(parsed.pathname.split("/").pop() ?? "");
+		baseName = file.replace(/\.[a-z0-9]{2,5}$/i, "") || baseName;
+		const extension = /\.(gif|png|jpe?g|webp|avif|mp4|webm|mov)$/i.exec(file)?.[1]?.toLowerCase();
+		if (extension) declaredContentType = contentTypeByExtension[extension] ?? null;
+	} catch {
+		// Keep the generic name/type; sniffing still identifies the bytes.
+	}
+
+	return mediaEventContent(ctx, ghostId, {
+		url: media.url,
+		name: sanitizeMediaName(media.title ?? "", sanitizeMediaName(baseName, "media")),
+		width: media.width,
+		height: media.height,
+		declaredContentType
+	});
+};
+
+export const discordMessageToMatrix = async (ctx: BridgeContext, message: Message, options: { syncReadState?: boolean } = {}): Promise<void> => {
 	if (!message.guildId || !message.channel.isTextBased()) return;
 
 	const link = ctx.db.getByDiscordChannel(message.channelId);
 	if (!link) return;
 
 	if (message.author.id === ctx.discord.user?.id) return;
-	if (message.webhookId && link.webhook_id === message.webhookId) return;
+	// Webhooks (ours or third-party) are never mirrored: their author is
+	// not a user, and relaying them would create/join a ghost in the room.
+	if (message.webhookId) return;
 	if (ctx.db.getByDiscordMessage(message.id)) return;
 
 	const displayName = (message.member as GuildMember | null)?.displayName ?? message.author.globalName ?? message.author.username;
-	const ghostId = await ensureDiscordGhost(ctx, message.author.id, displayName, message.author.displayAvatarURL({ extension: "png", size: 128 }));
+	const ghostId = await ensureDiscordGhost(ctx, message.author.id, displayName, discordAvatarUrl(message.author));
 
 	const authorPresence = (message.member as GuildMember | null)?.presence;
 	if (authorPresence) await syncDiscordPresenceFromPresence(ctx, authorPresence);
 
 	const formatted = formatDiscordText(ctx, message);
-	const embedText = embedsToText(message);
+	const embedMedia = extractEmbedMedia(message);
+	const embedText = embedsToText(message, embedMedia.embedIndexes);
 	const textBody = [formatted.body.trim(), embedText.trim()].filter((part) => part !== "").join("\n");
 	const textHtml = [formatted.formattedBody.trim(), escapeHtml(embedText).replaceAll("\n", "<br>")].filter((part) => part !== "").join("<br>");
+	// Unsuppressed variant, only used when every embed media failed to
+	// download: the original page URL/title must not be lost then.
+	const fallbackEmbedText = embedsToText(message);
+	const fallbackTextBody = [formatted.body.trim(), fallbackEmbedText.trim()].filter((part) => part !== "").join("\n");
+	const fallbackTextHtml = [formatted.formattedBody.trim(), escapeHtml(fallbackEmbedText).replaceAll("\n", "<br>")].filter((part) => part !== "").join("<br>");
+	// A lone pasted GIF page URL is replaced by the GIF itself on
+	// Discord; keep Matrix just as clean (no URL text above the GIF).
+	const isEmbedPageOnly = embedMedia.media.length > 0 && embedMedia.pageUrls.has(formatted.body.trim());
 
 	const replyTo = message.reference?.messageId ? ctx.db.getByDiscordMessage(message.reference.messageId) : undefined;
 	const relatesTo = replyTo && replyTo.matrix_room_id === link.matrix_room_id
@@ -365,16 +546,29 @@ export const discordMessageToMatrix = async (ctx: BridgeContext, message: Messag
 		: undefined;
 
 	let primaryEventId: string | undefined;
+	let lastEventId: string | undefined;
 
-	if (textBody !== "" || message.attachments.size === 0) {
+	const rememberPrimary = (eventId: string): void => {
+		if (primaryEventId) return;
+		primaryEventId = eventId;
+		ctx.db.rememberMessage({
+			discord_message_id: message.id,
+			matrix_event_id: eventId,
+			discord_channel_id: message.channelId,
+			matrix_room_id: link.matrix_room_id,
+			origin: "discord"
+		});
+	};
+
+	const sendTextEvent = async (bodyText: string, htmlText: string): Promise<void> => {
 		const content: Record<string, unknown> = {
 			msgtype: "m.text",
-			body: textBody === "" ? "(empty message)" : textBody,
+			body: bodyText === "" ? "(empty message)" : bodyText,
 			[ORIGIN_MARKER]: "discord"
 		};
-		if (textHtml !== "") {
+		if (htmlText !== "") {
 			content.format = "org.matrix.custom.html";
-			content.formatted_body = textHtml;
+			content.formatted_body = htmlText;
 		}
 		if (relatesTo) content["m.relates_to"] = relatesTo;
 
@@ -383,14 +577,13 @@ export const discordMessageToMatrix = async (ctx: BridgeContext, message: Messag
 		if (formatted.mentionsRoom) mentions.room = true;
 		if (Object.keys(mentions).length > 0) content["m.mentions"] = mentions;
 
-		primaryEventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_${message.id}`);
-		ctx.db.rememberMessage({
-			discord_message_id: message.id,
-			matrix_event_id: primaryEventId,
-			discord_channel_id: message.channelId,
-			matrix_room_id: link.matrix_room_id,
-			origin: "discord"
-		});
+		const eventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_${message.id}`);
+		lastEventId = eventId;
+		rememberPrimary(eventId);
+	};
+
+	if (!isEmbedPageOnly && (textBody !== "" || (message.attachments.size === 0 && embedMedia.media.length === 0))) {
+		await sendTextEvent(textBody, textHtml);
 	}
 
 	for (const attachment of message.attachments.values()) {
@@ -400,16 +593,33 @@ export const discordMessageToMatrix = async (ctx: BridgeContext, message: Messag
 		if (relatesTo && !primaryEventId) content["m.relates_to"] = relatesTo;
 
 		const eventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_att_${hashShort(`${message.id}:${attachment.id}`)}`);
-		if (!primaryEventId) {
-			primaryEventId = eventId;
-			ctx.db.rememberMessage({
-				discord_message_id: message.id,
-				matrix_event_id: eventId,
-				discord_channel_id: message.channelId,
-				matrix_room_id: link.matrix_room_id,
-				origin: "discord"
-			});
-		}
+		lastEventId = eventId;
+		rememberPrimary(eventId);
+	}
+
+	for (const media of embedMedia.media) {
+		const content = await embedMediaEventContent(ctx, ghostId, media);
+		if (!content) continue;
+		content[ORIGIN_MARKER] = "discord";
+		if (relatesTo && !primaryEventId) content["m.relates_to"] = relatesTo;
+
+		const eventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_emb_${hashShort(`${message.id}:${media.url}`)}`);
+		lastEventId = eventId;
+		rememberPrimary(eventId);
+	}
+
+	if (!primaryEventId && fallbackTextBody !== "") await sendTextEvent(fallbackTextBody, fallbackTextHtml);
+
+	// Writing on Discord implies the author read the room up to now:
+	// stop their typing indicator and mark the room read for the ghost
+	// up to the message just sent (the most reliable read signal a
+	// bot-side bridge has -- Discord sends no read receipts to bots).
+	// Backfill passes syncReadState: false so historical messages do
+	// not churn receipts/typing.
+	if (options.syncReadState !== false && lastEventId) {
+		await clearDiscordTyping(ctx, link.matrix_room_id, ghostId);
+		await ctx.internal.sendReceipt(link.matrix_room_id, ghostId, lastEventId)
+			.catch((error) => ctx.logger.warn(`Could not mark room read for ${ghostId}:`, error));
 	}
 };
 
@@ -424,13 +634,16 @@ export const discordEditToMatrix = async (ctx: BridgeContext, message: Message):
 	// The bot's own relayed messages are never mirrored back (and must
 	// never get a @_discord_<bot id> ghost created or joined).
 	if (message.author.id === ctx.discord.user?.id) return;
+	// Same for webhook-relayed messages (including our own webhook edits):
+	// never create/join a @_discord_<webhook id> ghost for them.
+	if (message.webhookId) return;
 
 	const formatted = formatDiscordText(ctx, message);
 	const embedText = embedsToText(message);
 	const newBody = [formatted.body.trim(), embedText.trim()].filter((part) => part !== "").join("\n");
 
 	const displayName = (message.member as GuildMember | null)?.displayName ?? message.author.globalName ?? message.author.username;
-	const ghostId = await ensureDiscordGhost(ctx, message.author.id, displayName, message.author.displayAvatarURL({ extension: "png", size: 128 }));
+	const ghostId = await ensureDiscordGhost(ctx, message.author.id, displayName, discordAvatarUrl(message.author));
 
 	const newContent: Record<string, unknown> = { msgtype: "m.text", body: newBody === "" ? "(empty message)" : newBody };
 	if (formatted.formattedBody !== "") {
@@ -502,7 +715,7 @@ export const backfillChannel = async (ctx: BridgeContext, channel: TextChannel, 
 	let mirrored = 0;
 	for (const message of collected) {
 		if (ctx.db.getByDiscordMessage(message.id)) continue;
-		await discordMessageToMatrix(ctx, message).catch((error) => ctx.logger.warn(`Backfill of message ${message.id} failed:`, error));
+		await discordMessageToMatrix(ctx, message, { syncReadState: false }).catch((error) => ctx.logger.warn(`Backfill of message ${message.id} failed:`, error));
 		if (ctx.db.getByDiscordMessage(message.id)) mirrored++;
 	}
 

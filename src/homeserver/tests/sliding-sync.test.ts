@@ -488,6 +488,36 @@ test("extensions deliver typing, receipts, account data and to-device messages",
 	assert.ok(directEvent);
 	assert.deepEqual(directEvent.content[member.userId], [roomId]);
 
+	const sectionTag = "element.io.section.0f38d7ac-4c6d-4c1a-ae4b-df043c5ba246";
+	const tag = await requestJson("PUT", `/_matrix/client/v3/user/${encodeURIComponent(creator.userId)}/rooms/${encodeURIComponent(roomId)}/tags/${encodeURIComponent(sectionTag)}`, {
+		token: creator.accessToken,
+		body: {}
+	});
+	assert.equal(tag.status, 200);
+
+	current = await slidingSync(creator, bodyWithPos(current.pos));
+	assert.deepEqual(current.extensions.account_data.rooms[roomId].filter((event: any) => event.type === "m.tag"), [{
+		type: "m.tag",
+		content: {
+			tags: {
+				[sectionTag]: {}
+			}
+		}
+	}]);
+
+	const untag = await requestJson("DELETE", `/_matrix/client/v3/user/${encodeURIComponent(creator.userId)}/rooms/${encodeURIComponent(roomId)}/tags/${encodeURIComponent(sectionTag)}`, {
+		token: creator.accessToken
+	});
+	assert.equal(untag.status, 200);
+
+	current = await slidingSync(creator, bodyWithPos(current.pos));
+	assert.deepEqual(current.extensions.account_data.rooms[roomId].filter((event: any) => event.type === "m.tag"), [{
+		type: "m.tag",
+		content: {
+			tags: {}
+		}
+	}]);
+
 	const toDeviceSend = await requestJson("PUT", "/_matrix/client/v3/sendToDevice/m.room.encrypted/sliding-ext-to-device", {
 		token: sender.accessToken,
 		body: {

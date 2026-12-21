@@ -2,6 +2,8 @@ import { logger } from "../shared/logger.ts";
 
 import { FederationOutboxWorker } from "./components/federation.ts";
 import { Media } from "./components/media.ts";
+import { OAuth } from "./components/oauth.ts";
+import { Rendezvous } from "./components/rendezvous.ts";
 import { Server } from "./components/server.ts";
 import { configuration } from "./config.ts";
 import { InternalApi } from "./lib/internal-api.ts";
@@ -14,6 +16,13 @@ Signing.currentKey();
 const runRetention = (): void => {
 	void Media.cleanupExpired().catch((error) => logger.error("[Media] Retention job failed:", error));
 	void Media.cleanupOrphans().catch((error) => logger.error("[Media] Orphan cleanup failed:", error));
+
+	try {
+		Rendezvous.cleanupExpired();
+		OAuth.cleanupExpired();
+	} catch (error) {
+		logger.error("[OAuth] Retention job failed:", error);
+	}
 };
 
 runRetention();

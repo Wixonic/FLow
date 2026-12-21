@@ -29,6 +29,14 @@ export const HTTPCode = Freezer.deepFreeze({
 		Status: 405,
 		StatusText: "Method Not Allowed"
 	},
+	PreconditionFailed: {
+		Status: 412,
+		StatusText: "Precondition Failed"
+	},
+	NotModified: {
+		Status: 304,
+		StatusText: "Not Modified"
+	},
 	PayloadTooLarge: {
 		Status: 413,
 		StatusText: "Payload Too Large"

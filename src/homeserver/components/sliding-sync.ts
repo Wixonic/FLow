@@ -1826,7 +1826,9 @@ export class SlidingSync extends BaseComponent {
 
 				if (Object.keys(tags).length > 0 && (sendAll || tagsChanged)) events.push({
 					type: "m.tag",
-					content: tags
+					content: {
+						tags
+					}
 				});
 				else if (Object.keys(tags).length === 0 && !sendAll && tagsChanged && acked?.sent) events.push({
 					type: "m.tag",
