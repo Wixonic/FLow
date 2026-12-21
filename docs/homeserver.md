@@ -18,7 +18,7 @@ Code map:
 
 | Item | Value |
 |---|---|
-| Clients | Element Web and Element Desktop |
+| Clients | Element Web and Element Desktop; Element X via stable Sliding Sync |
 | API | Matrix Client-Server API, advertised `v1.1` → `v1.11` |
 | Room versions | `6` → `12` (default `10`) |
 | Federation | Partial: joins, invites, transactions, state reads, public rooms directory, E2EE forwarding, media |
@@ -398,6 +398,25 @@ Ephemeral events:
 - receipts;
 - presence (local and federated, from the `presence` table).
 
+### Sliding Sync (stable, MSC4186)
+
+`POST /_matrix/client/v4/sync` implements the stable Simplified Sliding Sync endpoint, advertised as `org.matrix.simplified_msc3575.stable` in `/_matrix/client/versions`. Only the stable shape is served: the historical unstable endpoint and the old MSC3575 proxy protocol are intentionally not implemented.
+
+Requests carry `conn_id`, `pos`, `timeout`, and `set_presence` in the JSON body (an omitted `set_presence` means `online`, per the stable spec). Lists support inclusive `range`s and the `is_dm`, `spaces`, `is_encrypted`, `is_invited`, `room_types`/`not_room_types`, and `tags`/`not_tags` filters; rooms are ordered by latest activity and `count` ignores the range. Room subscriptions complement list ranges. At most 100 lists and 100 subscriptions per request; `timeline_limit` is capped at 100.
+
+Connection state is persisted (`sliding_sync_connections`, `sliding_sync_rooms`, migration `0010`):
+
+- `pos` is an opaque `v1_<generation>_<stream>` token scoped to the user, device, and `conn_id`.
+- Two tokens are valid: the last issued token (presenting it acknowledges the previous response and commits its per-room sent state) and the token used to obtain it (presenting it again regenerates the same delta from the acknowledged baseline, so a lost response is replayed).
+- Any other token returns `400 M_UNKNOWN_POS`. Connections expire after one hour without a request and are capped per device.
+- Per-room acknowledged state tracks the last-sent stream position, combined `timeline_limit`, combined `required_state`, the state event IDs already sent, and an `is_dm`/tags/membership fingerprint. This drives `initial` room results, delta timelines, `expanded_timeline` when a limit grows, required-state expansion, lazy-member exclusions, and state-deletion stubs.
+
+Room results carry `bump_stamp`, `membership`, `lists`, and — for joined or previously joined rooms — `name`, `avatar`, `heroes`, `is_dm`, `required_state`, `timeline`, `limited`, `num_live`, `prev_batch`, and member counts. Invited rooms return `stripped_state` instead. A `pos` can be used as `from`/`to` in `/messages` and `/relations`.
+
+Extensions (stable keys, with the unstable `org.matrix.msc45xx.*` aliases accepted and echoed): `to_device` (MSC4538; `since` acknowledges messages, `limit` defaults to 100), `e2ee` (MSC4543; device lists plus one-time-key counts), `account_data` (MSC4548; global plus per-room data including a synthesised `m.tag`), `receipts` (MSC4551; bare receipt content, initial receipts for rooms entering scope), and `typing` (MSC4508; bare `{user_ids}` per joined room). Per-room extensions honour the common `lists`/`rooms` scoping from MSC4508. Unknown extensions are ignored. Long polling wakes on room changes and on any enabled extension change.
+
+Limits: 16 connections per device, 1-hour connection TTL, 30 s long-poll cap (shared with `/v3/sync`).
+
 ## Media
 
 All media uses the standard Matrix media API. There is no custom restore endpoint, no P2P transfer, and no server-side decryption.
@@ -577,7 +596,7 @@ Request limits:
 |---|---|
 | Room versions | Versions `< 6` are rejected. |
 | Federation | Subset only: no knock-restricted joins, no federated room upgrades. |
-| Sync | No Sliding Sync (Element X is not supported). |
+| Sync | Stable Sliding Sync only (`/v4/sync`); the historical unstable endpoint and MSC3575 proxy protocol are not served, and the profiles/thread/sticky-events extensions are ignored. |
 | E2EE | Fallback keys are not managed; `device_lists.left` is always empty. |
 | Remote media | Downloads cached on disk (30-day eviction); thumbnails proxied live. |
 | SSRF | Federation/preview hostnames are resolved and checked before the request, but the HTTP client resolves them again; DNS rebinding is not fully mitigated. |

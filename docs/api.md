@@ -68,9 +68,12 @@ PUT /_matrix/client/v3/user/:userIdentifier/account_data/:type
 ## Sync
 
 ```text
-GET /_matrix/client/v3/sync
-GET /_matrix/client/v3/joined_rooms
+GET  /_matrix/client/v3/sync
+GET  /_matrix/client/v3/joined_rooms
+POST /_matrix/client/v4/sync
 ```
+
+`POST /_matrix/client/v4/sync` is the stable Simplified Sliding Sync endpoint (MSC4186), advertised in `/_matrix/client/versions` as `org.matrix.simplified_msc3575.stable`. The historical unstable endpoint (`/_matrix/client/unstable/org.matrix.simplified_msc3575/sync`) is deliberately not served. It supports lists (ranges and the `is_dm`, `spaces`, `is_encrypted`, `is_invited`, `room_types`/`not_room_types`, `tags`/`not_tags` filters), room subscriptions, `required_state` (include/exclude/lazy members), long polling via the body's `timeout` and `set_presence`, and the stable extensions `to_device`, `e2ee`, `account_data`, `receipts`, and `typing` (unprefixed keys; the `org.matrix.msc45xx.*` aliases are also accepted and echoed back). Unknown `pos` tokens (including tokens issued to another user or device) return `400 M_UNKNOWN_POS`; a `pos` may also be used as `from`/`to` in `/rooms/{id}/messages` and `/relations`.
 
 ## Rooms
 

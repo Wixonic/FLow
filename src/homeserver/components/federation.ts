@@ -1113,12 +1113,18 @@ export class FederationOutboxWorker {
 				);
 			}
 
-			await Federation.processPendingEvents();
 		} catch (error) {
 			federationLogger.error("Federation outbox failed:", error);
 		} finally {
 			FederationOutboxWorker.running = false;
 		}
+
+		// Pending inbound events are processed outside this lock (guarded by
+		// Federation.pendingProcessing): a room stuck on missing ancestors
+		// must not freeze outbound delivery for every other destination.
+		void Federation.processPendingEvents().catch((error: unknown) => {
+			federationLogger.error("Processing pending federation events failed:", error);
+		});
 	};
 
 	private static async deliver(destination: string, group: readonly FederationOutboxRow[]): Promise<void> {

@@ -33,7 +33,7 @@ FLow is a self-hosted Matrix ecosystem: a homeserver written from scratch in Typ
 - **Voice/video**: `/voip/turnServer` returns `{}`.
 - **Secondary endpoints**: server-side search (`/search`), thread list (`/rooms/{id}/threads`), room summary (`/rooms/{id}/summary`). Room aliases listing and bulk device deletion are implemented.
 - **Push notifications**: no pusher endpoints or push gateway.
-- **Sliding Sync**: not implemented (Element X is not supported).
+- **Sliding Sync**: stable MSC4186 (`POST /_matrix/client/v4/sync`) implemented, including the to-device, E2EE, account-data, receipts, and typing extensions; the unstable endpoint is not served.
 - **FLow ID, FLow Bridge.** FLow Web/App exist as a syncing read-only client with media cache; sending, Keychain token storage, notifications, and deep links are not done.
 
 ## Quick start

@@ -1,6 +1,7 @@
 import { ErrorCode } from "../../shared/error.ts";
 
 import { configuration } from "../config.ts";
+import { changeNotifier } from "../lib/change-notifier.ts";
 import { database } from "../lib/database.ts";
 import { parseStoredJsonObject } from "../lib/json.ts";
 import { ErrorResponse } from "../lib/route.ts";
@@ -37,6 +38,8 @@ export class Tag {
 			ON CONFLICT (user_identifier, room_identifier, tag) DO UPDATE SET
 				content = excluded.content
 		`).run(userIdentifier, roomIdentifier, tag, JSON.stringify(content));
+
+		changeNotifier.notify();
 	};
 
 	static delete(userIdentifier: string, roomIdentifier: string, tag: string): void {
@@ -46,6 +49,8 @@ export class Tag {
 			DELETE FROM room_tags
 			WHERE user_identifier = ? AND room_identifier = ? AND tag = ?
 		`).run(userIdentifier, roomIdentifier, tag);
+
+		changeNotifier.notify();
 	};
 
 	static validate(value: unknown): string {

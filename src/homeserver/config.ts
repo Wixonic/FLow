@@ -28,7 +28,12 @@ export const configuration = Freezer.deepFreeze({
 			"v1.10",
 			"v1.11"
 		],
-		unstableFeatures: {}
+		unstableFeatures: {
+			// Stable Simplified Sliding Sync (MSC4186, POST /_matrix/client/v4/sync).
+			// The historical unstable endpoint is intentionally not advertised:
+			// FLow only serves the stable v4 shape.
+			"org.matrix.simplified_msc3575.stable": true
+		}
 	},
 
 	request: {
@@ -174,7 +179,16 @@ export const configuration = Freezer.deepFreeze({
 	sync: {
 		defaultTimelineLimit: 20,
 		maximumTimelineLimit: 100,
-		maximumTimeoutMilliseconds: 30_000
+		maximumTimeoutMilliseconds: 30_000,
+		slidingSync: {
+			maximumLists: 100,
+			maximumSubscriptions: 100,
+			maximumTimelineLimit: 100,
+			maximumConnectionsPerDevice: 16,
+			connectionTtlMilliseconds: 3_600_000,
+			defaultToDeviceLimit: 100,
+			maximumToDeviceLimit: 100
+		}
 	},
 
 	messages: {

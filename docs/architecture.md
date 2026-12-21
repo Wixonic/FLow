@@ -66,7 +66,7 @@ flow.wixonic.fr                     api.flow.wixonic.fr
 The Matrix homeserver. It is mounted as a handler by the surrounding `Server` process; it does not open its own port in production.
 
 - Client-Server API plus a Server-Server API subset (joins, invites, transactions, state reads, public rooms directory, E2EE forwarding, media). Room versions `6`–`12`; events are signed/verified over their redacted representation.
-- One module per domain: `client`, `user`, `device`, `room`, `event`, `synchronizer`, `media`, `encryption`, `receipt`, `tag`, `typing`, `presence`, `federation`.
+- One module per domain: `client`, `user`, `device`, `room`, `event`, `synchronizer`, `sliding-sync`, `media`, `encryption`, `receipt`, `tag`, `typing`, `presence`, `federation`.
 - `src/homeserver/components/server.ts` owns the route table.
 - `src/homeserver/lib/` contains storage, migrations, routing, rate limiting, UIA, request signing, federation transport, and helpers.
 
@@ -165,7 +165,7 @@ Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are loc
 
 ## Out of scope for v1
 
-- Full Matrix federation parity (spec-exact state resolution v2, cross-server auth chain repair beyond the pending queue, knocking, remote room upgrades, Sliding Sync).
+- Full Matrix federation parity (spec-exact state resolution v2, cross-server auth chain repair beyond the pending queue, knocking, remote room upgrades). Sliding Sync is implemented in its stable v4 form only (no unstable endpoint).
 - Native voice and video (an Element Call link is acceptable).
 - Mobile apps (conditional phase).
 - Search inside encrypted rooms.

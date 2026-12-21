@@ -28,6 +28,7 @@ import { Presence } from "./presence.ts";
 import { Receipt } from "./receipt.ts";
 import { Room } from "./room.ts";
 import { RoomAccountData } from "./room-account-data.ts";
+import { SlidingSync } from "./sliding-sync.ts";
 import { Synchronizer, type SyncFilterOptions } from "./synchronizer.ts";
 import { Tag } from "./tag.ts";
 import { Transaction } from "./transaction.ts";
@@ -54,6 +55,7 @@ export class Server extends BaseComponent {
 		Route.post("/_matrix/client/v3/user/:userIdentifier/filter", Server.handleCreateFilter),
 		Route.get("/_matrix/client/v3/user/:userIdentifier/filter/:filterIdentifier", Server.handleGetFilter),
 		Route.get("/_matrix/client/v3/sync", Server.handleSync),
+		Route.post("/_matrix/client/v4/sync", Server.handleSlidingSync, false),
 		Route.get("/_matrix/client/v3/joined_rooms", Server.handleJoinedRooms),
 		Route.get("/_matrix/client/v3/profile/:userIdentifier", Server.handleGetProfile, true, false),
 		Route.get("/_matrix/client/v3/profile/:userIdentifier/displayname", Server.handleGetDisplayName, true, false),
@@ -180,6 +182,8 @@ export class Server extends BaseComponent {
 	readonly roomVersions = configuration.room;
 
 	readonly synchronizer = new Synchronizer();
+
+	readonly slidingSync = new SlidingSync();
 
 	private readonly router = new Router();
 
@@ -690,6 +694,13 @@ export class Server extends BaseComponent {
 			fullState,
 			filter
 		}));
+	};
+
+	private static async handleSlidingSync(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {
+		const client = Client.require(request);
+		const body = await readJsonObject(request);
+
+		return Response.json(await server.slidingSync.synchronize(client.userIdentifier, client.deviceIdentifier, body));
 	};
 
 	private static readSyncFilter(client: Client, filterParameter: string | null): SyncFilterOptions {
@@ -1733,8 +1744,8 @@ export class Server extends BaseComponent {
 
 		const url = new URL(request.url);
 		const direction = url.searchParams.get("dir") === "f" ? "f" : "b";
-		const from = Server.readOptionalInteger(url.searchParams.get("from"), "from");
-		const to = Server.readOptionalInteger(url.searchParams.get("to"), "to");
+		const from = Server.readStreamPosition(server, client, url.searchParams.get("from"), "from");
+		const to = Server.readStreamPosition(server, client, url.searchParams.get("to"), "to");
 		const limit = Server.readIntegerQuery(url, "limit", configuration.messages.defaultLimit, 1, configuration.messages.maximumLimit);
 		const filter = Server.readMessagesFilter(url.searchParams.get("filter"));
 
@@ -1794,8 +1805,8 @@ export class Server extends BaseComponent {
 
 		const url = new URL(request.url);
 		const direction = url.searchParams.get("dir") === "f" ? "f" : "b";
-		const from = Server.readOptionalInteger(url.searchParams.get("from"), "from");
-		const to = Server.readOptionalInteger(url.searchParams.get("to"), "to");
+		const from = Server.readStreamPosition(server, client, url.searchParams.get("from"), "from");
+		const to = Server.readStreamPosition(server, client, url.searchParams.get("to"), "to");
 		const limit = Server.readIntegerQuery(url, "limit", configuration.messages.defaultLimit, 1, configuration.messages.maximumLimit);
 		const relationType = parameters.relationType ?? url.searchParams.get("rel_type") ?? undefined;
 		const eventType = parameters.eventType ?? url.searchParams.get("event_type") ?? undefined;
@@ -2164,6 +2175,18 @@ export class Server extends BaseComponent {
 		});
 
 		return parsed;
+	};
+
+	// `from`/`to` in /messages and /relations accept either a numeric
+	// prev_batch token or a sliding-sync `pos` issued to this device.
+	private static readStreamPosition(server: Server, client: Client, value: string | null, name: string): number | undefined {
+		if (value === null) return undefined;
+
+		const fromPos = server.slidingSync.streamOrderingFromPos(client.userIdentifier, client.deviceIdentifier, value);
+
+		if (fromPos !== undefined) return fromPos;
+
+		return Server.readOptionalInteger(value, name);
 	};
 
 	private static readInitialState(value: unknown): Array<{ type: string; stateKey: string; content: Record<string, unknown> }> {

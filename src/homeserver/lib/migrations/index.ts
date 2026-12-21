@@ -9,6 +9,7 @@ import { migration0006 } from "./0006-federation-reliability.ts";
 import { migration0007 } from "./0007-media-thumbnail-method.ts";
 import { migration0008 } from "./0008-media-thumbnail-coalesce.ts";
 import { migration0009 } from "./0009-room-directory-and-fallback-keys.ts";
+import { migration0010 } from "./0010-sliding-sync.ts";
 
 export const migrations: readonly Migration[] = [
 	migration0001,
@@ -19,5 +20,6 @@ export const migrations: readonly Migration[] = [
 	migration0006,
 	migration0007,
 	migration0008,
-	migration0009
+	migration0009,
+	migration0010
 ];

@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { resolveSrv } from "node:dns/promises";
+import { isIP } from "node:net";
 
 import { ErrorCode, HTTPCode } from "../../shared/error.ts";
 import { logger } from "../../shared/logger.ts";
@@ -54,6 +56,15 @@ export interface JoinRoomResult {
 
 const federationLogger = logger.clone("[Federation]");
 const baseUrlLifetimeMilliseconds = 60 * 60 * 1_000;
+// Dead/404 key servers are retried at most once per TTL instead of on every
+// PDU or request, which previously serialised whole transactions behind
+// repeated discovery + TCP timeouts.
+const keyFailureLifetimeMilliseconds = 2 * 60_000;
+const keyFetchTimeoutMilliseconds = 10_000;
+// Signature verification is network-bound (key fetches) and CPU-bound, so it
+// can safely run ahead of the strictly-ordered ingest step.
+const verificationConcurrency = 10;
+const pendingEventConcurrency = 5;
 const strippedStateTypes = new Set([
 	"m.room.create",
 	"m.room.name",
@@ -70,6 +81,12 @@ export class Federation {
 
 	private static readonly keyCache = new Map<string, CachedServerKeys>();
 
+	private static readonly keyFetches = new Map<string, Promise<CachedServerKeys>>();
+
+	private static readonly keyFailures = new Map<string, { expiresAt: number; error: unknown }>();
+
+	private static pendingProcessing = false;
+
 	private static readonly transactionQueues = new Map<string, Promise<void>>();
 
 	static requireEnabled(): void {
@@ -85,6 +102,51 @@ export class Federation {
 	};
 
 	static async getServerKeys(serverName: string, forceRefresh: boolean = false): Promise<CachedServerKeys> {
+		const normalized = Identifiers.validateServerName(serverName);
+		const now = Date.now();
+
+		if (!forceRefresh) {
+			const failure = Federation.keyFailures.get(normalized);
+
+			if (failure && failure.expiresAt > now) throw failure.error;
+
+			if (failure) Federation.keyFailures.delete(normalized);
+		}
+
+		// Concurrent callers for the same server share a single discovery +
+		// key fetch instead of stampeding a slow or dead server.
+		const inFlight = Federation.keyFetches.get(normalized);
+
+		if (inFlight) return inFlight;
+
+		let promise!: Promise<CachedServerKeys>;
+
+		promise = Federation.fetchServerKeys(normalized, forceRefresh)
+			.then((result) => {
+				Federation.keyFailures.delete(normalized);
+
+				return result;
+			})
+			.catch((error: unknown) => {
+				// Only cache failures of regular (cache-miss) fetches: a failed
+				// forced refresh must not shadow previously stored keys.
+				if (!forceRefresh) Federation.keyFailures.set(normalized, {
+					expiresAt: Date.now() + keyFailureLifetimeMilliseconds,
+					error
+				});
+
+				throw error;
+			})
+			.finally(() => {
+				if (Federation.keyFetches.get(normalized) === promise) Federation.keyFetches.delete(normalized);
+			});
+
+		Federation.keyFetches.set(normalized, promise);
+
+		return promise;
+	};
+
+	private static async fetchServerKeys(serverName: string, forceRefresh: boolean = false): Promise<CachedServerKeys> {
 		const normalized = Identifiers.validateServerName(serverName);
 
 		if (FederationOutbox.isBlockedServer(normalized)) throw new ErrorResponse("This server is blocked.", {
@@ -149,7 +211,7 @@ export class Federation {
 					"Accept": "application/json"
 				},
 				redirect: "error",
-				signal: AbortSignal.timeout(configuration.federation.requestTimeoutMilliseconds)
+				signal: AbortSignal.timeout(Math.min(configuration.federation.requestTimeoutMilliseconds, keyFetchTimeoutMilliseconds))
 			});
 		} catch (error) {
 			throw new ErrorResponse(`Could not reach the key server of "${normalized}".`, {
@@ -254,6 +316,51 @@ export class Federation {
 		Federation.keyCache.set(normalized, result);
 
 		return result;
+	};
+
+	private static async runWithConcurrency<T>(items: readonly T[], concurrency: number, task: (item: T) => Promise<void>): Promise<void> {
+		let nextIndex = 0;
+		const workerCount = Math.max(1, Math.min(concurrency, items.length));
+
+		await Promise.all(Array.from({ length: workerCount }, async () => {
+			while (nextIndex < items.length) {
+				const index = nextIndex++;
+
+				const item = items[index];
+
+				if (item !== undefined) await task(item);
+			}
+		}));
+	};
+
+	// Verifies a batch concurrently but ingests nothing: callers ingest the
+	// returned subset sequentially so prev/auth ordering is preserved.
+	private static async verifyEventsInParallel(
+		events: readonly Record<string, unknown>[],
+		verify: (event: Record<string, unknown>) => Promise<void>
+	): Promise<boolean[]> {
+		const results = events.map(() => false);
+
+		await Federation.runWithConcurrency(events.map((_, index) => index), verificationConcurrency, async (index) => {
+			const event = events[index];
+
+			if (event === undefined) return;
+
+			try {
+				await verify(event);
+				results[index] = true;
+			} catch {
+				results[index] = false;
+			}
+		});
+
+		return results;
+	};
+
+	private static eventIdentifierOf(event: Record<string, unknown>, roomVersion?: string): string {
+		return typeof event.event_id === "string"
+			? event.event_id
+			: Event.computeReferenceHash(event, Federation.eventRoomVersion(event, roomVersion));
 	};
 
 	static async verifyEvent(event: Record<string, unknown>, eventIdentifier?: string, roomVersion?: string, roomIdentifier?: string): Promise<void> {
@@ -398,7 +505,14 @@ export class Federation {
 
 		await Federation.verifyEvent(pdu, eventIdentifier, initialRoomVersion, roomIdentifier);
 
-		if (Federation.missingEventIdentifiers(pdu).length > 0) await Federation.repairMissingEvents(origin, roomIdentifier, pdu, initialRoomVersion);
+		// Without a local room row only a create event can bootstrap it.
+		// Fetching 50 ancestors here could never ingest (Event.ingest rejects
+		// every non-create event with "The room does not exist."), so skip the
+		// repair round-trip and let the pending queue retry once a join or a
+		// create event has materialised the room.
+		const roomKnown = Room.find(roomIdentifier) !== undefined || pdu.type === "m.room.create";
+
+		if (roomKnown && Federation.missingEventIdentifiers(pdu).length > 0) await Federation.repairMissingEvents(origin, roomIdentifier, pdu, initialRoomVersion);
 
 		const roomVersion = Federation.eventRoomVersion(pdu, Room.find(roomIdentifier)?.roomVersion) ?? initialRoomVersion;
 
@@ -433,38 +547,63 @@ export class Federation {
 	};
 
 	static async processPendingEvents(): Promise<number> {
-		const rows = FederationOutbox.pendingEvents(Date.now(), 50);
-		let processed = 0;
+		// The outbox worker fires this without holding its own lock (see
+		// FederationOutboxWorker), so overlapping ticks must not double-process
+		// the same rows.
+		if (Federation.pendingProcessing) return 0;
 
-		for (const row of rows) {
-			let pdu: Record<string, unknown>;
+		Federation.pendingProcessing = true;
 
-			try {
-				const parsed: unknown = JSON.parse(row.pdu);
+		try {
+			const rows = FederationOutbox.pendingEvents(Date.now(), 50);
+			const byRoom = new Map<string, typeof rows>();
 
-				if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-					FederationOutbox.deletePending(row.event_identifier);
+			for (const row of rows) {
+				const group = byRoom.get(row.room_identifier) ?? [];
 
-					continue;
+				group.push(row);
+				byRoom.set(row.room_identifier, group);
+			}
+
+			let processed = 0;
+
+			// Events of one room stay sequential (ancestry order matters);
+			// different rooms proceed concurrently so one stuck room
+			// (e.g. waiting on a missing create event) cannot stall the rest.
+			await Federation.runWithConcurrency([...byRoom.values()], pendingEventConcurrency, async (group) => {
+				for (const row of group) {
+					let pdu: Record<string, unknown>;
+
+					try {
+						const parsed: unknown = JSON.parse(row.pdu);
+
+						if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+							FederationOutbox.deletePending(row.event_identifier);
+
+							continue;
+						}
+
+						pdu = parsed as Record<string, unknown>;
+					} catch {
+						FederationOutbox.deletePending(row.event_identifier);
+
+						continue;
+					}
+
+					try {
+						await Federation.ingestPdu(row.origin, pdu, row.event_identifier);
+						FederationOutbox.deletePending(row.event_identifier);
+						processed++;
+					} catch (error) {
+						FederationOutbox.markPendingFailed(row, error, Date.now());
+					}
 				}
+			});
 
-				pdu = parsed as Record<string, unknown>;
-			} catch {
-				FederationOutbox.deletePending(row.event_identifier);
-
-				continue;
-			}
-
-			try {
-				await Federation.ingestPdu(row.origin, pdu, row.event_identifier);
-				FederationOutbox.deletePending(row.event_identifier);
-				processed++;
-			} catch (error) {
-				FederationOutbox.markPendingFailed(row, error, Date.now());
-			}
+			return processed;
+		} finally {
+			Federation.pendingProcessing = false;
 		}
-
-		return processed;
 	};
 
 	static async backfill(roomIdentifier: string, fromEventIdentifier: string | undefined, limit: number = configuration.federation.backfillLimit): Promise<number> {
@@ -529,13 +668,29 @@ export class Federation {
 		let ingested = 0;
 		let oldestIdentifier = boundary;
 
-		for (const pdu of sortedAscending) {
-			const identifier = typeof pdu.event_id === "string" ? pdu.event_id : Event.computeReferenceHash(pdu, room.roomVersion);
+		const candidates = sortedAscending.filter((pdu) => {
+			const identifier = Federation.eventIdentifierOf(pdu, room.roomVersion);
 
-			if (Event.findAny(identifier) || !Federation.belongsToRoom(pdu, roomIdentifier, room.roomVersion)) continue;
+			return !Event.findAny(identifier) && Federation.belongsToRoom(pdu, roomIdentifier, room.roomVersion);
+		});
+		const verified = await Federation.verifyEventsInParallel(candidates, async (pdu) => {
+			try {
+				await Federation.verifyEvent(pdu, Federation.eventIdentifierOf(pdu, room.roomVersion), room.roomVersion, roomIdentifier);
+			} catch (error) {
+				federationLogger.debug(`Ignoring a backfilled event from "${roomIdentifier}":`, error);
+
+				throw error;
+			}
+		});
+
+		for (const [index, pdu] of candidates.entries()) {
+			if (!verified[index]) continue;
+
+			const identifier = Federation.eventIdentifierOf(pdu, room.roomVersion);
+
+			if (Event.findAny(identifier)) continue;
 
 			try {
-				await Federation.verifyEvent(pdu, identifier, room.roomVersion, roomIdentifier);
 				Event.ingest(pdu, {
 					eventIdentifier: identifier,
 					roomIdentifier,
@@ -600,19 +755,45 @@ export class Federation {
 
 		const sorted = Federation.topologicalSort(fetched, resolvedRoomVersion);
 
-		for (const event of sorted) {
-			const currentRoomVersion = Federation.eventRoomVersion(event, resolvedRoomVersion ?? Room.find(roomIdentifier)?.roomVersion);
-			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event, currentRoomVersion);
+		// Without a local room and without a create event in the fetched set,
+		// no fetched event could ever ingest. Bail out with a single line
+		// instead of logging one failure per event on every retry.
+		if (!Room.find(roomIdentifier) && !sorted.some((event) => event.type === "m.room.create")) {
+			federationLogger.debug(`Skipping missing-event repair for unknown room "${roomIdentifier}": no create event among ${sorted.length} fetched event(s).`);
 
-			if (Event.findAny(identifier)) continue;
-			if (!Federation.belongsToRoom(event, roomIdentifier, currentRoomVersion)) continue;
+			return;
+		}
+
+		const candidates = sorted
+			.map((event) => {
+				const currentRoomVersion = Federation.eventRoomVersion(event, resolvedRoomVersion ?? Room.find(roomIdentifier)?.roomVersion);
+				const identifier = Federation.eventIdentifierOf(event, currentRoomVersion);
+
+				return { event, currentRoomVersion, identifier };
+			})
+			.filter((candidate) => !Event.findAny(candidate.identifier) && Federation.belongsToRoom(candidate.event, roomIdentifier, candidate.currentRoomVersion));
+		const verified = await Federation.verifyEventsInParallel(candidates.map((candidate) => candidate.event), async (event) => {
+			const candidate = candidates.find((entry) => entry.event === event);
+
+			if (!candidate) throw new Error("Unknown candidate event.");
 
 			try {
-				await Federation.verifyEvent(event, identifier, currentRoomVersion, roomIdentifier);
-				Event.ingest(event, {
-					eventIdentifier: identifier,
+				await Federation.verifyEvent(event, candidate.identifier, candidate.currentRoomVersion, roomIdentifier);
+			} catch (error) {
+				federationLogger.debug(`Could not repair a missing event for "${roomIdentifier}":`, error);
+
+				throw error;
+			}
+		});
+
+		for (const [index, candidate] of candidates.entries()) {
+			if (!verified[index] || Event.findAny(candidate.identifier)) continue;
+
+			try {
+				Event.ingest(candidate.event, {
+					eventIdentifier: candidate.identifier,
 					roomIdentifier,
-					roomVersion: currentRoomVersion,
+					roomVersion: candidate.currentRoomVersion,
 					useAuthEvents: true,
 					allowMissingRedactionTarget: true,
 					relay: false,
@@ -834,8 +1015,25 @@ export class Federation {
 			});
 		};
 
-		if (await verifyWith(false)) return normalizedOrigin;
-		if (await verifyWith(true)) return normalizedOrigin;
+		// A failed key fetch (dead/404 server, now negatively cached) must not
+		// fall through to an immediate forced re-fetch: that doubled the wait
+		// and surfaced as a 500 instead of a plain authentication failure.
+		let keyFetchFailed = false;
+
+		try {
+			if (await verifyWith(false)) return normalizedOrigin;
+		} catch (error) {
+			keyFetchFailed = true;
+			federationLogger.debug(`Could not fetch keys of "${normalizedOrigin}" to authenticate a request:`, error);
+		}
+
+		if (!keyFetchFailed) {
+			try {
+				if (await verifyWith(true)) return normalizedOrigin;
+			} catch (error) {
+				federationLogger.debug(`Could not refresh keys of "${normalizedOrigin}" to authenticate a request:`, error);
+			}
+		}
 
 		throw new ErrorResponse("Invalid federation signature.", {
 			errcode: ErrorCode.Forbidden
@@ -1036,14 +1234,19 @@ export class Federation {
 		let makeJoin: Record<string, unknown> | undefined;
 		let lastError: unknown;
 
-		for (const candidate of candidateServers) {
-			try {
-				makeJoin = await Federation.request(candidate, "GET", `/_matrix/federation/v1/make_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(user.userIdentifier)}?${supportedVersionsQuery}`);
-				targetServer = candidate;
-				break;
-			} catch (error) {
-				lastError = error;
-			}
+		// Race the candidates: awaiting them one by one meant a single dead
+		// via server (up to the 30s request timeout) delayed the whole join
+		// even when another server answered instantly.
+		try {
+			const result = await Promise.any(candidateServers.map(async (candidate) => ({
+				targetServer: candidate,
+				makeJoin: await Federation.request(candidate, "GET", `/_matrix/federation/v1/make_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(user.userIdentifier)}?${supportedVersionsQuery}`)
+			})));
+
+			targetServer = result.targetServer;
+			makeJoin = result.makeJoin;
+		} catch (error) {
+			lastError = error instanceof AggregateError ? error.errors.find((entry) => entry instanceof ErrorResponse) ?? error.errors[0] : error;
 		}
 
 		if (!targetServer || !makeJoin) {
@@ -1432,7 +1635,9 @@ export class Federation {
 		const results: Record<string, unknown>[] = [];
 		const failures: Record<string, unknown> = {};
 
-		for (const [serverName, serverRequested] of byServer) {
+		// Servers are independent: query them concurrently instead of letting
+		// one slow/dead homeserver delay keys from every other server.
+		await Federation.runWithConcurrency([...byServer.entries()], verificationConcurrency, async ([serverName, serverRequested]) => {
 			try {
 				const field = path.endsWith("claim") ? "one_time_keys" : "device_keys";
 
@@ -1459,7 +1664,7 @@ export class Federation {
 					error: error instanceof Error ? error.message : String(error)
 				};
 			}
-		}
+		});
 
 		const merged: Record<string, unknown> = {};
 
@@ -1549,12 +1754,23 @@ export class Federation {
 
 		const ingestBatch = async (events: Record<string, unknown>[]): Promise<void> => {
 			const sorted = Federation.topologicalSort(events, roomVersion);
-
-			for (const event of sorted) {
-				if (!Federation.belongsToRoom(event, roomIdentifier, roomVersion)) continue;
-
+			const candidates = sorted.filter((event) => Federation.belongsToRoom(event, roomIdentifier, roomVersion));
+			// Signature checks (key fetches) dominate on large rooms; verify
+			// them concurrently, then ingest in topological order below.
+			const verified = await Federation.verifyEventsInParallel(candidates, async (event) => {
 				try {
 					await Federation.verifyEvent(event, typeof event.event_id === "string" ? event.event_id : undefined, roomVersion, roomIdentifier);
+				} catch (error) {
+					federationLogger.warn(`Ignoring an event from the join response of "${roomIdentifier}":`, error);
+
+					throw error;
+				}
+			});
+
+			for (const [index, event] of candidates.entries()) {
+				if (!verified[index]) continue;
+
+				try {
 					Event.ingest(event, {
 						roomIdentifier,
 						roomVersion,
@@ -1630,6 +1846,15 @@ export class Federation {
 				const delegated = await Federation.fetchWellKnownServer(normalized);
 
 				if (delegated !== undefined) baseUrl = `https://${delegated}`;
+				else {
+					// Spec discovery order: .well-known, then SRV
+					// (_matrix-fed._tcp, then _matrix._tcp), then host:8448.
+					// Without SRV, servers published only via DNS records
+					// systematically hit a dead :8448 endpoint.
+					const srvTarget = await Federation.fetchSrvServer(host);
+
+					if (srvTarget !== undefined) baseUrl = `https://${srvTarget}`;
+				}
 			}
 		}
 
@@ -1642,6 +1867,41 @@ export class Federation {
 		Federation.baseUrlCache.set(normalized, resolved);
 
 		return resolved;
+	};
+
+	private static async fetchSrvServer(hostname: string): Promise<string | undefined> {
+		// SRV only applies to DNS names, never to IP literals.
+		if (isIP(Network.normalizeHostname(hostname)) !== 0) return undefined;
+
+		for (const service of ["_matrix-fed._tcp", "_matrix._tcp"]) {
+			let records: Awaited<ReturnType<typeof resolveSrv>>;
+
+			try {
+				records = await resolveSrv(`${service}.${hostname}`);
+			} catch (error) {
+				federationLogger.debug(`No ${service} SRV record for "${hostname}":`, error);
+
+				continue;
+			}
+
+			for (const record of records) {
+				const target = Network.normalizeHostname(record.name).replace(/\.$/, "");
+
+				if (target === "" || target === "." || Federation.isInsecureHost(target)) continue;
+
+				try {
+					const validTarget = Identifiers.validateServerName(target);
+
+					await Network.assertPublicHost(Federation.splitServerName(validTarget).host, "federation");
+
+					return `${validTarget}:${record.port}`;
+				} catch (error) {
+					federationLogger.debug(`Skipping unusable SRV target "${target}" for "${hostname}":`, error);
+				}
+			}
+		}
+
+		return undefined;
 	};
 
 	private static async fetchWellKnownServer(serverName: string): Promise<string | undefined> {
@@ -1882,25 +2142,43 @@ export class Federation {
 			orderings.set(identifier, stream.historyNext());
 		}
 
-		for (const event of sorted) {
-			const currentRoomVersion = Federation.eventRoomVersion(event, resolvedRoomVersion);
-			const identifier = typeof event.event_id === "string" ? event.event_id : Event.computeReferenceHash(event, currentRoomVersion);
+		const candidates = sorted
+			.map((event) => {
+				const currentRoomVersion = Federation.eventRoomVersion(event, resolvedRoomVersion);
+				const identifier = Federation.eventIdentifierOf(event, currentRoomVersion);
 
-			if (Event.findAny(identifier)) continue;
+				return { event, currentRoomVersion, identifier };
+			})
+			.filter((candidate) => !Event.findAny(candidate.identifier));
+		const verified = await Federation.verifyEventsInParallel(candidates.map((candidate) => candidate.event), async (event) => {
+			const candidate = candidates.find((entry) => entry.event === event);
+
+			if (!candidate) throw new Error("Unknown candidate event.");
 
 			try {
-				await Federation.verifyEvent(event, identifier, currentRoomVersion, roomIdentifier);
-				Event.ingest(event, {
-					eventIdentifier: identifier,
+				await Federation.verifyEvent(event, candidate.identifier, candidate.currentRoomVersion, roomIdentifier);
+			} catch (error) {
+				federationLogger.debug(`Ignoring fetched auth event "${candidate.identifier}" for "${roomIdentifier}":`, error);
+
+				throw error;
+			}
+		});
+
+		for (const [index, candidate] of candidates.entries()) {
+			if (!verified[index] || Event.findAny(candidate.identifier)) continue;
+
+			try {
+				Event.ingest(candidate.event, {
+					eventIdentifier: candidate.identifier,
 					roomIdentifier,
-					roomVersion: currentRoomVersion,
+					roomVersion: candidate.currentRoomVersion,
 					useAuthEvents: true,
 					allowMissingRedactionTarget: true,
 					relay: false,
-					streamOrdering: orderings.get(identifier) ?? stream.historyNext()
+					streamOrdering: orderings.get(candidate.identifier) ?? stream.historyNext()
 				});
 			} catch (error) {
-				federationLogger.debug(`Ignoring fetched auth event "${identifier}" for "${roomIdentifier}":`, error);
+				federationLogger.debug(`Ignoring fetched auth event "${candidate.identifier}" for "${roomIdentifier}":`, error);
 			}
 		}
 	};

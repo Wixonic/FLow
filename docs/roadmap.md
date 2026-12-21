@@ -161,7 +161,6 @@ Media cache (anti-spam + archive, the server retention deletes local media):
 | P1 | `/search` | Server-side search (unencrypted rooms) |
 | P1 | `/rooms/{id}/threads` | Thread list in Element |
 | P1 | `/rooms/{id}/summary` | Room tiles and member counts |
-| P1 | Sliding Sync (`/_matrix/client/unstable/org.matrix.msc3575/sync`) | Element X / modern clients |
 | P1 | Real TURN credentials in `/voip/turnServer` | 1:1 voice/video |
 | P2 | E2EE fallback keys, `device_lists.left` | Device-list correctness across leaves |
 | P2 | Pushers (`/pushers`) and push gateway | Mobile notifications |
