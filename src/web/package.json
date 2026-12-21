@@ -16,7 +16,8 @@
 	},
 	"dependencies": {
 		"@matrix-org/matrix-sdk-crypto-wasm": "^18.9.2",
-		"matrix-js-sdk": "^45.2.0"
+		"matrix-js-sdk": "^45.2.0",
+		"uqr": "^0.1.3"
 	},
 	"devDependencies": {
 		"@types/node": "^26.6.6",

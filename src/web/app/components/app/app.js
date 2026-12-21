@@ -6,6 +6,7 @@ import { store, uiState } from "../../scripts/matrix/store.js";
 import { hueOf, initialsOf, presenceDot } from "./views/shared/user.js";
 import { openSettings } from "../../scripts/lib/settings.js";
 import { renderDirectMessages } from "./views/direct-messages/direct-messages.js";
+import { openCreateSpaceDialog, openExploreRoomsDialog } from "../../scripts/lib/space-room-ui.js";
 import { selectRoom } from "./views/shared/room-list.js";
 import { renderSpace } from "./views/space/space.js";
 
@@ -241,7 +242,24 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	drawerBackdrop?.addEventListener("click", handleDrawerBackdrop);
 	document.addEventListener("keydown", handleDrawerEscape);
 
-	// Create Space / Explore Rooms have no views yet (same dead ends Mercury shipped) — tooltips only, deliberately unwired. Settings opens the media-cache storage panel (log out included).
+	const createSpaceButton = container.querySelector("#create-space");
+	const exploreRoomsButton = container.querySelector("#explore-rooms");
+
+	createSpaceButton?.addEventListener("click", () => {
+		openCreateSpaceDialog(client, async (spaceId) => {
+			await showView(() => renderSpace(main, spaceId));
+			renderRail();
+		});
+	});
+	exploreRoomsButton?.addEventListener("click", () => {
+		openExploreRoomsDialog(client, async (roomId) => {
+			renderRail();
+			if (uiState.view === "space") {
+				await showView(() => renderSpace(main, uiState.spaceId));
+			}
+			selectRoom(main, roomId);
+		});
+	});
 
 	const selectionValid = () => {
 		if (!store.ready) return true;
@@ -345,6 +363,8 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 		unsubscribe();
 		directMessagesButton?.removeEventListener("click", handleDirectMessagesClick);
 		settingsButton?.removeEventListener("click", handleSettingsClick);
+		createSpaceButton?.replaceWith(createSpaceButton.cloneNode(true));
+		exploreRoomsButton?.replaceWith(exploreRoomsButton.cloneNode(true));
 		currentCleanup?.();
 		currentCleanup = null;
 	};

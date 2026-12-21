@@ -438,6 +438,7 @@
 
 .flow-app .room-container .actionbar .input-bar .attach,
 .flow-app .room-container .actionbar .input-bar .flow-ai-button,
+.flow-app .room-container .actionbar .input-bar .emoji-button,
 .flow-app .room-container .actionbar .input-bar .send-button {
 	display: inline-flex;
 	justify-content: center;
@@ -463,13 +464,15 @@
 	transition: background 0.14s ease, color 0.14s ease;
 }
 
-.flow-app .room-container .actionbar .input-bar .attach:hover {
+.flow-app .room-container .actionbar .input-bar .attach:hover,
+.flow-app .room-container .actionbar .input-bar .emoji-button:hover {
 	background: hsla(var(--text), 6%);
 	color: #fff;
 }
 
 .flow-app .room-container .actionbar .input-bar .attach svg,
-.flow-app .room-container .actionbar .input-bar .flow-ai-button svg {
+.flow-app .room-container .actionbar .input-bar .flow-ai-button svg,
+.flow-app .room-container .actionbar .input-bar .emoji-button svg {
 	width: 16px;
 	height: 16px;
 }

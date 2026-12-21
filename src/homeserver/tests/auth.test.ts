@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
+import homeserverPackage from "../package.json" with { type: "json" };
+
 import {
 	DEFAULT_PASSWORD,
 	assertError,
@@ -21,6 +23,13 @@ test("public endpoints expose versions and login/register flows", async () => {
 	assert.ok(Array.isArray(versions.body.versions));
 	assert.ok(versions.body.versions.includes("v1.11"));
 	assert.equal(typeof versions.body.unstable_features, "object");
+
+	const flowInfo = await requestJson("GET", "/_flow/v1/info");
+	assert.equal(flowInfo.status, 200);
+	assert.equal(flowInfo.body.name, "FLow");
+	assert.equal(flowInfo.body.version, homeserverPackage.version);
+	assert.equal(flowInfo.body.api_version, "v1");
+	assert.equal(typeof flowInfo.body.server, "string");
 
 	const loginFlows = await requestJson("GET", "/_matrix/client/v3/login");
 	assert.equal(loginFlows.status, 200);

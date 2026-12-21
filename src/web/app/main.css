@@ -3,6 +3,7 @@
 @import url("./styles/link.css");
 @import url("./styles/tooltip.css");
 @import url("./styles/media-cache.css");
+@import url("./styles/devices.css");
 
 @import url("./components/app/app.css");
 @import url("./components/auth/auth.css");

@@ -1082,6 +1082,10 @@ export class Room extends BaseComponent {
 		if (typeof avatarUrl === "string") information.avatar_url = avatarUrl;
 		if (typeof canonicalAlias === "string") information.canonical_alias = canonicalAlias;
 
+		const createEvent = state.get(Event.stateIdentifier("m.room.create", ""));
+		const roomType = createEvent?.content.type;
+		if (typeof roomType === "string") information.room_type = roomType;
+
 		return information;
 	};
 

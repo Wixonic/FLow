@@ -3,6 +3,7 @@ import { Freezer } from "../../shared/freezer.ts";
 import { logger, type Logger } from "../../shared/logger.ts";
 
 import { configuration } from "../config.ts";
+import homeserverPackage from "../package.json" with { type: "json" };
 import { BaseComponent } from "../lib/base.ts";
 import { database } from "../lib/database.ts";
 import { Federation } from "../lib/federation.ts";
@@ -40,6 +41,7 @@ import { User } from "./user.ts";
 export class Server extends BaseComponent {
 	private static readonly routes: readonly Route[] = Freezer.deepFreeze([
 		Route.get("/_matrix/client/versions", Server.handleVersions, false, false),
+		Route.get("/_flow/v1/info", Server.handleFlowInfo, false, false),
 		Route.get("/_matrix/client/v3/login", Server.handleLoginFlows, false, false),
 		Route.post("/_matrix/client/v3/login", Server.handleLogin, true, false),
 		Route.get("/_matrix/client/v3/register", Server.handleRegistrationFlows, true, false),
@@ -254,6 +256,16 @@ export class Server extends BaseComponent {
 		return Response.json({
 			unstable_features: server.unstableFeatures,
 			versions: server.versions
+		});
+	};
+
+	private static handleFlowInfo(): Response {
+		return Response.json({
+			flow: true,
+			name: "FLow",
+			version: homeserverPackage.version,
+			api_version: "v1",
+			server: configuration.server.name
 		});
 	};
 

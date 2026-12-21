@@ -493,6 +493,55 @@
 }
 
 
+/* Space header root in room list */
+.flow-app .rooms .space-header-root {
+	display: grid;
+	grid-template-columns: 12px minmax(0, 1fr) 20px 20px;
+	column-gap: 7px;
+	min-height: 28px;
+	padding: 4px 6px;
+	margin-top: 4px;
+	margin-bottom: 6px;
+	color: #fff;
+	font-size: 13px;
+	font-weight: 700;
+	align-items: center;
+}
+.flow-app .rooms .space-header-root>.name {
+	grid-column: 2;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+.flow-app .rooms .space-header-root>.settings {
+	grid-column: 3;
+	justify-self: center;
+}
+.flow-app .rooms .space-header-root>.create-room {
+	grid-column: 4;
+	justify-self: center;
+}
+.flow-app .rooms .space-header-root button {
+	display: inline-flex;
+	justify-content: center;
+	align-items: center;
+	width: 20px;
+	height: 20px;
+	background: transparent;
+	color: hsla(var(--text), 60%);
+	border: none;
+	border-radius: var(--radius-xs);
+	padding: 0;
+	visibility: hidden;
+}
+.flow-app .rooms .space-header-root:hover button {
+	visibility: visible;
+}
+.flow-app .rooms .space-header-root button:hover {
+	background: hsla(var(--text), 6%);
+	color: hsl(var(--text));
+}
+
 /* Phone: rooms become a drawer starting right of the rail (spaces
    always visible), covering the you-bar while open. */
 @media (max-width: 38rem) {

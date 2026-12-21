@@ -1,6 +1,7 @@
 import { getIcon } from "../../../../scripts/lib/icon.js";
 import { closeAllDrawers } from "../../../../scripts/lib/drawers.js";
 import { store, uiState } from "../../../../scripts/matrix/store.js";
+import { openCreateRoomDialog, openRoomSettingsDialog, openSpaceSettingsDialog } from "../../../../scripts/lib/space-room-ui.js";
 
 import { displayRoom } from "./room.js";
 import { avatarFallback, userAvatar } from "./user.js";
@@ -96,6 +97,16 @@ const roomRow = (room) => {
 	settings.setAttribute("tooltip", "Room settings");
 	settings.setAttribute("aria-label", "Room settings");
 	getIcon("gear").then((svg) => { settings.innerHTML = svg; });
+	settings.addEventListener("click", (event) => {
+		event.stopPropagation();
+		const appContainer = event.target.closest(".flow-app");
+		openRoomSettingsDialog(store.client, room.id, {
+			spaceId: uiState.spaceId,
+			onUpdated: () => {
+				if (appContainer) renderRoomList(appContainer);
+			}
+		});
+	});
 	row.append(settings);
 
 	return row;
@@ -161,6 +172,24 @@ const sectionElement = (space, section) => {
 	createRoom.setAttribute("tooltip", "Create room");
 	createRoom.setAttribute("aria-label", "Create room");
 	getIcon("plus").then((svg) => { createRoom.innerHTML = svg; });
+
+	createRoom.addEventListener("click", (event) => {
+		event.stopPropagation();
+		const appContainer = event.target.closest(".flow-app");
+		openCreateRoomDialog(store.client, space.id, (roomId) => {
+			selectRoom(appContainer, roomId);
+		});
+	});
+
+	settings.addEventListener("click", (event) => {
+		event.stopPropagation();
+		const appContainer = event.target.closest(".flow-app");
+		openSpaceSettingsDialog(store.client, space.id, {
+			onUpdated: () => {
+				if (appContainer) renderRoomList(appContainer);
+			}
+		});
+	});
 
 	header.append(settings, createRoom);
 
@@ -284,6 +313,41 @@ export const renderRoomList = (container) => {
 		list.append(el("div", "room-list-hint", hintText()));
 		list.scrollTop = scrollTop;
 		return;
+	}
+
+	if (!space.virtual) {
+		const spaceHeader = el("div", "section-header space-header-root");
+		spaceHeader.style.marginTop = "2px";
+		spaceHeader.style.marginBottom = "6px";
+		spaceHeader.style.cursor = "default";
+		const spaceNameEl = el("div", "name", space.name);
+		spaceNameEl.style.fontWeight = "700";
+		spaceNameEl.style.color = "#fff";
+
+		const spaceSettings = el("button", "settings");
+		spaceSettings.setAttribute("tooltip", "Space settings");
+		spaceSettings.setAttribute("aria-label", "Space settings");
+		getIcon("gear").then((svg) => { spaceSettings.innerHTML = svg; });
+		spaceSettings.addEventListener("click", (event) => {
+			event.stopPropagation();
+			openSpaceSettingsDialog(store.client, space.id, {
+				onUpdated: () => renderRoomList(container)
+			});
+		});
+
+		const spaceCreateRoom = el("button", "create-room");
+		spaceCreateRoom.setAttribute("tooltip", "Create room");
+		spaceCreateRoom.setAttribute("aria-label", "Create room");
+		getIcon("plus").then((svg) => { spaceCreateRoom.innerHTML = svg; });
+		spaceCreateRoom.addEventListener("click", (event) => {
+			event.stopPropagation();
+			openCreateRoomDialog(store.client, space.id, (roomId) => {
+				selectRoom(container, roomId);
+			});
+		});
+
+		spaceHeader.append(el("span"), spaceNameEl, spaceSettings, spaceCreateRoom);
+		list.append(spaceHeader);
 	}
 
 	let anyRoom = false;

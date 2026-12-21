@@ -1,3 +1,5 @@
+import { openEmojiPicker } from "../../../../scripts/lib/emoji-picker.js";
+import { markdownToMatrixContent } from "../../../../scripts/lib/formatting.js";
 import { getIcon } from "../../../../scripts/lib/icon.js";
 import { setRoomsToggleIcon, syncDrawerBackdrop } from "../../../../scripts/lib/drawers.js";
 import { getFlowProfiles } from "../../../../scripts/lib/flow-profile.js";
@@ -5,7 +7,7 @@ import { openProfilePopover } from "../../../../scripts/lib/profile-popover.js";
 import { BACKWARD, hasEarlierHistory, messageView, oldestTimeline, timelineChainEvents, timelineMessageViews } from "../../../../scripts/matrix/mapping.js";
 import { store, uiState } from "../../../../scripts/matrix/store.js";
 
-import { renderMessage } from "./message.js";
+import { buildReactionPills, renderMessage } from "./message.js";
 import { avatarFallback, userAvatar } from "./user.js";
 
 const INITIAL_WINDOW = 100;
@@ -335,15 +337,7 @@ export const displayRoom = (container, roomId) => {
 			existing?.remove();
 			return;
 		}
-		const pills = element("div", "reactions");
-		for (const reaction of reactions) {
-			const label = reaction.key.startsWith("mxc://") ? "custom emoji" : reaction.key;
-			const pill = element("button", `reaction${reaction.mine ? " selected" : ""}`, `${label} ${reaction.count}`);
-			pill.dataset.messageId = eventId;
-			pill.dataset.key = reaction.key;
-			pill.type = "button";
-			pills.append(pill);
-		}
+		const pills = buildReactionPills(reactions, eventId);
 		if (existing) existing.replaceWith(pills);
 		else (body.querySelector(".send-failed") ?? body.querySelector(".content"))?.after(pills);
 	};
@@ -434,10 +428,12 @@ export const displayRoom = (container, roomId) => {
 	const composerBarIcon = composerBar?.querySelector(".composer-bar-icon");
 	const typingBar = container.querySelector(".typing-bar");
 	const attachButton = container.querySelector(".attach");
+	const emojiButton = container.querySelector(".emoji-button");
 	const fileInput = container.querySelector(".file-input");
 	const sendButton = container.querySelector(".send-button");
 	const depositBar = container.querySelector(".files-deposit-bar");
 	const depositText = depositBar?.querySelector(".files-deposit-text");
+	const pendingCustomEmojis = new Map();
 	let pendingBigFile = null;
 	let depositExpiryDays = 7;
 	const renderDepositText = () => {
@@ -539,12 +535,12 @@ export const displayRoom = (container, roomId) => {
 		// right away); restore everything if the send fails.
 		const failedEditTarget = editTarget;
 		const failedReplyTarget = replyTarget;
+		const baseContent = markdownToMatrixContent(text, pendingCustomEmojis);
 		let content;
 		if (editTarget) {
 			content = {
-				msgtype: "m.text",
-				body: text,
-				"m.new_content": { msgtype: "m.text", body: text },
+				...baseContent,
+				"m.new_content": { ...baseContent },
 				"m.relates_to": { rel_type: "m.replace", event_id: editTarget.eventId }
 			};
 		} else if (replyTarget) {
@@ -553,14 +549,15 @@ export const displayRoom = (container, roomId) => {
 				? `${parent.text.split("\n").map((line) => `> ${line}`).join("\n")}\n\n`
 				: "";
 			content = {
-				msgtype: "m.text",
-				body: quoted + text,
+				...baseContent,
+				body: quoted + baseContent.body,
 				"m.relates_to": { "m.in_reply_to": { event_id: replyTarget.eventId } }
 			};
 		} else {
-			content = { msgtype: "m.text", body: text };
+			content = baseContent;
 		}
 		clearComposerModes();
+		pendingCustomEmojis.clear();
 		if (composer) composer.value = "";
 		autoresize();
 
@@ -605,11 +602,23 @@ export const displayRoom = (container, roomId) => {
 		}
 	};
 
-	const sendReaction = async (eventId, key) => {
+	const sendReaction = async (eventId, emojiData) => {
 		try {
-			await store.client.sendEvent(roomId, "m.reaction", {
-				"m.relates_to": { rel_type: "m.annotation", event_id: eventId, key }
-			});
+			const content = {
+				"m.relates_to": {
+					rel_type: "m.annotation",
+					event_id: eventId,
+					key: emojiData.type === "custom" ? emojiData.fallback : emojiData.emoji
+				}
+			};
+			if (emojiData.type === "custom") {
+				content["fr.wixonic.flow.emoji"] = {
+					id: emojiData.id,
+					shortcode: emojiData.shortcode,
+					mxcUrl: emojiData.mxcUrl
+				};
+			}
+			await store.client.sendEvent(roomId, "m.reaction", content);
 		} catch (error) {
 			console.error("flow: reaction failed", error);
 		}
@@ -642,8 +651,16 @@ export const displayRoom = (container, roomId) => {
 			const reaction = store.getReactions(roomId, eventId).find((candidate) => candidate.key === pill.dataset.key);
 			if (reaction?.mine && reaction.mineEventId) {
 				store.client.redactEvent(roomId, reaction.mineEventId).catch((error) => console.error("flow: unreact failed", error));
+			} else if (reaction?.flowEmoji?.id) {
+				void sendReaction(eventId, {
+					type: "custom",
+					id: reaction.flowEmoji.id,
+					shortcode: reaction.flowEmoji.shortcode,
+					mxcUrl: reaction.flowEmoji.mxcUrl,
+					fallback: reaction.fallback ?? pill.dataset.fallback
+				});
 			} else {
-				void sendReaction(eventId, pill.dataset.key);
+				void sendReaction(eventId, { type: "unicode", emoji: reaction?.fallback ?? pill.dataset.fallback ?? pill.dataset.key });
 			}
 			return;
 		}
@@ -708,8 +725,13 @@ export const displayRoom = (container, roomId) => {
 				renderComposerBar();
 				composer?.focus();
 				break;
-			case "react":
-				void sendReaction(eventId, button.dataset.key);
+			case "react-picker":
+				openEmojiPicker({
+					anchor: button,
+					onSelect: (emojiData) => {
+						void sendReaction(eventId, emojiData);
+					}
+				});
 				break;
 			case "edit":
 				editTarget = { eventId };
@@ -828,6 +850,22 @@ export const displayRoom = (container, roomId) => {
 	};
 
 	const onAttachClick = () => fileInput?.click();
+	const onEmojiButtonClick = () => {
+		if (!emojiButton || !composer) return;
+		openEmojiPicker({
+			anchor: emojiButton,
+			onSelect: (emojiData) => {
+				const char = emojiData.type === "custom" ? emojiData.fallback : emojiData.emoji;
+				if (emojiData.type === "custom") pendingCustomEmojis.set(char, emojiData);
+				const start = composer.selectionStart ?? composer.value.length;
+				const end = composer.selectionEnd ?? composer.value.length;
+				composer.value = composer.value.slice(0, start) + char + composer.value.slice(end);
+				composer.selectionStart = composer.selectionEnd = start + char.length;
+				composer.focus();
+				autoresize();
+			}
+		});
+	};
 	const onSendClick = () => void submitComposer();
 	const onDepositBarClick = (event) => {
 		const chip = event.target.closest(".files-deposit-chip");
@@ -902,6 +940,7 @@ export const displayRoom = (container, roomId) => {
 	composer?.addEventListener("keydown", onComposerKeydown);
 	composer?.addEventListener("blur", stopTyping);
 	attachButton?.addEventListener("click", onAttachClick);
+	emojiButton?.addEventListener("click", onEmojiButtonClick);
 	sendButton?.addEventListener("click", onSendClick);
 	depositBar?.addEventListener("click", onDepositBarClick);
 	fileInput?.addEventListener("change", onFilesSelected);
@@ -921,6 +960,7 @@ export const displayRoom = (container, roomId) => {
 		composer?.removeEventListener("keydown", onComposerKeydown);
 		composer?.removeEventListener("blur", stopTyping);
 		attachButton?.removeEventListener("click", onAttachClick);
+		emojiButton?.removeEventListener("click", onEmojiButtonClick);
 		sendButton?.removeEventListener("click", onSendClick);
 		depositBar?.removeEventListener("click", onDepositBarClick);
 		if (depositBar) depositBar.hidden = true;

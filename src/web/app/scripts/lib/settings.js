@@ -1,7 +1,9 @@
-// Tabbed Settings dialog: Profile (FLow profile record) and
-// Storage (media cache, see media-cache-ui.js).
+// Tabbed Settings dialog: Profile (FLow profile record), Devices
+// (Matrix sessions, see devices-ui.js) and Storage (media cache, see
+// media-cache-ui.js).
 
 import { showDialog, storageSettingsSection } from "./media-cache-ui.js";
+import { devicesSettingsSection } from "./devices-ui.js";
 import { emptyFlowProfile, fetchOwnFlowProfile, saveFlowProfile } from "./flow-profile.js";
 import { store } from "../matrix/store.js";
 
@@ -339,7 +341,7 @@ export const openSettings = async (cache, { client, onLogout, initialTab = "prof
 	tabs.setAttribute("role", "tablist");
 	const tabButtons = new Map();
 	const panels = new Map();
-	for (const [id, label] of [["profile", "Profile"], ["storage", "Storage"]]) {
+	for (const [id, label] of [["profile", "Profile"], ["devices", "Appareils"], ["storage", "Storage"]]) {
 		const button = element("button", "stab settings-tab", label);
 		button.type = "button";
 		button.id = `settings-tab-${id}`;
@@ -362,6 +364,8 @@ export const openSettings = async (cache, { client, onLogout, initialTab = "prof
 	const { section: profileSection, save: saveButton } = await buildProfileSection(client, status);
 	panels.get("profile").append(profileSection);
 	dialog.append(panels.get("profile"));
+	panels.get("devices").append(await devicesSettingsSection(client, status));
+	dialog.append(panels.get("devices"));
 	panels.get("storage").append(await storageSettingsSection(cache, { onLogout }));
 	dialog.append(panels.get("storage"));
 
@@ -383,7 +387,7 @@ export const openSettings = async (cache, { client, onLogout, initialTab = "prof
 		for (const [tabId, panel] of panels) panel.hidden = tabId !== id;
 		saveButton.hidden = id !== "profile";
 	};
-	selectTab(initialTab === "storage" ? "storage" : "profile");
+	selectTab(["profile", "devices", "storage"].includes(initialTab) ? initialTab : "profile");
 	showDialog(dialog);
 	return dialog;
 };

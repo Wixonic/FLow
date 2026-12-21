@@ -1,0 +1,242 @@
+/* Styles pour la gestion des appareils et la vérification Matrix */
+
+.verification-dialog {
+	width: min(30rem, calc(100vw - 2rem));
+}
+
+.sas-emojis {
+	display: flex;
+	justify-content: space-around;
+	gap: 8px;
+	margin: 1rem 0;
+	padding: 1rem;
+	background: hsla(var(--text), 4%);
+	border-radius: var(--radius-md);
+	border: var(--line);
+}
+
+.sas-emoji-item {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+}
+
+.sas-emoji-glyph {
+	font-size: 2rem;
+}
+
+.sas-emoji-name {
+	font-family: var(--font-mono);
+	font-size: 10px;
+	color: hsla(var(--text), 60%);
+	text-align: center;
+}
+
+.settings-devices {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.s-dev-banner {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 16px;
+	border-radius: var(--radius-md);
+	border: var(--line);
+	background: hsla(var(--text), 4%);
+}
+
+.s-dev-banner.warning {
+	background: rgba(229, 72, 77, 0.1);
+	border-color: rgba(229, 72, 77, 0.3);
+}
+
+.s-dev-banner.success {
+	background: rgba(46, 204, 113, 0.1);
+	border-color: rgba(46, 204, 113, 0.3);
+}
+
+.s-dev-banner-icon {
+	font-size: 1.5rem;
+}
+
+.s-dev-banner-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	font-size: 12.5px;
+}
+
+.s-dev-banner-text span {
+	color: hsla(var(--text), 70%);
+	font-size: 11.5px;
+}
+
+.s-dev-link-card {
+	padding: 14px 16px;
+	background: hsla(var(--text), 2%);
+	border: var(--line);
+	border-radius: var(--radius-md);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.s-dev-link-card h4 {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 700;
+}
+
+.s-dev-list-header {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 4px 8px;
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: hsla(var(--text), 60%);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+}
+
+.s-dev-item {
+	background: hsla(var(--text), 2%);
+	border: var(--line);
+	border-radius: var(--radius-md);
+	padding: 10px 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	transition: border-color 0.15s ease;
+}
+
+.s-dev-item.verified {
+	border-left: 3px solid #2ecc71;
+}
+
+.s-dev-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+}
+
+.s-dev-meta-group {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-width: 0;
+	flex: 1;
+}
+
+.s-dev-icon {
+	font-size: 1.25rem;
+	flex: none;
+}
+
+.s-dev-info {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.s-dev-name-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+}
+
+.s-dev-name-row strong {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.s-dev-badge {
+	font-family: var(--font-mono);
+	font-size: 9.5px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: hsla(var(--text), 10%);
+	color: hsla(var(--text), 80%);
+}
+
+.s-dev-badge.current {
+	background: #fff;
+	color: #000;
+	font-weight: 700;
+}
+
+.s-dev-sub {
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	color: hsla(var(--text), 50%);
+}
+
+.s-dev-drawer {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding-top: 10px;
+	border-top: var(--line);
+}
+
+.s-dev-actions {
+	display: flex;
+	gap: 8px;
+	margin-top: 4px;
+}
+
+/* Device checkboxes must stay checkboxes: media-cache.css turns every
+   dialog checkbox into the 40x22 settings toggle. */
+.media-cache-dialog .s-dev-select {
+	width: 16px;
+	height: 16px;
+	flex: none;
+	margin: 0;
+	background: hsla(var(--text), 6%);
+	border: var(--line-strong);
+	border-radius: 3px;
+	appearance: auto;
+	cursor: pointer;
+}
+
+.media-cache-dialog .s-dev-select::after {
+	content: none;
+}
+
+.s-dev-bulk-bar {
+	display: flex;
+}
+
+.qr-code {
+	display: flex;
+	justify-content: center;
+	padding: 12px;
+	background: #fff;
+	border-radius: var(--radius-md);
+}
+
+.qr-code svg {
+	width: min(15rem, 80vw);
+	height: auto;
+	display: block;
+}
+
+.sas-decimal {
+	font-size: 1.25rem;
+	letter-spacing: 0.08em;
+	text-align: center;
+	margin: 1rem 0;
+}
+
+.s-dev-item.blocked {
+	opacity: 0.7;
+	border-left: 3px solid var(--error);
+}

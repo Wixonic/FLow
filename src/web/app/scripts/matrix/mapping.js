@@ -386,10 +386,28 @@ export const messageView = (event) => {
 		: null;
 	const mxcUrl = (typeof content.url === "string" && content.url) || encryptedFile?.url || null;
 	if (mxcUrl) {
+		const info = content.info && typeof content.info === "object" ? content.info : {};
+		const thumbnailFile = info.thumbnail_file && typeof info.thumbnail_file === "object" && typeof info.thumbnail_file.url === "string"
+			? info.thumbnail_file
+			: null;
+		const audioExt = content["org.matrix.msc1767.audio"] ?? content["m.audio"] ?? null;
+		const waveform = Array.isArray(audioExt?.waveform)
+			? audioExt.waveform.filter((value) => Number.isFinite(value))
+			: null;
+		const durationMs = Number.isFinite(info.duration)
+			? info.duration
+			: (Number.isFinite(audioExt?.duration) ? audioExt.duration : null);
 		file = {
 			name: typeof content.body === "string" && content.body ? content.body : "File",
-			sizeBytes: Number.isFinite(content.info?.size) ? content.info.size : null,
-			mimetype: typeof content.info?.mimetype === "string" ? content.info.mimetype : null,
+			sizeBytes: Number.isFinite(info.size) ? info.size : null,
+			mimetype: typeof info.mimetype === "string" ? info.mimetype : null,
+			width: Number.isFinite(info.w) ? info.w : null,
+			height: Number.isFinite(info.h) ? info.h : null,
+			durationMs,
+			waveform,
+			thumbnailUrl: (typeof info.thumbnail_url === "string" && info.thumbnail_url) || thumbnailFile?.url || null,
+			thumbnailEncryptedFile: thumbnailFile,
+			thumbnailMimetype: typeof info.thumbnail_info?.mimetype === "string" ? info.thumbnail_info.mimetype : null,
 			mxcUrl,
 			encryptedFile: encryptedFile && encryptedFile.url === mxcUrl ? encryptedFile : null
 		};
@@ -398,12 +416,16 @@ export const messageView = (event) => {
 	// original body tells us whether an edit ever happened.
 	const original = event.getOriginalContent?.() ?? content;
 	const replyToId = relatesTo["m.in_reply_to"]?.event_id ?? null;
+	const format = typeof content.format === "string" ? content.format : null;
+	const formattedBody = typeof content.formatted_body === "string" ? content.formatted_body : null;
 	return {
 		...baseMessage(event),
 		msgtype,
 		text: typeof content.body === "string"
 			? (replyToId ? stripReplyFallback(content.body) : content.body)
 			: "",
+		format,
+		formattedBody,
 		replyToId,
 		// FLow ephemeral marker (board C5): only the namespaced flag
 		// counts, no producer exists yet.
@@ -420,6 +442,8 @@ const baseMessage = (event, extra = {}) => ({
 	timestamp: event.getTs?.() ?? 0,
 	msgtype: null,
 	text: "",
+	format: null,
+	formattedBody: null,
 	replyToId: null,
 	redacted: false,
 	edited: false,
@@ -433,8 +457,10 @@ const baseMessage = (event, extra = {}) => ({
 });
 
 // Aggregated m.reaction annotations for one event, most reacted first:
-// [{ key, count, mine, mineEventId }]. `key` is the emoji (or an mxc://
-// URL for custom emoji, rendered as text by the UI for now).
+// [{ key, displayKey, fallback, flowEmoji, count, mine, mineEventId }].
+// `key` is the standard emoji (or flow:<id> for FLow custom emojis, which are
+// grouped on their own pill; `fallback`/`displayKey` carry the standard
+// Unicode key for Matrix/Discord-compatible toggling).
 export const reactionsFor = (room, eventId, selfId) => {
 	if (!room || !eventId) return [];
 	try {
@@ -442,31 +468,41 @@ export const reactionsFor = (room, eventId, selfId) => {
 		if (!relations) return [];
 		const byKey = new Map();
 		const add = (event) => {
-			const key = event.getContent?.()?.["m.relates_to"]?.key;
+			const content = event.getContent?.() ?? {};
+			const rel = content["m.relates_to"] ?? {};
+			const key = rel.key;
 			if (typeof key !== "string" || !key) return;
-			const entry = byKey.get(key) ?? { key, count: 0, mine: false, mineEventId: null };
+			// FLow custom emojis are grouped separately from their standard
+			// fallback so FLow shows two distinct pills.
+			const flowEmoji = content["fr.wixonic.flow.emoji"] && typeof content["fr.wixonic.flow.emoji"] === "object"
+				? content["fr.wixonic.flow.emoji"]
+				: null;
+			const effectiveKey = flowEmoji?.id ? `flow:${flowEmoji.id}` : key;
+			const displayKey = flowEmoji?.mxcUrl ?? key;
+			const entry = byKey.get(effectiveKey) ?? {
+				key: effectiveKey,
+				displayKey,
+				fallback: key,
+				flowEmoji,
+				count: 0,
+				mine: false,
+				mineEventId: null
+			};
 			entry.count += 1;
 			if (selfId && event.getSender?.() === selfId) {
 				entry.mine = true;
 				entry.mineEventId = event.getId?.() ?? entry.mineEventId;
 			}
-			byKey.set(key, entry);
+			byKey.set(effectiveKey, entry);
 		};
 		const sorted = relations.getSortedAnnotationsByKey?.();
 		if (sorted) {
-			for (const [key, events] of sorted) {
+			for (const [, events] of sorted) {
 				// The SDK never prunes a key from sortedAnnotationsByKey
 				// when its last reaction is removed/redacted: the set is
 				// left empty, and must not render as a pill with count 0.
 				if (!events?.size) continue;
-				byKey.set(key, { key, count: events.size, mine: false, mineEventId: null });
-				for (const event of events) {
-					if (selfId && event.getSender?.() === selfId) {
-						const entry = byKey.get(key);
-						entry.mine = true;
-						entry.mineEventId = event.getId?.() ?? entry.mineEventId;
-					}
-				}
+				for (const event of events) add(event);
 			}
 		} else {
 			for (const event of relations.getRelations?.() ?? []) add(event);
