@@ -4,6 +4,7 @@ import { BlockList, isIP } from "node:net";
 
 import { ErrorCode } from "../../shared/error.ts";
 
+import { configuration } from "../config.ts";
 import { ErrorResponse } from "./route.ts";
 
 const blockedIpv4 = new BlockList();
@@ -41,6 +42,26 @@ blockedIpv6.addSubnet("fec0::", 10, "ipv6");
 blockedIpv6.addSubnet("ff00::", 8, "ipv6");
 
 export class Network {
+	// Races a promise against a timeout. The losing promise keeps running
+	// but its later rejection is swallowed so it cannot surface as an
+	// unhandled rejection.
+	static async withTimeout<T>(promise: Promise<T>, timeoutMilliseconds: number): Promise<T> {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+
+		try {
+			return await Promise.race([
+				promise,
+				new Promise<never>((_resolve, reject) => {
+					timer = setTimeout(() => reject(new Error("Timed out.")), timeoutMilliseconds);
+				})
+			]);
+		} finally {
+			if (timer !== undefined) clearTimeout(timer);
+
+			promise.catch(() => undefined);
+		}
+	};
+
 	static normalizeHostname(hostname: string): string {
 		return hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
 	};
@@ -95,10 +116,13 @@ export class Network {
 		let addresses: LookupAddress[];
 
 		try {
-			addresses = await lookup(hostname, {
+			// dns.lookup has no timeout of its own: a resolver that drops
+			// packets would otherwise stall federation requests (and join
+			// signature verification for unknown member servers) forever.
+			addresses = await Network.withTimeout(lookup(hostname, {
 				all: true,
 				verbatim: true
-			});
+			}), configuration.federation.discoveryTimeoutMilliseconds);
 		} catch (error) {
 			throw new ErrorResponse(`Could not resolve the ${context} host.`, {
 				errcode: ErrorCode.NotFound,

@@ -1,10 +1,11 @@
 import { ErrorCode } from "../../shared/error.ts";
 
 import { configuration } from "../config.ts";
-import { changeNotifier } from "../lib/change-notifier.ts";
 import { database } from "../lib/database.ts";
 import { parseStoredJsonObject } from "../lib/json.ts";
 import { ErrorResponse } from "../lib/route.ts";
+
+import { RoomAccountData } from "./room-account-data.ts";
 
 interface TagRow {
 	tag: string;
@@ -32,25 +33,39 @@ export class Tag {
 	static set(userIdentifier: string, roomIdentifier: string, tag: string, content: Record<string, unknown>): void {
 		Tag.validate(tag);
 
-		database.connection.prepare(`
-			INSERT INTO room_tags (user_identifier, room_identifier, tag, content)
-			VALUES (?, ?, ?, ?)
-			ON CONFLICT (user_identifier, room_identifier, tag) DO UPDATE SET
-				content = excluded.content
-		`).run(userIdentifier, roomIdentifier, tag, JSON.stringify(content));
+		database.transaction(() => {
+			database.connection.prepare(`
+				INSERT INTO room_tags (user_identifier, room_identifier, tag, content)
+				VALUES (?, ?, ?, ?)
+				ON CONFLICT (user_identifier, room_identifier, tag) DO UPDATE SET
+					content = excluded.content
+			`).run(userIdentifier, roomIdentifier, tag, JSON.stringify(content));
 
-		changeNotifier.notify();
+			Tag.syncAccountData(userIdentifier, roomIdentifier);
+		});
 	};
 
 	static delete(userIdentifier: string, roomIdentifier: string, tag: string): void {
 		Tag.validate(tag);
 
-		database.connection.prepare(`
-			DELETE FROM room_tags
-			WHERE user_identifier = ? AND room_identifier = ? AND tag = ?
-		`).run(userIdentifier, roomIdentifier, tag);
+		database.transaction(() => {
+			database.connection.prepare(`
+				DELETE FROM room_tags
+				WHERE user_identifier = ? AND room_identifier = ? AND tag = ?
+			`).run(userIdentifier, roomIdentifier, tag);
 
-		changeNotifier.notify();
+			Tag.syncAccountData(userIdentifier, roomIdentifier);
+		});
+	};
+
+	// Classic /sync only emits room account data, so mirror the canonical room_tags
+	// into an "m.tag" room account data event (with its own stream ordering, which
+	// also covers deletion via an empty tags object). Sliding sync filters "m.tag"
+	// out of room account data and synthesizes it from room_tags instead.
+	private static syncAccountData(userIdentifier: string, roomIdentifier: string): void {
+		RoomAccountData.set(userIdentifier, roomIdentifier, "m.tag", {
+			tags: Tag.list(userIdentifier, roomIdentifier)
+		});
 	};
 
 	static validate(value: unknown): string {

@@ -1272,7 +1272,13 @@ export class Federation {
 
 		const event = Federation.completeJoinEvent(template as Record<string, unknown>, roomIdentifier, user.userIdentifier, roomVersion);
 		const eventIdentifier = Event.computeReferenceHash(event, roomVersion);
-		const sendJoin = await Federation.request(targetServer, "PUT", `/_matrix/federation/v2/send_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(eventIdentifier)}?omit_members=false`, event);
+		// omit_members=true keeps responses for huge rooms manageable: with
+		// every member event included, a room such as #community:matrix.org
+		// (~37k members) makes the client wait on tens of thousands of
+		// signature checks and ingests before the join even answers. The
+		// missing state is backfilled in the background instead (see
+		// ingestJoinResponse).
+		const sendJoin = await Federation.request(targetServer, "PUT", `/_matrix/federation/v2/send_join/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(eventIdentifier)}?omit_members=true`, event);
 
 		// Only persist the remote room once the resident server accepted the join.
 		if (!existingRoom) Room.createRemote(roomIdentifier, user.userIdentifier, roomVersion, Date.now(), targetServer);
@@ -1754,7 +1760,8 @@ export class Federation {
 
 		const ingestBatch = async (events: Record<string, unknown>[]): Promise<void> => {
 			const sorted = Federation.topologicalSort(events, roomVersion);
-			const candidates = sorted.filter((event) => Federation.belongsToRoom(event, roomIdentifier, roomVersion));
+			const candidates = sorted.filter((event) => Federation.belongsToRoom(event, roomIdentifier, roomVersion)
+				&& !Event.findAny(Federation.eventIdentifierOf(event, roomVersion)));
 			// Signature checks (key fetches) dominate on large rooms; verify
 			// them concurrently, then ingest in topological order below.
 			const verified = await Federation.verifyEventsInParallel(candidates, async (event) => {
@@ -1786,7 +1793,6 @@ export class Federation {
 		};
 
 		await ingestBatch(authChain);
-		await ingestBatch(state);
 
 		if (!Event.state(roomIdentifier).has(Event.stateIdentifier("m.room.create", ""))) throw new ErrorResponse("The remote join response is missing the room create event.", {
 			errcode: ErrorCode.Forbidden
@@ -1820,6 +1826,43 @@ export class Federation {
 			relay: false,
 			origin: serverName
 		});
+
+		// The join itself is usable as soon as the auth chain and our own
+		// membership are ingested. The rest of the state (every other member
+		// on large rooms, plus name/topic/...) follows in the background so
+		// the client is not left waiting on tens of thousands of signature
+		// checks and ingests for a single HTTP response.
+		void Federation.ingestJoinStateInBackground(serverName, roomIdentifier, state, returnedEvent, roomVersion, ingestBatch)
+			.catch((error: unknown) => {
+				federationLogger.warn(`Could not backfill the state of "${roomIdentifier}" after joining:`, error);
+			});
+	};
+
+	private static async ingestJoinStateInBackground(
+		serverName: string,
+		roomIdentifier: string,
+		state: readonly Record<string, unknown>[],
+		joinEvent: Record<string, unknown>,
+		roomVersion: string,
+		ingestBatch: (events: Record<string, unknown>[]) => Promise<void>
+	): Promise<void> {
+		if (state.length > 0) await ingestBatch([...state]);
+
+		// The resident server honoured omit_members (or returned no member
+		// state at all): fetch the full state snapshot at our join event so
+		// the member list eventually matches a classic join. Servers that
+		// ignored omit_members already delivered it above.
+		const stateHasOtherMembers = state.some((event) => event.type === "m.room.member"
+			&& typeof event.state_key === "string"
+			&& event.state_key !== joinEvent.state_key);
+
+		if (stateHasOtherMembers) return;
+
+		const joinEventIdentifier = Federation.eventIdentifierOf(joinEvent, roomVersion);
+		const response = await Federation.request(serverName, "GET", `/_matrix/federation/v1/state/${encodeURIComponent(roomIdentifier)}?eventId=${encodeURIComponent(joinEventIdentifier)}`);
+
+		await ingestBatch(Federation.readPduArray(response.auth_chain));
+		await ingestBatch(Federation.readPduArray(response.state));
 	};
 
 	private static async resolveTarget(serverName: string): Promise<CachedBaseUrl> {
@@ -1877,7 +1920,9 @@ export class Federation {
 			let records: Awaited<ReturnType<typeof resolveSrv>>;
 
 			try {
-				records = await resolveSrv(`${service}.${hostname}`);
+				// resolveSrv has no timeout option; bound it like the other
+				// discovery steps so a dead resolver cannot stall a join.
+				records = await Network.withTimeout(resolveSrv(`${service}.${hostname}`), configuration.federation.discoveryTimeoutMilliseconds);
 			} catch (error) {
 				federationLogger.debug(`No ${service} SRV record for "${hostname}":`, error);
 
@@ -2037,20 +2082,64 @@ export class Federation {
 			return leftIdentifier < rightIdentifier ? -1 : leftIdentifier > rightIdentifier ? 1 : 0;
 		};
 
+		// Binary heap over `compare`: re-sorting the ready set on every pop
+		// is O(n^2 log n) and synchronously stalls the process on the member
+		// events of a large room's state snapshot.
 		const ready: string[] = [];
 
+		const heapPush = (identifier: string): void => {
+			ready.push(identifier);
+			let index = ready.length - 1;
+
+			while (index > 0) {
+				const parent = Math.floor((index - 1) / 2);
+
+				if (compare(ready[index]!, ready[parent]!) >= 0) break;
+
+				[ready[index], ready[parent]] = [ready[parent]!, ready[index]!];
+				index = parent;
+			}
+		};
+
+		const heapPop = (): string | undefined => {
+			const top = ready[0];
+
+			if (top === undefined) return undefined;
+
+			const last = ready.pop();
+
+			if (last === undefined || ready.length === 0) return top;
+
+			ready[0] = last;
+
+			let index = 0;
+
+			for (;;) {
+				const left = index * 2 + 1;
+				const right = left + 1;
+				let smallest = index;
+
+				if (left < ready.length && compare(ready[left]!, ready[smallest]!) < 0) smallest = left;
+				if (right < ready.length && compare(ready[right]!, ready[smallest]!) < 0) smallest = right;
+				if (smallest === index) break;
+
+				[ready[index], ready[smallest]] = [ready[smallest]!, ready[index]!];
+				index = smallest;
+			}
+
+			return top;
+		};
+
 		for (const [identifier, degree] of inDegree) {
-			if (degree === 0) ready.push(identifier);
+			if (degree === 0) heapPush(identifier);
 		}
 
 		const ordered: Record<string, unknown>[] = [];
 
-		while (ready.length > 0) {
-			ready.sort(compare);
+		for (;;) {
+			const identifier = heapPop();
 
-			const identifier = ready.shift();
-
-			if (identifier === undefined) continue;
+			if (identifier === undefined) break;
 
 			const event = byIdentifier.get(identifier);
 
@@ -2061,7 +2150,7 @@ export class Federation {
 
 				inDegree.set(dependent, nextDegree);
 
-				if (nextDegree === 0) ready.push(dependent);
+				if (nextDegree === 0) heapPush(dependent);
 			}
 		}
 

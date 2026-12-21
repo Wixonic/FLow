@@ -356,6 +356,93 @@ test("account data is stored per user and streamed through sync", async () => {
 	assert.ok(!otherSync.account_data.events.some((event: any) => event.type === "m.direct"));
 });
 
+test("room tags appear as m.tag in classic sync", async () => {
+	const creator = await registerUser("tag-sync");
+	const roomId = await createRoom(creator, {
+		name: "Tagged room"
+	});
+	const sectionTag = "element.io.section.0f38d7ac-4c6d-4c1a-ae4b-df043c5ba246";
+	const tagEvents = (body: any): any[] => (body.rooms.join[roomId]?.account_data.events ?? []).filter((event: any) => event.type === "m.tag");
+
+	const initial = await sync(creator);
+	assert.deepEqual(tagEvents(initial), []);
+
+	const favourite = await requestJson("PUT", `/_matrix/client/v3/user/${encodeURIComponent(creator.userId)}/rooms/${encodeURIComponent(roomId)}/tags/m.favourite`, {
+		token: creator.accessToken,
+		body: {
+			order: 0.5
+		}
+	});
+	assert.equal(favourite.status, 200);
+
+	const section = await requestJson("PUT", `/_matrix/client/v3/user/${encodeURIComponent(creator.userId)}/rooms/${encodeURIComponent(roomId)}/tags/${encodeURIComponent(sectionTag)}`, {
+		token: creator.accessToken,
+		body: {}
+	});
+	assert.equal(section.status, 200);
+
+	const tagged = await sync(creator, `?since=${initial.next_batch}`);
+	assert.deepEqual(tagEvents(tagged), [{
+		type: "m.tag",
+		content: {
+			tags: {
+				"m.favourite": {
+					order: 0.5
+				},
+				[sectionTag]: {}
+			}
+		}
+	}]);
+
+	const removedFavourite = await requestJson("DELETE", `/_matrix/client/v3/user/${encodeURIComponent(creator.userId)}/rooms/${encodeURIComponent(roomId)}/tags/m.favourite`, {
+		token: creator.accessToken
+	});
+	assert.equal(removedFavourite.status, 200);
+
+	const afterRemoval = await sync(creator, `?since=${tagged.next_batch}`);
+	assert.deepEqual(tagEvents(afterRemoval), [{
+		type: "m.tag",
+		content: {
+			tags: {
+				[sectionTag]: {}
+			}
+		}
+	}]);
+
+	const removedSection = await requestJson("DELETE", `/_matrix/client/v3/user/${encodeURIComponent(creator.userId)}/rooms/${encodeURIComponent(roomId)}/tags/${encodeURIComponent(sectionTag)}`, {
+		token: creator.accessToken
+	});
+	assert.equal(removedSection.status, 200);
+
+	const untagged = await sync(creator, `?since=${afterRemoval.next_batch}`);
+	assert.deepEqual(tagEvents(untagged), [{
+		type: "m.tag",
+		content: {
+			tags: {}
+		}
+	}]);
+
+	const restored = await requestJson("PUT", `/_matrix/client/v3/user/${encodeURIComponent(creator.userId)}/rooms/${encodeURIComponent(roomId)}/tags/m.favourite`, {
+		token: creator.accessToken,
+		body: {
+			order: 0.5
+		}
+	});
+	assert.equal(restored.status, 200);
+
+	const freshInitial = await sync(creator);
+	assert.deepEqual(tagEvents(freshInitial), [{
+		type: "m.tag",
+		content: {
+			tags: {
+				"m.favourite": {
+					order: 0.5
+				}
+			}
+		}
+	}]);
+});
+
 test("redacted events and encrypted messages are reflected in sync", async () => {
 	const creator = await registerUser("redacted-sync");
 	const member = await registerUser("redacted-member");
