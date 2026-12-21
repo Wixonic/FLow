@@ -248,14 +248,14 @@ const formatDiscordText = (ctx: BridgeContext, message: Message): FormattedText 
 	let body = message.content;
 	let html = escapeHtml(body);
 
-	// User mentions -> Matrix mentions of the ghost user.
+	// User mentions -> Matrix mentions of the ghost user or system bot.
 	body = body.replace(/<@!?(\d+)>/g, (whole, id: string) => {
 		void whole;
-		return ghostUserId(ctx, id);
+		return id === ctx.discord.user?.id ? ctx.config.systemUserId : ghostUserId(ctx, id);
 	});
 	html = html.replace(/&lt;@!?(\d+)&gt;/g, (_whole, id: string) => {
-		const ghost = ghostUserId(ctx, id);
-		return `<a href="https://matrix.to/#/${encodeURIComponent(ghost)}">${escapeHtml(ghost)}</a>`;
+		const targetId = id === ctx.discord.user?.id ? ctx.config.systemUserId : ghostUserId(ctx, id);
+		return `<a href="https://matrix.to/#/${encodeURIComponent(targetId)}">${escapeHtml(targetId)}</a>`;
 	});
 
 	// Channel mentions -> #name, linked to the Matrix room this
@@ -300,8 +300,8 @@ const formatDiscordText = (ctx: BridgeContext, message: Message): FormattedText 
 	html = html.replace(/&lt;(a)?:(\w+):\d+&gt;/g, ":$2:");
 
 	const mentionedUserIds = [...message.mentions.users.keys()]
-		.filter((id) => id !== message.author.id && id !== ctx.discord.user?.id)
-		.map((id) => ghostUserId(ctx, id));
+		.filter((id) => id !== message.author.id)
+		.map((id) => (id === ctx.discord.user?.id ? ctx.config.systemUserId : ghostUserId(ctx, id)));
 
 	return {
 		body,
@@ -879,12 +879,13 @@ const channelForRoomTarget = async (ctx: BridgeContext, target: string): Promise
 	return ctx.db.getByMatrixRoom(roomId)?.discord_channel_id;
 };
 
-const matrixUserToDiscord = (userId: string): string => {
+const matrixUserToDiscord = (ctx: BridgeContext, userId: string): string => {
+	if (userId === ctx.config.systemUserId && ctx.discord.user?.id) return `<@${ctx.discord.user.id}>`;
+
 	const ghost = /^@_discord_(\d+):/.exec(userId);
 	if (ghost) return `<@${ghost[1] ?? ""}>`;
 
-	const localpart = /^@([\w.-]+):/.exec(userId)?.[1];
-	return localpart ? `@${localpart}` : userId;
+	return userId;
 };
 
 const matrixHtmlToDiscord = async (ctx: BridgeContext, html: string): Promise<string> => {
@@ -913,14 +914,14 @@ const matrixHtmlToDiscord = async (ctx: BridgeContext, html: string): Promise<st
 		const text = decodeHtmlEntities(stripHtmlTags(inner)).trim();
 		const target = matrixToTarget(href);
 
-		if (target?.startsWith("@")) return matrixUserToDiscord(target);
+		if (target?.startsWith("@")) return stash(matrixUserToDiscord(ctx, target));
 		if (target?.startsWith("!")) {
 			const channelId = ctx.db.getByMatrixRoom(target)?.discord_channel_id;
-			return channelId ? `<#${channelId}>` : text || target;
+			return stash(channelId ? `<#${channelId}>` : text || target);
 		}
 		if (target?.startsWith("#")) {
 			const channelId = aliasChannels.get(target);
-			return channelId ? `<#${channelId}>` : text || target;
+			return stash(channelId ? `<#${channelId}>` : text || target);
 		}
 		if (href.startsWith("mailto:")) return text || href.slice("mailto:".length);
 		return text === "" || text === href ? href : `[${text}](${href})`;
@@ -964,7 +965,7 @@ const matrixPlainToDiscord = async (ctx: BridgeContext, body: string): Promise<s
 		if (channelId) text = text.replaceAll(alias, `<#${channelId}>`);
 	}
 
-	return text.replace(/(?<![\w.-])@(_discord_(\d+)|([\w.-]+)):[\w.-]+/g, (whole, _ghost: string, ghostId: string | undefined, localpart: string | undefined) => ghostId ? `<@${ghostId}>` : `@${localpart ?? whole}`);
+	return text.replace(/(?<![\w.-])@(?:_discord_\d+|[\w.-]+):[\w.-]+/g, (whole) => matrixUserToDiscord(ctx, whole));
 };
 
 const matrixContentToDiscordText = async (ctx: BridgeContext, content: Record<string, any>): Promise<string> => {
@@ -1018,7 +1019,7 @@ export const matrixMessageToDiscord = async (
 			content: text === "" ? undefined : `**${profile.displayName}** : ${text}`,
 			files: withFile ? [makeFile()].filter((entry): entry is AttachmentBuilder => entry !== undefined) : undefined,
 			...(replyReference ? { reply: { messageReference: replyReference.discord_message_id } } : {}),
-			allowedMentions: { parse: [] }
+			allowedMentions: { parse: ["users"] }
 		});
 	};
 
