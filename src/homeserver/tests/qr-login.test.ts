@@ -77,6 +77,10 @@ test("rendezvous channel lifecycle follows the MSC4108 session protocol", async 
 	const etag = created.headers.get("etag");
 	assert.ok(etag);
 	assert.ok(created.headers.get("expires"));
+	// Cross-origin clients (Element Desktop) cannot read ETag/Expires
+	// unless they are explicitly exposed; without this the MSC4108
+	// client cancels the channel (ETagMissing) right after creating it.
+	assert.equal(created.headers.get("access-control-expose-headers"), "etag, expires");
 
 	const unchanged = await request("GET", new URL(url).pathname, {
 		headers: { "if-none-match": etag as string }
@@ -86,6 +90,7 @@ test("rendezvous channel lifecycle follows the MSC4108 session protocol", async 
 	const read = await request("GET", new URL(url).pathname);
 	assert.equal(read.status, 200);
 	assert.equal(read.headers.get("content-type"), "text/plain");
+	assert.equal(read.headers.get("access-control-expose-headers"), "etag, expires");
 	assert.equal(await read.text(), "first-payload");
 
 	const conflict = await request("PUT", new URL(url).pathname, {
@@ -99,6 +104,7 @@ test("rendezvous channel lifecycle follows the MSC4108 session protocol", async 
 		headers: { "content-type": "text/plain", "if-match": etag as string }
 	});
 	assert.equal(written.status, 200);
+	assert.equal(written.headers.get("access-control-expose-headers"), "etag, expires");
 	const newEtag = written.headers.get("etag");
 	assert.ok(newEtag && newEtag !== etag);
 

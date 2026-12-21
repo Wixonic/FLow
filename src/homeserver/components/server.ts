@@ -1149,7 +1149,8 @@ export class Server extends BaseComponent {
 		}, {
 			headers: {
 				etag: channel.etag,
-				expires: new Date(channel.expiresAt).toUTCString()
+				expires: new Date(channel.expiresAt).toUTCString(),
+				"access-control-expose-headers": "etag, expires"
 			}
 		});
 	};
@@ -1162,7 +1163,8 @@ export class Server extends BaseComponent {
 			status: HTTPCode.OK.Status,
 			headers: {
 				etag: channel.etag,
-				expires: new Date(channel.expiresAt).toUTCString()
+				expires: new Date(channel.expiresAt).toUTCString(),
+				"access-control-expose-headers": "etag, expires"
 			}
 		});
 	};
@@ -1177,7 +1179,8 @@ export class Server extends BaseComponent {
 		if (request.headers.get("if-none-match") === channel.etag) return new Response(null, {
 			status: HTTPCode.NotModified.Status,
 			headers: {
-				etag: channel.etag
+				etag: channel.etag,
+				"access-control-expose-headers": "etag, expires"
 			}
 		});
 
@@ -1185,7 +1188,8 @@ export class Server extends BaseComponent {
 			headers: {
 				"content-type": "text/plain",
 				etag: channel.etag,
-				expires: new Date(channel.expiresAt).toUTCString()
+				expires: new Date(channel.expiresAt).toUTCString(),
+				"access-control-expose-headers": "etag, expires"
 			}
 		});
 	};
