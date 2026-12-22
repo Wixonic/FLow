@@ -182,7 +182,7 @@
 	border: var(--line);
 	border-radius: var(--radius-md);
 	margin-top: 4px;
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .message .message-image {
@@ -238,7 +238,7 @@
 	border: var(--line);
 	border-radius: var(--radius-md);
 	margin-top: 4px;
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .media-video-stage {
@@ -310,7 +310,7 @@
 	color: hsla(var(--text), 68%);
 	white-space: nowrap;
 	text-overflow: ellipsis;
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .media-icon-btn {
@@ -390,7 +390,7 @@
 	font-weight: 600;
 	white-space: nowrap;
 	text-overflow: ellipsis;
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .media-audio-bar {
@@ -401,7 +401,7 @@
 	background: hsla(var(--text), 14%);
 	border-radius: 999px;
 	cursor: pointer;
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .media-audio-bar.waveform {
@@ -481,7 +481,7 @@
 	background: #000;
 	border: var(--line);
 	border-radius: var(--radius-md);
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .link-embed[hidden] {
@@ -907,7 +907,7 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 /* Jump-to-message flash (reply click, room.js). */
@@ -1049,7 +1049,7 @@
 	font-weight: 700;
 	line-height: 1.25;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .file-card-filename {
@@ -1058,7 +1058,7 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .file-card-size {
@@ -1082,7 +1082,7 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .file-card-foot {

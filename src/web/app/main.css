@@ -10,7 +10,6 @@
 
 .flow-app {
 	--background: 225, 0%, 0%;
-	/* Single near-black surface tint instead of the old #1f2023 patchwork. */
 	--background-front: 225, 6%, 5%;
 
 	--text: 0, 0%, 100%;
@@ -23,24 +22,20 @@
 	--line: 1px solid hsla(var(--text), 10%);
 	--line-strong: 1px solid hsla(var(--text), 18%);
 
-	/* Typography frozen here so FLow stops silently inheriting the
-	   host Website's stack; no new webfont is downloaded. */
 	font-family: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
 	--font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 
-	/* Obsidian Precision radius scale: 4 / 6 / 8 / 10px. */
 	--radius-xs: 0.25rem;
 	--radius-sm: 0.375rem;
 	--radius-md: 0.5rem;
 	--radius-lg: 0.625rem;
 
-	/* Obsidian Precision layout metrics (match docs/design-mockup.html). */
 	--titlebar-height: 2.125rem;
 	--room-header-height: 2.375rem;
 	--rail-width: 3.5rem;
 	--room-list-width: 14rem;
 	--members-width: 13.125rem;
-	/* The pill spans the rail + room list with symmetric 0.5rem insets. */
+
 	--you-bar-width: calc(var(--rail-width) + var(--room-list-width) - 1rem);
 	--you-bar-height: 3.25rem;
 
@@ -50,7 +45,7 @@
 	background: hsl(var(--background));
 	color: hsl(var(--text));
 
-	overflow: hidden;
+	overflow: clip;
 
 	-webkit-user-select: none;
 	user-select: none;
@@ -65,12 +60,6 @@
 
 	box-sizing: border-box;
 
-	/* Clip, not hidden: overflow:hidden makes every element a scroll
-	   container, which traps wheel scrolling over avatars/headers in
-	   WebKit-based browsers (Orion). overflow:clip clips identically
-	   without creating a scroll container, so the wheel always chains
-	   to the real scroller. Definitive fix for avatar scroll traps. */
-	overflow: hidden;
 	overflow: clip;
 	scrollbar-width: thin;
 	scrollbar-color: hsla(var(--text), 18%) transparent;
@@ -95,8 +84,6 @@
 	outline-offset: 2px;
 }
 
-/* Inputs never show an outline outside the field: they accentuate
-   their own border on focus instead (per-component rules). */
 .flow-app input:focus-visible,
 .flow-app textarea:focus-visible {
 	outline: none;
@@ -119,9 +106,6 @@
 }
 
 
-/* Avatars must never trap wheel scrolling (see overflow:clip above),
-   but the fallback still clips its image to the circle: overflow:clip
-   does that without becoming a scroll container. */
 .flow-app .avatar {
 	overflow: visible;
 }
@@ -162,8 +146,6 @@
 	width: 100%;
 	height: 100%;
 
-	/* Transparent by default: the coloured background is only set
-	   inline when the initials fallback is actually shown. */
 	background: transparent;
 
 	font-weight: 700;
@@ -184,11 +166,6 @@
 }
 
 
-/* Presence indicators: 11px (13px on large avatars via --dot-size),
-   centred on the avatar circle edge at 45 degrees (14.6% of the avatar
-   size from each edge, for every avatar size). The avatar is cut out
-   under the dot with a mask instead of a painted backing ring, so the
-   page shows through the notch. */
 .flow-app .avatar {
 	--dot-size: 11px;
 	--dot-hole: 7px;
@@ -213,7 +190,6 @@
 }
 
 
-/* Only the self indicator (you-bar) gets the calm green pulse. */
 .flow-app .presence.online {
 	background: #3fb950;
 }
@@ -229,21 +205,34 @@
 }
 
 @keyframes flow-presence-pulse {
-	0% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0.35); }
-	70% { box-shadow: 0 0 0 6px rgba(63, 185, 80, 0); }
-	100% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0); }
+	0% {
+		box-shadow: 0 0 0 0 rgba(63, 185, 80, 0.35);
+	}
+
+	70% {
+		box-shadow: 0 0 0 6px rgba(63, 185, 80, 0);
+	}
+
+	100% {
+		box-shadow: 0 0 0 0 rgba(63, 185, 80, 0);
+	}
 }
 
 @keyframes flow-presence-live {
-	0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.45); }
-	70% { box-shadow: 0 0 0 7px rgba(229, 72, 77, 0); }
-	100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); }
+	0% {
+		box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.45);
+	}
+
+	70% {
+		box-shadow: 0 0 0 7px rgba(229, 72, 77, 0);
+	}
+
+	100% {
+		box-shadow: 0 0 0 0 rgba(229, 72, 77, 0);
+	}
 }
 
 
-/* Idle: a yellow crescent alone on transparent (svg injected by
-   presenceDot in user.js). Same footprint as every other dot; the
-   tightened viewBox thickens the crescent instead of enlarging it. */
 .flow-app .presence.unavailable {
 	background: transparent;
 }
@@ -257,9 +246,6 @@
 	fill: #f5b83d;
 }
 
-/* Busy: solid red disc, bar cut through it as a transparent mask slot
-   with square ends, contained inside the disc (two band gradients
-   unioned: visible everywhere except the centre rectangle). */
 .flow-app .presence.busy {
 	background: #e5484d;
 

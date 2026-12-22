@@ -20,9 +20,7 @@
 
 	box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.85);
 
-	/* Nothing may spill outside the pill: long names/handles ellipsize
-	   inside the text column instead. */
-	overflow: hidden;
+	overflow: clip;
 
 	padding: 0 0.5rem;
 
@@ -49,8 +47,6 @@
 
 	display: grid;
 	grid-template-columns: 1fr;
-	/* Natural text rows, centred as a block: the name never touches the
-	   pill border and the handle never spills below it. */
 	grid-template-rows: auto auto;
 	align-content: center;
 	row-gap: 1px;
@@ -58,8 +54,6 @@
 	width: 100%;
 	height: 100%;
 
-	/* minmax(0,...) track above + min-width:0 here let long names
-	   ellipsize instead of running under the settings button. */
 	min-width: 0;
 
 	margin-left: 0;
@@ -76,7 +70,7 @@
 
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .you-bar .state .status {
@@ -90,7 +84,7 @@
 
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .you-bar .toolbar {

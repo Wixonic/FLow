@@ -89,7 +89,7 @@
 
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .room-container .header .separator {
@@ -107,7 +107,7 @@
 
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 /* Members toggle: drawer modes only (tablet/phone). */
@@ -279,7 +279,7 @@
 	border: 1px solid hsla(var(--text), 18%);
 	border-radius: var(--radius-md);
 
-	overflow: hidden;
+	overflow: clip;
 
 	transition: border-color 0.16s ease, background 0.16s ease;
 }
@@ -340,7 +340,7 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .room-container .actionbar .composer-bar-cancel,

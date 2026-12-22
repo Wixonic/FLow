@@ -215,7 +215,7 @@ dialog.media-cache-dialog::backdrop {
 
 	padding: 0;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .media-cache-dialog.settings-dialog[open] {
@@ -366,7 +366,7 @@ dialog.media-cache-dialog::backdrop {
 	border: var(--line);
 	border-radius: var(--radius-md);
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .media-cache-dialog .s-preview-ban {
@@ -419,7 +419,7 @@ dialog.media-cache-dialog::backdrop {
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .media-cache-dialog .s-preview-bio {
@@ -432,7 +432,7 @@ dialog.media-cache-dialog::backdrop {
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 /* Fields. */
@@ -682,7 +682,7 @@ dialog.media-cache-dialog::backdrop {
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .media-cache-dialog .s-foot-actions {
@@ -722,7 +722,7 @@ dialog.media-cache-dialog::backdrop {
 
 	border-radius: 3px;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .media-cache-dialog .quota-bar .pinned {

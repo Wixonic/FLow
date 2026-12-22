@@ -53,7 +53,7 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 
 	pointer-events: none;
 }
@@ -151,7 +151,7 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .titlebar aside.state .server-logo.flow {
@@ -277,7 +277,7 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .faq-panel .faq-close {

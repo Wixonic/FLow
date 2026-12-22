@@ -31,7 +31,7 @@
 	display: grid;
 	grid-template-rows: 1fr;
 
-	overflow: hidden;
+	overflow: clip;
 
 	transition: grid-template-rows 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -109,7 +109,7 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .rooms .section-header>.collapse {
@@ -172,7 +172,7 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .rooms .room>.room-icon {
@@ -307,7 +307,7 @@
 
 	visibility: hidden;
 
-	overflow: hidden;
+	overflow: clip;
 
 	transition: opacity 0.2s ease-in-out, background 0.14s ease, color 0.14s ease, transform 0.2s ease-in-out;
 }
@@ -511,7 +511,7 @@
 	grid-column: 2;
 	white-space: nowrap;
 	text-overflow: ellipsis;
-	overflow: hidden;
+	overflow: clip;
 }
 .flow-app .rooms .space-header-root>.settings {
 	grid-column: 3;

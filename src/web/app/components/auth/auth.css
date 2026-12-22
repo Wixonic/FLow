@@ -124,7 +124,7 @@
 	border: var(--line);
 	border-radius: var(--radius-sm);
 
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .auth-server {
@@ -164,7 +164,7 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 
-	overflow: hidden;
+	overflow: clip;
 
 	transition: background 0.15s ease, color 0.15s ease;
 }
@@ -273,7 +273,7 @@
 	align-items: center;
 
 	min-width: 0;
-	overflow: hidden;
+	overflow: clip;
 
 	background: hsla(var(--text), 3%);
 

@@ -154,7 +154,7 @@
 
 .s-dev-name-row strong {
 	white-space: nowrap;
-	overflow: hidden;
+	overflow: clip;
 	text-overflow: ellipsis;
 }
 

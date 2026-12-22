@@ -48,7 +48,7 @@
 	border: var(--line-strong);
 	border-radius: var(--radius-sm);
 	margin: 6px 0;
-	overflow: hidden;
+	overflow: clip;
 }
 
 .flow-app .formatted .code-block-header {

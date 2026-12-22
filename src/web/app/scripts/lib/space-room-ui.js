@@ -802,7 +802,7 @@ export const openExploreRoomsDialog = (client, { onJoined } = {}) => {
 				nameEl.style.fontWeight = "700";
 				nameEl.style.fontSize = "13px";
 				nameEl.style.whiteSpace = "nowrap";
-				nameEl.style.overflow = "hidden";
+				nameEl.style.overflow = "clip";
 				nameEl.style.textOverflow = "ellipsis";
 
 				const serverEl = element("div", "mono", room.room_id.split(":")[1] || "flow.wixonic.fr");
