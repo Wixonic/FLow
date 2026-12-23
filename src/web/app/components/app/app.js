@@ -90,10 +90,12 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 		}
 	};
 
-	// Server indicator (board C0): no sync text; the logo before the
+	// Server indicator (board C0): no sync text; the mark before the
 	// domain carries the state. FLow-ness is probed via the public
 	// /_flow/v1/info marker (endpoint not built yet: until it exists
 	// every server reports as not-FLow, which is the honest answer).
+	// A FLow server shows nothing extra; a non-FLow server gets the
+	// usual tooltip saying some FLow features will not be available.
 	let serverIsFlow = false;
 	let probeDone = false;
 
@@ -110,17 +112,14 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 		state?.classList.toggle("disconnected", disconnected);
 		if (pop) pop.hidden = true; // CSS shows it on hover/focus while disconnected
 
+		const notFlow = probeDone && !serverIsFlow && !disconnected;
 		if (logo) {
 			logo.classList.toggle("flow", serverIsFlow && !disconnected);
-			logo.classList.toggle("notflow", probeDone && !serverIsFlow && !disconnected);
-			logo.setAttribute("aria-disabled", String(!serverIsFlow));
-			logo.title = disconnected
-				? "Disconnected"
-				: serverIsFlow
-					? "FLow server: FLow features"
-					: probeDone
-						? "Not a FLow server"
-						: "FLow";
+			logo.classList.toggle("notflow", notFlow);
+			// Usual tooltip popup (scripts/lib/tooltip.js), bottom
+			// oriented in the markup; no tooltip on a FLow server.
+			if (notFlow) logo.setAttribute("tooltip", "Some FLow features unavailable");
+			else logo.removeAttribute("tooltip");
 		}
 	};
 
@@ -142,29 +141,6 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 		probeDone = true;
 		updateConnectionState();
 	})();
-
-	const faqPanel = container.querySelector("#faq-panel");
-	const faqPath = container.querySelector("#faq-path");
-	if (faqPath && host) faqPath.textContent = `${host}/features • public page, rendered in-app`;
-	const serverLogo = container.querySelector("#server-logo");
-	const faqCloseButton = container.querySelector("#faq-close");
-	const setFaqOpen = (open) => {
-		if (!faqPanel) return;
-		faqPanel.hidden = !open;
-		serverLogo?.setAttribute("aria-expanded", String(open));
-	};
-	const handleServerLogoClick = () => {
-		if (serverIsFlow && faqPanel) setFaqOpen(faqPanel.hidden);
-	};
-	const handleFaqClose = () => setFaqOpen(false);
-	const handleFaqOutsideClick = (event) => {
-		if (!faqPanel || faqPanel.hidden) return;
-		if (!faqPanel.contains(event.target) && !serverLogo?.contains(event.target)) setFaqOpen(false);
-	};
-	serverLogo?.setAttribute("aria-expanded", "false");
-	serverLogo?.addEventListener("click", handleServerLogoClick);
-	faqCloseButton?.addEventListener("click", handleFaqClose);
-	document.addEventListener("pointerdown", handleFaqOutsideClick);
 
 	let railSignature = "";
 	const renderRail = () => {
@@ -234,7 +210,6 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	const handleDrawerEscape = (event) => {
 		if (event.key === "Escape") {
 			closeAllDrawers(container);
-			setFaqOpen(false);
 		}
 	};
 	const drawerBackdrop = container.querySelector(".drawer-backdrop");
@@ -353,10 +328,6 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	return () => {
 		document.removeEventListener("flow:open-dm", handleOpenDm);
 		document.removeEventListener("flow:open-profile-settings", handleOpenProfileSettings);
-		serverLogo?.removeEventListener("click", handleServerLogoClick);
-		faqCloseButton?.removeEventListener("click", handleFaqClose);
-		document.removeEventListener("pointerdown", handleFaqOutsideClick);
-		setFaqOpen(false);
 		roomsToggle?.removeEventListener("click", handleRoomsToggle);
 		drawerBackdrop?.removeEventListener("click", handleDrawerBackdrop);
 		document.removeEventListener("keydown", handleDrawerEscape);

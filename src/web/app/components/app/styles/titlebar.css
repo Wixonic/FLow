@@ -79,10 +79,10 @@
 	overflow: visible;
 }
 
-/* Server indicator (Obsidian Precision): mark + bullet + hostname in a
-   subtle bordered button. FLow server opens the features panel, any
-   other server shows an amber mark, disconnected turns red with a
-   hover popover. */
+/* Server indicator (Obsidian Precision): plain mark + bullet +
+   hostname text, not a button. A non-FLow server turns the mark amber
+   and carries the usual tooltip saying some FLow features are
+   unavailable; disconnected turns red with a hover popover. */
 .flow-app .titlebar aside.state .server-logo {
 	display: inline-flex;
 	align-items: center;
@@ -102,21 +102,8 @@
 	font-weight: 400;
 	line-height: 1;
 
-	border: 1px solid transparent;
-	border-radius: var(--radius-xs);
-
 	margin: 0;
 	padding: 2px 6px;
-
-	cursor: default;
-
-	transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-
-.flow-app .titlebar aside.state .server-logo:hover {
-	background: hsla(var(--text), 6%);
-	border-color: hsla(var(--text), 10%);
-	color: hsl(var(--text));
 }
 
 .flow-app .titlebar aside.state .server-logo .mark {
@@ -154,24 +141,12 @@
 	overflow: clip;
 }
 
-.flow-app .titlebar aside.state .server-logo.flow {
-	cursor: pointer;
-}
-
 .flow-app .titlebar aside.state .server-logo.notflow {
 	color: hsla(var(--text), 55%);
-
-	cursor: default;
 }
 
 .flow-app .titlebar aside.state .server-logo.notflow .mark {
 	color: #f59e0b;
-}
-
-.flow-app .titlebar aside.state .server-logo.notflow:hover {
-	background: transparent;
-	border-color: transparent;
-	color: hsla(var(--text), 55%);
 }
 
 .flow-app .titlebar aside.state.disconnected .server-logo {
@@ -179,12 +154,6 @@
 }
 
 .flow-app .titlebar aside.state.disconnected .server-logo .mark {
-	color: #e5484d;
-}
-
-.flow-app .titlebar aside.state.disconnected .server-logo:hover {
-	background: hsla(var(--text), 6%);
-	border-color: hsla(var(--text), 10%);
 	color: #e5484d;
 }
 
@@ -223,132 +192,6 @@
 .flow-app .titlebar aside.state.disconnected:hover .disconnect-pop,
 .flow-app .titlebar aside.state.disconnected:focus-within .disconnect-pop {
 	display: block;
-}
-
-/* FAQ panel: same content as the public /features page, in-app. */
-.flow-app .faq-panel {
-	position: fixed;
-	top: calc(var(--titlebar-height) + 0.5rem);
-	right: 0.75rem;
-
-	width: min(26.25rem, calc(100% - 1.5rem));
-
-	background: hsl(var(--background));
-
-	border: var(--line-strong);
-	border-radius: var(--radius-lg);
-
-	padding: 14px;
-
-	box-shadow: 0 20px 50px rgba(0, 0, 0, 0.9);
-
-	z-index: 40;
-
-	animation: flow-pop-in 0.18s ease both;
-}
-
-.flow-app .faq-panel[hidden] {
-	display: none;
-}
-
-.flow-app .faq-panel .faq-head {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-
-	padding-bottom: 10px;
-
-	border-bottom: var(--line);
-}
-
-.flow-app .faq-panel .faq-head b {
-	font-size: 0.8125rem;
-}
-
-.flow-app .faq-panel .faq-path {
-	flex: 1;
-	min-width: 0;
-
-	font-family: var(--font-mono);
-	font-size: 10px;
-
-	color: hsla(var(--text), 60%);
-
-	white-space: nowrap;
-	text-overflow: ellipsis;
-
-	overflow: clip;
-}
-
-.flow-app .faq-panel .faq-close {
-	flex: none;
-
-	height: 26px;
-
-	background: transparent;
-
-	color: inherit;
-	font-size: 11px;
-	font-weight: 600;
-
-	border: 1px solid hsla(var(--text), 18%);
-	border-radius: var(--radius-sm);
-
-	margin: 0 0 0 auto;
-	padding: 0 9px;
-
-	cursor: pointer;
-}
-
-.flow-app .faq-panel .faq-close:hover {
-	background: hsla(var(--text), 6%);
-	color: hsl(var(--text));
-	border-color: hsla(var(--text), 38%);
-}
-
-.flow-app .faq-panel .faq-grid {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 8px;
-
-	margin-top: 10px;
-}
-
-.flow-app .faq-panel .faq-card {
-	border: var(--line);
-	border-radius: var(--radius-sm);
-
-	background: hsla(var(--text), 3%);
-
-	padding: 9px 10px;
-}
-
-.flow-app .faq-panel .faq-card b {
-	display: block;
-
-	font-size: 12px;
-
-	margin-bottom: 2px;
-}
-
-.flow-app .faq-panel .faq-card span {
-	display: block;
-
-	font-size: 11px;
-	line-height: 1.35;
-
-	color: hsla(var(--text), 60%);
-}
-
-@keyframes flow-pop-in {
-	from { opacity: 0; transform: translateY(6px) scale(0.98); }
-	to { opacity: 1; transform: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.flow-app .faq-panel {
-		animation: none;
-	}
 }
 
 /* Mobile rooms drawer toggle: hidden on desktop, phone only. */

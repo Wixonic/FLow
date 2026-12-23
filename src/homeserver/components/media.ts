@@ -531,10 +531,13 @@ export class Media {
 			// and the animation is torn apart. Coalesce first; formats
 			// that can only hold one frame (png/jpeg output) then keep
 			// the first composited frame, animated formats (gif/webp)
-			// keep every composited frame. GIF gets -layers Optimize
-			// back into deltas below; WebP does not, because its lossy
-			// blended deltas accumulate visible artefacts over many
-			// frames (full frames tested cleaner and not larger here).
+			// keep every composited frame. GIF uses -layers OptimizeFrame
+			// rather than Optimize because Optimize runs
+			// OptimizeTransparency, which corrupts palettes/alpha on
+			// transparent GIFs resized with -thumbnail. WebP keeps full
+			// frames because its lossy blended deltas accumulate visible
+			// artefacts over many frames (full frames tested cleaner and
+			// not larger here).
 			// Coalescing needs the raised ImageMagick cache limits
 			// (config.ts + policy.xml) for large animations.
 			const preservesAnimation = extension === "gif" || extension === "webp";
@@ -556,7 +559,7 @@ export class Media {
 
 			if (method === "crop") argumentsList.push("-gravity", "center", "-extent", `${width}x${height}`);
 
-			if (extension === "gif") argumentsList.push("-layers", "Optimize");
+			if (extension === "gif") argumentsList.push("-layers", "OptimizeFrame");
 
 			argumentsList.push(
 				"-quality", String(configuration.media.imageQuality),
@@ -1390,9 +1393,11 @@ export class Media {
 			"-resize", `${configuration.media.maximumImageDimension}x${configuration.media.maximumImageDimension}>`
 		);
 
-		// GIF deltas are re-optimised losslessly; WebP keeps full frames
-		// to avoid lossy delta artefacts accumulating (see generateThumbnail).
-		if (contentType === "image/gif") argumentsList.push("-layers", "Optimize");
+		// GIF uses OptimizeFrame instead of Optimize to avoid the
+		// OptimizeTransparency pass corrupting transparent GIF palettes
+		// (see generateThumbnail); WebP keeps full frames to avoid lossy
+		// delta artefacts accumulating.
+		if (contentType === "image/gif") argumentsList.push("-layers", "OptimizeFrame");
 
 		argumentsList.push(
 			"-quality", String(configuration.media.imageQuality),

@@ -5,13 +5,13 @@
 	<h1 class="location">FLow</h1>
 
 	<aside class="state" id="connection-state">
-		<button class="server-logo unknown" id="server-logo" type="button" aria-disabled="true" aria-label="FLow server" title="FLow">
+		<span class="server-logo unknown" id="server-logo" tooltip-orientation="bottom">
 			<span class="mark" aria-hidden="true">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 4h14M5 12h10M5 4v16" /></svg>
 			</span>
 			<span class="sep">•</span>
 			<span class="host" id="server-host">flow.wixonic.fr</span>
-		</button>
+		</span>
 		<div class="disconnect-pop" id="disconnect-pop" hidden>
 			<b>Disconnected</b> from <span id="disconnect-host">flow.wixonic.fr</span>
 			<div class="mono">RETRYING • your messages stay queued</div>
@@ -19,20 +19,6 @@
 	</aside>
 
 </header>
-
-<section class="faq-panel" id="faq-panel" role="dialog" aria-label="FLow features" hidden>
-	<div class="faq-head">
-		<b>FLow features</b>
-		<span class="faq-path mono" id="faq-path">flow.wixonic.fr/features • public page, rendered in-app</span>
-		<button class="faq-close" id="faq-close" type="button">Close</button>
-	</div>
-	<div class="faq-grid">
-		<div class="faq-card"><b>Custom profile</b><span>Name colour, banner, gradient, bio, About &amp; public page.</span></div>
-		<div class="faq-card"><b>Rich presence</b><span>Status states &amp; custom status (activities planned).</span></div>
-		<div class="faq-card"><b>FLow Files (FIFO)</b><span>Large public links, non-bypassable expiry, client re-host.</span></div>
-		<div class="faq-card"><b>FLow AI (soon)</b><span>Private ghost companion, DM space &amp; side panel.</span></div>
-	</div>
-</section>
 
 <nav class="sidebar" aria-label="Spaces">
 
