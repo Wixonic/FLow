@@ -109,6 +109,45 @@ test("internal API provisions system/ghost users and mirrors a message", async (
 	const memberSync = await requestJson("GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/joined_members`, { token: session.accessToken });
 	assert.equal(memberSync.status, 200);
 	assert.ok(memberSync.body.joined[ghost.body.user_id], "ghost should be joined");
+
+	// Changing the ghost profile must refresh its existing membership event,
+	// otherwise clients keep rendering the old (or missing) avatar.
+	const avatarUrl = "mxc://flow.test/ghost-avatar-updated";
+	const updatedGhost = await postJson("/internal/users", {
+		localpart: "_discord_123456789",
+		kind: "ghost",
+		display_name: "Discord User Updated",
+		avatar_url: avatarUrl
+	});
+	assert.equal(updatedGhost.status, 200, JSON.stringify(updatedGhost.body));
+
+	const ghostMember = await requestJson("GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.member/${encodeURIComponent(ghost.body.user_id)}`, {
+		token: session.accessToken
+	});
+	assert.equal(ghostMember.status, 200, JSON.stringify(ghostMember.body));
+	assert.equal(ghostMember.body.avatar_url, avatarUrl);
+	assert.equal(ghostMember.body.displayname, "Discord User Updated");
+
+	// Same propagation for a regular user's profile endpoints.
+	const userAvatar = "mxc://flow.test/user-avatar-updated";
+	const setAvatar = await requestJson("PUT", `/_matrix/client/v3/profile/${encodeURIComponent(session.userId)}/avatar_url`, {
+		token: session.accessToken,
+		body: { avatar_url: userAvatar }
+	});
+	assert.equal(setAvatar.status, 200, JSON.stringify(setAvatar.body));
+
+	const setDisplayName = await requestJson("PUT", `/_matrix/client/v3/profile/${encodeURIComponent(session.userId)}/displayname`, {
+		token: session.accessToken,
+		body: { displayname: "Updated Name" }
+	});
+	assert.equal(setDisplayName.status, 200, JSON.stringify(setDisplayName.body));
+
+	const userMember = await requestJson("GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/m.room.member/${encodeURIComponent(session.userId)}`, {
+		token: session.accessToken
+	});
+	assert.equal(userMember.status, 200, JSON.stringify(userMember.body));
+	assert.equal(userMember.body.avatar_url, userAvatar);
+	assert.equal(userMember.body.displayname, "Updated Name");
 });
 
 test("internal API rejects bad signatures and human impersonation", async () => {

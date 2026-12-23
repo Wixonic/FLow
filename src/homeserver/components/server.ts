@@ -830,7 +830,10 @@ export class Server extends BaseComponent {
 			errcode: ErrorCode.BadJson
 		});
 
-		User.updateDisplayName(client.userIdentifier, User.validateDisplayName(body.displayname));
+		database.transaction(() => {
+			User.updateDisplayName(client.userIdentifier, User.validateDisplayName(body.displayname));
+			Room.updateMemberProfile(User.require(client.userIdentifier));
+		});
 
 		return Response.json({});
 	};
@@ -854,7 +857,10 @@ export class Server extends BaseComponent {
 			errcode: ErrorCode.BadJson
 		});
 
-		User.updateAvatarUrl(client.userIdentifier, User.validateAvatarUrl(body.avatar_url));
+		database.transaction(() => {
+			User.updateAvatarUrl(client.userIdentifier, User.validateAvatarUrl(body.avatar_url));
+			Room.updateMemberProfile(User.require(client.userIdentifier));
+		});
 
 		return Response.json({});
 	};

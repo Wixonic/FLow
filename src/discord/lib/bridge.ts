@@ -976,6 +976,43 @@ const matrixContentToDiscordText = async (ctx: BridgeContext, content: Record<st
 	return matrixPlainToDiscord(ctx, typeof content.body === "string" ? content.body : "");
 };
 
+const escapeDiscordMarkdown = (value: string): string =>
+	value.replace(/([\\`*_~|>\[\]])/g, "\\$1");
+
+// Discord webhooks cannot send native replies (Execute Webhook has no
+// message_reference). Replies still go through the webhook so the
+// message keeps the Matrix sender's name and avatar, with a clickable
+// quote of the original message above the body instead of a bot
+// message prefixed by "**Sender** :".
+const buildDiscordReplyQuote = async (
+	ctx: BridgeContext,
+	channel: TextChannel,
+	link: { guild_id: string; discord_channel_id: string },
+	discordMessageId: string
+): Promise<string> => {
+	const url = `https://discord.com/channels/${link.guild_id}/${link.discord_channel_id}/${discordMessageId}`;
+	const referenced = await channel.messages.fetch(discordMessageId).catch(() => undefined);
+	if (!referenced) return `> ↪ [Message](${url})`;
+
+	let author = referenced.author.globalName ?? referenced.author.username;
+	let body = referenced.cleanContent;
+	const relayed = /^\*\*(.+?)\*\*\s*:\s*([\s\S]*)$/.exec(referenced.content);
+	if (referenced.author.id === ctx.discord.user?.id && relayed) {
+		author = relayed[1] ?? author;
+		body = relayed[2] ?? "";
+	}
+
+	body = body.replace(/\s+/g, " ").trim();
+	if (body === "") {
+		if (referenced.attachments.size > 0) body = "[attachment]";
+		else if (referenced.stickers.size > 0) body = "[sticker]";
+		else body = "[message]";
+	}
+	if (body.length > 120) body = `${body.slice(0, 119).trimEnd()}…`;
+
+	return `> ↪ **${escapeDiscordMarkdown(author.slice(0, 80))}** : [${escapeDiscordMarkdown(body)}](${url})`;
+};
+
 export const matrixMessageToDiscord = async (
 	ctx: BridgeContext,
 	roomId: string,
@@ -996,7 +1033,6 @@ export const matrixMessageToDiscord = async (
 	const senderId = event.sender;
 	const profile = await getSenderProfile(ctx, senderId);
 
-	// Replies go through the bot so Discord threads the message correctly.
 	const replyReference = typeof content["m.relates_to"]?.["m.in_reply_to"]?.event_id === "string"
 		? ctx.db.getByMatrixEvent(content["m.relates_to"]["m.in_reply_to"].event_id)
 		: undefined;
@@ -1006,8 +1042,8 @@ export const matrixMessageToDiscord = async (
 	// For media events the body is the filename, not a caption: only send
 	// it as text when it differs from the attachment name.
 	const caption = file && rawBody === file.name ? "" : rawBody;
-	const chunks = chunkText(caption === "" && file ? "" : caption);
-	const bodies = chunks.length > 0 ? chunks : [""];
+	const baseText = caption === "" && file ? "" : caption;
+	const botBodies = chunkText(baseText);
 
 	// Fresh AttachmentBuilder per attempt: builders carry the explicit
 	// name + content type Discord needs to render images inline, and a
@@ -1025,15 +1061,20 @@ export const matrixMessageToDiscord = async (
 
 	let sentId: string | undefined;
 
-	if (link.webhook_id && link.webhook_token && !replyReference) {
+	if (link.webhook_id && link.webhook_token) {
+		const replyQuote = replyReference
+			? await buildDiscordReplyQuote(ctx, textChannel, link, replyReference.discord_message_id)
+			: "";
+		const webhookText = replyQuote === "" ? baseText : baseText === "" ? replyQuote : `${replyQuote}\n${baseText}`;
+		const webhookBodies = chunkText(webhookText);
 		const webhook = new WebhookClient({ id: link.webhook_id, token: link.webhook_token });
 		const allowRoomPing = rawBody.includes("@room") && await canPingRoom(ctx, roomId, senderId);
 
-		for (let index = 0; index < bodies.length; index++) {
-			const text = bodies[index] ?? "";
+		for (let index = 0; index < webhookBodies.length; index++) {
+			const text = webhookBodies[index] ?? "";
 			try {
 				const sent = await webhook.send({
-					content: text,
+					content: text === "" ? undefined : text,
 					username: profile.displayName.slice(0, 80),
 					avatarURL: profile.avatarUrl,
 					files: index === 0 ? [makeFile()].filter((entry): entry is AttachmentBuilder => entry !== undefined) : undefined,
@@ -1042,13 +1083,16 @@ export const matrixMessageToDiscord = async (
 				if (!sentId) sentId = sent.id;
 			} catch (error) {
 				ctx.logger.warn("Webhook send failed, falling back to the bot:", error);
-				const sent = await sendViaBot(text, index === 0);
+				const fallbackText = index === 0 && replyQuote !== "" && text.startsWith(replyQuote)
+					? text.slice(replyQuote.length).replace(/^\n/, "")
+					: text;
+				const sent = await sendViaBot(fallbackText, index === 0);
 				if (!sentId) sentId = sent.id;
 			}
 		}
 	} else {
-		for (let index = 0; index < bodies.length; index++) {
-			const sent = await sendViaBot(bodies[index] ?? "", index === 0);
+		for (let index = 0; index < botBodies.length; index++) {
+			const sent = await sendViaBot(botBodies[index] ?? "", index === 0);
 			if (!sentId) sentId = sent.id;
 		}
 	}
@@ -1088,8 +1132,14 @@ export const matrixEditToDiscord = async (
 	try {
 		if (link.webhook_id && link.webhook_token && mapped.origin === "matrix") {
 			const webhook = new WebhookClient({ id: link.webhook_id, token: link.webhook_token });
-			await webhook.editMessage(mapped.discord_message_id, { content: text, allowedMentions: { parse: ["users"] } });
-			return;
+			try {
+				await webhook.editMessage(mapped.discord_message_id, { content: text, allowedMentions: { parse: ["users"] } });
+				return;
+			} catch (error) {
+				// Older replies and webhook-failure fallbacks were sent by the
+				// bot, so the webhook cannot edit them; try the bot below.
+				ctx.logger.debug(`Webhook edit failed for ${mapped.discord_message_id}, trying the bot:`, error);
+			}
 		}
 
 		const message = await (channel as TextChannel).messages.fetch(mapped.discord_message_id);

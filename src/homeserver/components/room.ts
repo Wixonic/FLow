@@ -572,6 +572,34 @@ export class Room extends BaseComponent {
 		return rows.map((row) => row.room_identifier);
 	};
 
+	// Profile changes must be reflected in every room's current m.room.member
+	// state: clients read sender names/avatars from that state (and sync only
+	// delivers the change when a new membership event is emitted).
+	static updateMemberProfile(user: User): void {
+		const rows = database.connection.prepare(`
+			SELECT room_identifier, display_name, avatar_url
+			FROM room_members
+			WHERE user_identifier = ? AND membership = 'join'
+			ORDER BY room_identifier
+		`).all(user.userIdentifier) as unknown as Array<{
+			room_identifier: string;
+			display_name: string | null;
+			avatar_url: string | null;
+		}>;
+
+		for (const row of rows) {
+			if (row.display_name === user.displayName && row.avatar_url === user.avatarUrl) continue;
+
+			Event.create({
+				roomIdentifier: row.room_identifier,
+				sender: user.userIdentifier,
+				type: "m.room.member",
+				stateKey: user.userIdentifier,
+				content: Room.membershipContent(user, "join")
+			});
+		}
+	};
+
 	static invitedRoomIdentifiers(userIdentifier: string): string[] {
 		const rows = database.connection.prepare(`
 			SELECT room_identifier

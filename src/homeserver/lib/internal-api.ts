@@ -257,6 +257,7 @@ export class InternalApi {
 			if (kind !== "bot") throw new InternalError("The system user must be a bot.", 400);
 
 			const user = User.ensureSystem(displayName ?? "FLow Bridge", avatarUrl);
+			Room.updateMemberProfile(user);
 
 			if (typeof body.password === "string") {
 				User.validatePassword(body.password);
@@ -269,6 +270,7 @@ export class InternalApi {
 		if (!/^_discord_\d{1,32}$/.test(localpart) || kind !== "ghost") throw new InternalError("Only the system bot and @_discord_* ghosts can be provisioned.", 403);
 
 		const user = User.ensureGhost(localpart, displayName, avatarUrl);
+		Room.updateMemberProfile(user);
 		return { user_id: user.userIdentifier, kind: user.kind };
 	}
 
@@ -359,20 +361,40 @@ export class InternalApi {
 		// Ghosts have no device of their own; the bridge device exists so idempotency transactions satisfy their foreign key.
 		if (!Device.find(user.userIdentifier, bridgeDeviceIdentifier)) Device.upsert(user.userIdentifier, bridgeDeviceIdentifier, "FLow Bridge", Date.now());
 
-		if (Room.membership(roomIdentifier, user.userIdentifier)?.membership === "join") return;
+		const membership = Room.membership(roomIdentifier, user.userIdentifier);
 
-		const content: Record<string, unknown> = { membership: "join" };
-		if (user.displayName !== null) content.displayname = user.displayName;
-		if (user.avatarUrl !== null) content.avatar_url = user.avatarUrl;
+		if (membership?.membership === "join") {
+			// Repair stale ghost membership profiles (e.g. avatars changed before
+			// profile updates were propagated to existing m.room.member events).
+			if (membership.display_name !== user.displayName || membership.avatar_url !== user.avatarUrl) {
+				Event.create({
+					roomIdentifier,
+					sender: user.userIdentifier,
+					type: "m.room.member",
+					stateKey: user.userIdentifier,
+					content: InternalApi.membershipContent(user),
+					bypassAuth: true
+				});
+			}
+
+			return;
+		}
 
 		Event.create({
 			roomIdentifier,
 			sender: user.userIdentifier,
 			type: "m.room.member",
 			stateKey: user.userIdentifier,
-			content,
+			content: InternalApi.membershipContent(user),
 			bypassAuth: true
 		});
+	}
+
+	private static membershipContent(user: User): Record<string, unknown> {
+		const content: Record<string, unknown> = { membership: "join" };
+		if (user.displayName !== null) content.displayname = user.displayName;
+		if (user.avatarUrl !== null) content.avatar_url = user.avatarUrl;
+		return content;
 	}
 
 	private static async ensureJoined(roomIdentifier: string, userIdentifier: string): Promise<void> {
