@@ -7,6 +7,8 @@
 
 @import url("./components/app/app.css");
 @import url("./components/auth/auth.css");
+@import url("./styles/moderation.css");
+@import url("./styles/room-directory.css");
 
 .flow-app {
 	--background: 225, 0%, 0%;
@@ -171,7 +173,7 @@
 	--dot-hole: 7px;
 }
 
-.flow-app .avatar:has(> .presence.online, > .presence.live, > .presence.unavailable, > .presence.busy, > .presence.invisible) .avatar-fallback {
+.flow-app .avatar:has(> .presence.online, > .presence.live, > .presence.dnd, > .presence.unavailable, > .presence.busy, > .presence.invisible) .avatar-fallback {
 	-webkit-mask-image: radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%), transparent 0 var(--dot-hole), #000 calc(var(--dot-hole) + 1px));
 	mask-image: radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%), transparent 0 var(--dot-hole), #000 calc(var(--dot-hole) + 1px));
 }
@@ -244,6 +246,24 @@
 	height: 100%;
 
 	fill: #f5b83d;
+}
+
+.flow-app .presence.dnd {
+	background: #e5484d;
+}
+
+.flow-app .presence.dnd::after {
+	content: "";
+
+	position: absolute;
+	left: 23%;
+	right: 23%;
+	top: 43%;
+
+	height: 14%;
+
+	background: #000;
+	border-radius: 1px;
 }
 
 .flow-app .presence.busy {

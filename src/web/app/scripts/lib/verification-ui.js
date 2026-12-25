@@ -24,13 +24,7 @@ import {
 } from "matrix-js-sdk/lib/crypto-api/verification.js";
 
 import { errorMessage } from "../matrix/client.js";
-
-const element = (tag, className, text) => {
-	const node = document.createElement(tag);
-	if (className) node.classList.add(...className.split(" "));
-	if (text !== undefined) node.textContent = text;
-	return node;
-};
+import { element } from "./element.js";
 
 // Show without removing other dialogs (media-cache-ui's showDialog
 // removes any open one): verification is often started from the
@@ -55,27 +49,27 @@ export const showVerificationDialog = (request, { onDone } = {}) => {
 
 	const dialog = element("dialog", "media-cache-dialog verification-dialog");
 	dialog.append(
-		element("h2", null, "Vérification de l'appareil"),
+		element("h2", null, "Device verification"),
 		element("p", "media-cache-note",
-			"Comparez les symboles affichés ici avec ceux de votre autre session "
-			+ "(Element, mobile…) puis confirmez uniquement s'ils sont identiques.")
+			"Compare the symbols shown here with those on your other session "
+			+ "(Element, mobile…) and confirm only if they are identical.")
 	);
 
 	const content = element("div", "media-cache-controls");
-	const statusText = element("p", "media-cache-note", "En attente de l'autre appareil…");
+	const statusText = element("p", "media-cache-note", "Waiting for the other device…");
 	const sasBox = element("div", "sas-wrap");
 	const errorEl = element("p", "media-cache-error");
 	errorEl.setAttribute("role", "alert");
 	errorEl.hidden = true;
 
 	const actions = element("div", "media-cache-actions");
-	const acceptBtn = element("button", "button media-cache-primary", "Accepter la vérification");
+	const acceptBtn = element("button", "button media-cache-primary", "Accept verification");
 	acceptBtn.type = "button";
 	acceptBtn.hidden = true;
-	const sasBtn = element("button", "button media-cache-primary", "Vérifier par emoji (SAS)");
+	const sasBtn = element("button", "button media-cache-primary", "Verify with emoji");
 	sasBtn.type = "button";
 	sasBtn.hidden = true;
-	const cancelBtn = element("button", "button", "Annuler");
+	const cancelBtn = element("button", "button", "Cancel");
 	cancelBtn.type = "button";
 	actions.append(acceptBtn, sasBtn, cancelBtn);
 	content.append(statusText, sasBox, errorEl, actions);
@@ -94,8 +88,8 @@ export const showVerificationDialog = (request, { onDone } = {}) => {
 		if (finished) return;
 		finished = true;
 		statusText.textContent = ok
-			? "Appareil vérifié avec succès !"
-			: "Vérification annulée.";
+			? "Device verified."
+			: "Verification cancelled.";
 		sasBox.replaceChildren();
 		acceptBtn.hidden = true;
 		sasBtn.hidden = true;
@@ -108,7 +102,7 @@ export const showVerificationDialog = (request, { onDone } = {}) => {
 		sasBox.replaceChildren();
 		const { sas } = callbacks;
 		if (sas?.emoji?.length) {
-			statusText.textContent = "Ces symboles doivent être identiques sur les deux appareils :";
+			statusText.textContent = "These symbols must be identical on both devices:";
 			const emojis = element("div", "sas-emojis");
 			for (const [glyph, name] of sas.emoji) {
 				const col = element("div", "sas-emoji-item");
@@ -120,14 +114,14 @@ export const showVerificationDialog = (request, { onDone } = {}) => {
 			}
 			sasBox.append(emojis);
 		} else if (sas?.decimal?.length) {
-			statusText.textContent = "Ces nombres doivent être identiques sur les deux appareils :";
+			statusText.textContent = "These numbers must be identical on both devices:";
 			sasBox.append(element("p", "sas-decimal mono", sas.decimal.join(" - ")));
 		} else {
-			statusText.textContent = "En attente des symboles de vérification…";
+			statusText.textContent = "Waiting for the verification symbols…";
 		}
 
 		const row = element("div", "media-cache-actions");
-		const matchBtn = element("button", "button media-cache-primary", "Ils correspondent");
+		const matchBtn = element("button", "button media-cache-primary", "They match");
 		matchBtn.type = "button";
 		matchBtn.addEventListener("click", async () => {
 			matchBtn.disabled = true;
@@ -138,7 +132,7 @@ export const showVerificationDialog = (request, { onDone } = {}) => {
 				matchBtn.disabled = false;
 			}
 		});
-		const mismatchBtn = element("button", "button media-cache-danger", "Ne correspondent pas");
+		const mismatchBtn = element("button", "button media-cache-danger", "They don’t match");
 		mismatchBtn.type = "button";
 		mismatchBtn.addEventListener("click", () => {
 			try {
@@ -163,10 +157,10 @@ export const showVerificationDialog = (request, { onDone } = {}) => {
 		verifier.on(VerifierEvent.ShowSas, renderSas);
 		verifier.on(VerifierEvent.ShowReciprocateQr, (qr) => {
 			// The other device scanned our QR code: confirm to complete.
-			statusText.textContent = "L'autre appareil a scanné votre code QR.";
+			statusText.textContent = "The other device scanned your QR code.";
 			sasBox.replaceChildren();
 			const row = element("div", "media-cache-actions");
-			const confirmBtn = element("button", "button media-cache-primary", "Confirmer");
+			const confirmBtn = element("button", "button media-cache-primary", "Confirm");
 			confirmBtn.type = "button";
 			confirmBtn.addEventListener("click", () => qr.confirm());
 			row.append(confirmBtn);
@@ -193,7 +187,7 @@ export const showVerificationDialog = (request, { onDone } = {}) => {
 		if (startingSas || verifier) return;
 		startingSas = true;
 		sasBtn.disabled = true;
-		statusText.textContent = "Démarrage de la vérification par emoji (SAS)…";
+		statusText.textContent = "Starting emoji verification…";
 		try {
 			attachVerifier(await request.startVerification("m.sas.v1"));
 		} catch (startError) {
@@ -211,18 +205,18 @@ export const showVerificationDialog = (request, { onDone } = {}) => {
 			case VerificationPhase.Unsent:
 			case VerificationPhase.Requested:
 				statusText.textContent = request.initiatedByMe
-					? "Vérification envoyée à vos autres appareils. Ouvrez FLow / Element sur l'autre appareil pour accepter."
-					: "Une vérification a été demandée depuis un autre appareil.";
+					? "Verification sent to your other devices. Open FLow or Element there to accept."
+					: "Another device asked for verification.";
 				acceptBtn.hidden = request.initiatedByMe || !canAcceptVerificationRequest(request);
 				break;
 			case VerificationPhase.Ready:
 				if (!verifier) {
-					statusText.textContent = "Appareil prêt. Choisissez la vérification par emoji (SAS) :";
+					statusText.textContent = "Device ready. Start emoji verification:";
 				}
 				break;
 			case VerificationPhase.Started:
 				if (request.verifier) attachVerifier(request.verifier);
-				else statusText.textContent = "Vérification en cours…";
+				else statusText.textContent = "Verification in progress…";
 				break;
 			case VerificationPhase.Cancelled:
 				finish(false);
@@ -297,7 +291,7 @@ export const attachVerificationListeners = (client) => {
 //     (`requestDeviceVerification`).
 export const requestDeviceVerificationFlow = async (client, { deviceId, onDone } = {}) => {
 	const crypto = client?.getCrypto?.();
-	if (!crypto) throw new Error("Chiffrement non disponible.");
+	if (!crypto) throw new Error("Encryption is not available.");
 	const userId = client.getUserId();
 	const request = deviceId && deviceId !== client.getDeviceId()
 		? await crypto.requestDeviceVerification(userId, deviceId)

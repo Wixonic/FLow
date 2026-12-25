@@ -9,13 +9,7 @@
 import { errorMessage, getSecretStorageState, tryUnlockSecretStorageFromCache, unlockSecretStorage } from "../matrix/client.js";
 
 import { showDialog } from "./media-cache-ui.js";
-
-const element = (tag, className, text) => {
-	const node = document.createElement(tag);
-	if (className) node.classList.add(...className.split(" "));
-	if (text !== undefined) node.textContent = text;
-	return node;
-};
+import { element } from "./element.js";
 
 export const maybeShowRecoveryUnlock = async (client) => {
 	if (typeof document === "undefined") return false;

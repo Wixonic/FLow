@@ -6,10 +6,8 @@ import type { Logger, LoggerOptions } from "../../shared/logger.ts";
 
 const temporaryDirectory = mkdtempSync(path.join(os.tmpdir(), "flow-homeserver-test-"));
 
-process.env.FLOW_STORAGE_DIRECTORY = temporaryDirectory;
-process.env.FLOW_SERVER_NAME = "flow.test";
-process.env.FLOW_REGISTRATION_ENABLED = "true";
-process.env.CLIENT = "test";
+const homeserverConfiguration = await import("../config.ts");
+homeserverConfiguration.configureHomeserver({ storageDirectory: temporaryDirectory, serverName: "flow.test", registrationEnabled: true });
 
 const silentLogger: Logger = {
 	displayDate: false,
@@ -25,7 +23,7 @@ const silentLogger: Logger = {
 
 export { silentLogger, temporaryDirectory };
 
-export const { configuration } = await import("../config.ts");
+export const { configuration } = homeserverConfiguration;
 export const { database } = await import("../lib/database.ts");
 export const { Server } = await import("../components/server.ts");
 export const { User } = await import("../components/user.ts");
@@ -77,11 +75,10 @@ export const DEFAULT_PASSWORD = "correct horse battery staple";
 export function nextClientAddress(): string {
 	clientAddressCounter++;
 
-	const high = Math.floor(clientAddressCounter / 65536) % 256;
 	const middle = Math.floor(clientAddressCounter / 256) % 256;
 	const low = clientAddressCounter % 256;
 
-	return `198.18.${high}.${middle}.${low}`;
+	return `198.18.${middle}.${low}`;
 };
 
 export async function request(method: string, requestPath: string, options: RequestOptions = {}): Promise<Response> {

@@ -25,6 +25,39 @@
 	padding: 0 0.5rem;
 
 	z-index: 2;
+
+	transition: border-color 0.15s ease-in-out;
+}
+
+.flow-app .you-bar:hover {
+	border-color: hsla(var(--text), 30%);
+}
+
+.flow-app .you-bar .you-trigger {
+	grid-column: 1 / 3;
+	grid-row: 1;
+
+	display: grid;
+	grid-template-columns: 2.25rem minmax(0, 1fr);
+	align-items: center;
+	column-gap: 0.625rem;
+
+	width: 100%;
+	height: 100%;
+	min-width: 0;
+
+	margin: 0;
+	padding: 0;
+
+	background: transparent;
+	color: inherit;
+
+	border: 0;
+	border-radius: 999px;
+
+	text-align: left;
+
+	overflow: clip;
 }
 
 .flow-app .you-bar .avatar {
@@ -46,7 +79,7 @@
 	grid-row: 1;
 
 	display: grid;
-	grid-template-columns: 1fr;
+	grid-template-columns: minmax(0, 1fr);
 	grid-template-rows: auto auto;
 	align-content: center;
 	row-gap: 1px;
@@ -73,6 +106,10 @@
 	overflow: clip;
 }
 
+.flow-app .you-trigger:hover .state .name {
+	color: hsl(var(--text));
+}
+
 .flow-app .you-bar .state .status {
 	min-width: 0;
 
@@ -82,6 +119,7 @@
 
 	opacity: 0.6;
 
+	white-space: nowrap;
 	text-overflow: ellipsis;
 
 	overflow: clip;

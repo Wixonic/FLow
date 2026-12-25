@@ -1,0 +1,2058 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FLow — Modération v2 · maquette interactive</title>
+<style>
+:root {
+	--page: #050506;
+	--surface-1: rgba(255, 255, 255, 0.03);
+	--surface-2: rgba(255, 255, 255, 0.06);
+	--surface-3: rgba(255, 255, 255, 0.10);
+	--line: rgba(255, 255, 255, 0.10);
+	--line-strong: rgba(255, 255, 255, 0.18);
+	--text: #ffffff;
+	--text-dim: rgba(255, 255, 255, 0.62);
+	--text-faint: rgba(255, 255, 255, 0.42);
+	--green: #3fb950;
+	--red: #e5484d;
+	--amber: #f5b83d;
+	--sky: #7dd3fc;
+	--mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+	--sans: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+	margin: 0; background: var(--page); color: var(--text);
+	font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: hidden;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+::selection { background: rgba(255, 255, 255, 0.2); }
+.mono { font-family: var(--mono); }
+
+/* Page chrome */
+.topbar {
+	position: sticky; top: 0; z-index: 100; display: flex; align-items: center; gap: 14px;
+	padding: 10px 24px; background: rgba(5, 5, 6, 0.88); backdrop-filter: blur(16px); border-bottom: 1px solid var(--line);
+}
+.brand { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 800; white-space: nowrap; text-decoration: none; }
+.brand-glyph { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 6px; background: #fff; color: #000; font-size: 12.5px; font-weight: 900; }
+.brand-tag { font-family: var(--mono); font-size: 9px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; }
+.topnav { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
+.topnav a { text-decoration: none; font-size: 11.5px; font-weight: 600; color: var(--text-dim); padding: 5px 10px; border-radius: 6px; transition: background 0.15s ease, color 0.15s ease; }
+.topnav a:hover { color: #fff; background: var(--surface-2); }
+.wrap { max-width: 1220px; margin: 0 auto; padding: 0 24px 100px; }
+
+.hero { padding: 52px 0 28px; display: grid; gap: 18px; }
+.hero-kicker { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-faint); }
+.hero-kicker i { width: 7px; height: 7px; border-radius: 2px; background: var(--sky); display: block; }
+.hero h1 { margin: 0; max-width: 920px; font-size: clamp(32px, 5vw, 50px); line-height: 1.03; font-weight: 800; letter-spacing: -0.035em; }
+.hero h1 em { font-style: normal; color: transparent; -webkit-text-stroke: 1.2px rgba(255, 255, 255, 0.55); }
+.hero-lead { margin: 0; max-width: 76ch; font-size: 15px; line-height: 1.6; color: var(--text-dim); }
+.hero-lead b { color: #fff; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--surface-1); border-radius: 999px; padding: 4px 10px; font-size: 11.5px; color: rgba(255, 255, 255, 0.78); }
+.chip code { font-family: var(--mono); font-size: 10px; color: rgba(255, 255, 255, 0.52); }
+
+.section { padding-top: 46px; scroll-margin-top: 64px; }
+.sec-head { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; padding-bottom: 10px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.sec-num { font-family: var(--mono); font-size: 10px; font-weight: 800; background: #fff; color: #000; border-radius: 4px; padding: 3px 6px; line-height: 1; margin-bottom: 3px; }
+.sec-head h2 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+.sec-head p { margin: 0 0 2px auto; font-size: 12.5px; color: var(--text-dim); max-width: 62ch; }
+.sec-head code { font-family: var(--mono); font-size: 11px; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; color: #fff; }
+
+/* Stage */
+.stage { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.05), transparent 55%), #050506; }
+.stage-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 12px; border-bottom: 1px solid var(--line); background: #000; }
+.stage-label { font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.stage-hint { margin-left: auto; font-size: 11px; color: var(--text-faint); }
+.stage-tools { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); background: #060607; }
+.tool-label { font-family: var(--mono); font-size: 8.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); margin-right: 2px; }
+.step-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); background: transparent; border-radius: 6px; padding: 4px 8px; font-size: 10.5px; font-weight: 600; color: var(--text-dim); white-space: nowrap; }
+.step-btn:hover { color: #fff; border-color: var(--line-strong); background: var(--surface-1); }
+.step-btn b { font-family: var(--mono); font-size: 8.5px; font-weight: 700; color: var(--text-faint); }
+.step-btn.reset { margin-left: auto; color: var(--text-faint); }
+.stage-scroll { padding: 20px; overflow-x: auto; }
+
+.steps-callout { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.step-card { border: 1px solid var(--line); border-radius: 9px; padding: 10px 11px; background: var(--surface-1); }
+.step-card .n { font-family: var(--mono); font-size: 9px; font-weight: 700; background: #fff; color: #000; border-radius: 4px; padding: 1px 5px; margin-right: 4px; }
+.step-card b { font-size: 11.5px; font-weight: 700; }
+.step-card p { margin: 5px 0 0; font-size: 10.5px; line-height: 1.5; color: var(--text-dim); }
+
+/* App shell */
+.mshell {
+	position: relative; min-width: 1000px; max-width: 1120px; width: 100%; margin: 0 auto;
+	background: #000; color: #fff; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 12px;
+	overflow: hidden; box-shadow: 0 30px 70px rgba(0, 0, 0, 0.85); font-size: 12px; line-height: 1.4;
+}
+.mshell-tb { height: 34px; display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--line); position: relative; }
+.tb-logo { font-size: 12px; font-weight: 900; letter-spacing: 0.04em; opacity: 0.85; }
+.tb-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, 0.85); white-space: nowrap; }
+.tb-server { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 9.5px; color: var(--text-faint); }
+.tb-server::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
+.mshell-body { display: grid; grid-template-columns: 50px 208px minmax(0, 1fr); height: 720px; min-height: 0; }
+
+.mrail { border-right: 1px solid var(--line); padding: 9px 0; display: flex; flex-direction: column; align-items: center; gap: 7px; }
+.rail-btn {
+	position: relative; display: grid; place-items: center; width: 30px; height: 30px;
+	border-radius: 8px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1);
+	font-size: 11px; font-weight: 700; color: rgba(255, 255, 255, 0.72); padding: 0;
+}
+.rail-btn:hover { background: rgba(255, 255, 255, 0.11); color: #fff; }
+.rail-btn.active { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45) inset; background: rgba(255, 255, 255, 0.12); color: #fff; }
+.rail-btn.ghost { background: transparent; border: 1px dashed rgba(255, 255, 255, 0.14); color: var(--text-faint); font-size: 15px; font-weight: 400; }
+.rail-btn svg { width: 14px; height: 14px; }
+.rail-btn .rail-badge {
+	position: absolute; top: -4px; right: -5px; min-width: 14px; height: 14px; padding: 0 3px;
+	display: grid; place-items: center; border-radius: 999px; background: #fff; color: #000;
+	font-family: var(--mono); font-size: 8px; font-weight: 800; line-height: 1;
+}
+.rail-btn.rail-hub { margin-top: 2px; }
+.rail-sep { width: 18px; height: 1px; background: var(--line); margin: 1px 0; }
+
+.mrooms { border-right: 1px solid var(--line); padding: 8px 6px; min-width: 0; overflow-y: auto; }
+.rooms-h { padding: 6px 7px 4px; font-family: var(--mono); font-size: 8.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); display: flex; align-items: center; gap: 5px; }
+.rooms-h svg { width: 10px; height: 10px; }
+.room-row { display: flex; align-items: center; gap: 7px; height: 27px; padding: 0 7px; border-radius: 6px; color: rgba(255, 255, 255, 0.62); font-size: 12px; cursor: pointer; border: 1px solid transparent; }
+.room-row:hover { background: rgba(255, 255, 255, 0.04); color: #fff; }
+.room-row.active { background: rgba(255, 255, 255, 0.09); color: #fff; font-weight: 600; border-color: rgba(255, 255, 255, 0.08); }
+.room-row .hash { font-family: var(--mono); font-size: 11px; color: rgba(255, 255, 255, 0.38); }
+.room-row svg { width: 12px; height: 12px; flex: none; }
+.room-row .count { margin-left: auto; min-width: 16px; text-align: center; padding: 1px 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); font-family: var(--mono); font-size: 8.5px; font-weight: 700; color: rgba(255, 255, 255, 0.75); }
+.room-row .count.hot { background: #fff; color: #000; }
+.room-row .count.zero { background: transparent; border: 1px solid var(--line); color: var(--text-faint); }
+.room-row .tag.space-mini { font-size: 8px; padding: 2px 4px; }
+.room-row .agg { margin-left: auto; font-family: var(--mono); font-size: 8px; color: var(--text-faint); }
+.rooms-empty-note { margin: 10px 7px 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 10px; line-height: 1.5; color: var(--text-faint); }
+.rooms-empty-note b { color: rgba(255, 255, 255, 0.72); font-weight: 600; }
+.sidebar-hint { margin: 8px 7px 2px; font-size: 10px; line-height: 1.45; color: var(--text-faint); }
+
+/* Main column */
+.mod-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mod-head { flex: none; height: 46px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--line); white-space: nowrap; position: relative; }
+.mod-head .hash { font-family: var(--mono); font-size: 13px; color: rgba(255, 255, 255, 0.4); }
+.mod-head .name { font-size: 13.5px; font-weight: 700; }
+.mod-head .sep { color: rgba(255, 255, 255, 0.3); }
+.mod-head .topic { font-size: 10.5px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mod-title { display: inline-flex; align-items: center; gap: 6px; color: rgba(255, 255, 255, 0.82); font-size: 12.5px; font-weight: 600; }
+.mod-title svg { width: 13px; height: 13px; opacity: 0.75; }
+.head-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.pill-count { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 9px; letter-spacing: 0.04em; color: var(--text-faint); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.pill-count b { color: #fff; font-weight: 700; }
+.icon-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; background: transparent; border: 1px solid transparent; border-radius: 6px; color: rgba(255, 255, 255, 0.55); padding: 0; }
+.icon-btn:hover { background: rgba(255, 255, 255, 0.06); border-color: var(--line); color: #fff; }
+.icon-btn svg { width: 13px; height: 13px; }
+
+.btn {
+	display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+	height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line); background: transparent;
+	font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.8); white-space: nowrap; text-decoration: none;
+	transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.btn:hover { background: rgba(255, 255, 255, 0.06); border-color: var(--line-strong); color: #fff; }
+.btn.primary { background: #fff; border-color: #fff; color: #000; }
+.btn.primary:hover { background: rgba(255, 255, 255, 0.88); color: #000; }
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.danger:hover { background: #f05a5f; border-color: #f05a5f; }
+.btn.ghost { border-color: transparent; color: var(--text-faint); }
+.btn.ghost:hover { color: #fff; }
+.btn.sm { height: 25px; padding: 0 8px; font-size: 10px; }
+.btn svg { width: 11px; height: 11px; }
+.btn[disabled] { opacity: 0.4; cursor: not-allowed; }
+
+/* Moderation entry button in header */
+.mod-entry {
+	display: inline-flex; align-items: center; gap: 5px; height: 27px; padding: 0 8px;
+	border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 7px; background: rgba(255, 255, 255, 0.07);
+	font-size: 10.5px; font-weight: 600; color: #fff; white-space: nowrap; position: relative;
+}
+.mod-entry:hover { background: rgba(255, 255, 255, 0.13); border-color: rgba(255, 255, 255, 0.4); }
+.mod-entry svg { width: 12px; height: 12px; opacity: 0.85; }
+.mod-entry .badge { min-width: 15px; height: 15px; padding: 0 4px; display: grid; place-items: center; border-radius: 999px; background: #fff; color: #000; font-family: var(--mono); font-size: 8.5px; font-weight: 800; line-height: 1; }
+.mod-entry.pulse { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22); animation: pulseRing 1.8s ease-out infinite; }
+@keyframes pulseRing {
+	0% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4), 0 0 0 0 rgba(255, 255, 255, 0.25); }
+	70% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3), 0 0 0 6px rgba(255, 255, 255, 0); }
+	100% { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0 0 0 rgba(255, 255, 255, 0); }
+}
+.coach-tip {
+	position: absolute; top: calc(100% + 7px); right: 80px; z-index: 8;
+	display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 7px;
+	background: #fff; color: #000; font-size: 10px; font-weight: 600; white-space: nowrap;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7); pointer-events: none;
+}
+.coach-tip::before { content: ""; position: absolute; top: -4px; right: 52px; width: 8px; height: 8px; background: #fff; transform: rotate(45deg); }
+.coach-tip b { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: #000; color: #fff; font-family: var(--mono); font-size: 8px; font-weight: 800; }
+
+/* Chat view */
+.chat-view { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.chat-messages { flex: 1; min-height: 0; padding: 16px 16px 10px; display: flex; flex-direction: column; gap: 15px; overflow-y: auto; }
+.chat-messages::-webkit-scrollbar, .queue-list::-webkit-scrollbar, .detail-pane::-webkit-scrollbar, .space-list::-webkit-scrollbar, .hub::-webkit-scrollbar, .modal::-webkit-scrollbar { width: 6px; }
+.chat-messages::-webkit-scrollbar-thumb, .queue-list::-webkit-scrollbar-thumb, .detail-pane::-webkit-scrollbar-thumb, .space-list::-webkit-scrollbar-thumb, .hub::-webkit-scrollbar-thumb, .modal::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 3px; }
+.cmsg { display: flex; gap: 9px; position: relative; }
+.cmsg .body { min-width: 0; flex: 1; padding-top: 1px; }
+.cmsg .meta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; font-weight: 700; }
+.cmsg .meta time { font-family: var(--mono); font-size: 8.5px; font-weight: 400; color: var(--text-faint); }
+.cmsg .meta .mod-flag { font-family: var(--mono); font-size: 8px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: #f2cc7c; border: 1px solid rgba(245, 184, 61, 0.28); border-radius: 4px; padding: 1px 4px; }
+.cmsg .txt { margin-top: 2px; font-size: 11.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.78); }
+.cmsg.spam .txt { padding: 6px 8px; border-radius: 6px; background: rgba(229, 72, 77, 0.06); outline: 1px solid rgba(229, 72, 77, 0.22); margin-right: 28px; }
+.cmsg .kebab { position: absolute; right: 0; top: 0; width: 22px; height: 22px; display: grid; place-items: center; border: 0; background: transparent; border-radius: 5px; color: rgba(255, 255, 255, 0.45); }
+.cmsg .kebab:hover, .cmsg.menu-open .kebab { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.cmsg .kebab svg { width: 13px; height: 13px; }
+.msg-menu {
+	position: absolute; top: 24px; right: 26px; z-index: 9; width: 208px; padding: 5px;
+	background: #0b0b0d; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 9px;
+	box-shadow: 0 18px 42px rgba(0, 0, 0, 0.85); display: grid; gap: 1px;
+}
+.menu-item { display: flex; align-items: center; gap: 7px; width: 100%; border: 0; background: transparent; border-radius: 5px; padding: 6px 7px; text-align: left; font-size: 10.5px; font-weight: 500; color: rgba(255, 255, 255, 0.82); }
+.menu-item:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.menu-item svg { width: 12px; height: 12px; flex: none; opacity: 0.75; }
+.menu-item.report { color: #fff; }
+.menu-item.danger:hover { background: rgba(229, 72, 77, 0.14); color: #ffb7ba; }
+.menu-item .kbd { margin-left: auto; font-family: var(--mono); font-size: 8px; color: var(--text-faint); }
+.menu-label { padding: 6px 7px 2px; font-family: var(--mono); font-size: 8px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); }
+.menu-sep { height: 1px; background: var(--line); margin: 4px 2px; }
+.chat-composer { flex: none; margin: 0 16px 14px; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; background: rgba(255, 255, 255, 0.035); font-size: 11px; color: var(--text-faint); }
+.chat-composer .send { margin-left: auto; width: 22px; height: 22px; border-radius: 5px; background: rgba(255, 255, 255, 0.1); display: grid; place-items: center; font-size: 11px; }
+
+/* Avatars */
+.avatar { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; font-size: 10px; font-weight: 800; color: #fff; letter-spacing: 0.02em; }
+.avatar.sm { width: 22px; height: 22px; font-size: 8px; }
+.avatar.lg { width: 40px; height: 40px; font-size: 12.5px; }
+.av-1 { background: #3d2f63; } .av-2 { background: #284a4a; } .av-3 { background: #593a2a; }
+.av-4 { background: #2d4059; } .av-5 { background: #52304a; } .av-6 { background: #3c4a26; }
+.av-7 { background: #5a3a2a; } .av-8 { background: #364152; } .av-9 { background: #2b4d3c; } .av-mod { background: #364152; }
+
+/* Workspace queue + detail */
+.mod-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 318px minmax(0, 1fr); }
+.queue { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.queue-head { padding: 10px 11px 9px; border-bottom: 1px solid var(--line); }
+.queue-tabs { display: flex; gap: 2px; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); border-radius: 7px; padding: 2px; }
+.queue-tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; background: transparent; border-radius: 5px; padding: 5px 4px; font-size: 10.5px; font-weight: 600; color: var(--text-dim); white-space: nowrap; }
+.queue-tab:hover { color: #fff; }
+.queue-tab.active { background: #fff; color: #000; }
+.queue-tab .n { font-family: var(--mono); font-size: 8.5px; opacity: 0.7; }
+.queue-sub { margin-top: 8px; display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-faint); }
+.queue-sub .grow { flex: 1; }
+.queue-sub select { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 5px; padding: 2px 5px; font-size: 9.5px; color: var(--text-dim); }
+.queue-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
+.queue-empty { padding: 22px 14px; text-align: center; font-size: 10.5px; line-height: 1.55; color: var(--text-faint); }
+.queue-empty b { display: block; color: rgba(255, 255, 255, 0.78); font-weight: 600; margin-bottom: 3px; }
+
+.dossier { position: relative; display: flex; gap: 9px; padding: 9px 10px; border: 1px solid transparent; border-radius: 8px; margin-bottom: 3px; cursor: pointer; transition: background 0.12s ease, border-color 0.12s ease; }
+.dossier:hover { background: rgba(255, 255, 255, 0.035); }
+.dossier.selected { background: rgba(255, 255, 255, 0.075); border-color: rgba(255, 255, 255, 0.14); }
+.dossier.selected::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: #fff; }
+.dossier-main { flex: 1; min-width: 0; }
+.dossier-top { display: flex; align-items: baseline; gap: 6px; }
+.dossier-name { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dossier-time { margin-left: auto; flex: none; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+.dossier-id { margin-top: 1px; font-family: var(--mono); font-size: 9px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dossier-meta { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+.dossier-snippet { margin-top: 5px; font-size: 10.5px; color: rgba(255, 255, 255, 0.58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.tag { display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; font-weight: 600; line-height: 1; padding: 3px 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.07); color: rgba(255, 255, 255, 0.74); white-space: nowrap; }
+.tag.reason { background: rgba(245, 184, 61, 0.12); color: #f2cc7c; border: 1px solid rgba(245, 184, 61, 0.25); }
+.tag.room { background: rgba(125, 211, 252, 0.09); color: #a8dcf7; border: 1px solid rgba(125, 211, 252, 0.2); font-family: var(--mono); font-size: 9px; }
+.tag.count { font-family: var(--mono); font-size: 8.5px; background: transparent; border: 1px solid var(--line); color: var(--text-faint); }
+.tag.open { background: rgba(245, 184, 61, 0.1); color: #f2cc7c; }
+.tag.resolved { background: rgba(63, 185, 80, 0.12); color: #7fd88c; }
+.tag.dismissed { background: rgba(255, 255, 255, 0.06); color: var(--text-faint); }
+.tag.reopened { background: rgba(125, 211, 252, 0.1); color: #a8dcf7; border: 1px solid rgba(125, 211, 252, 0.22); }
+.tag.matrix { font-family: var(--mono); font-size: 8.5px; background: rgba(255, 255, 255, 0.05); color: rgba(255, 255, 255, 0.65); }
+
+.detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.detail-top { flex: none; padding: 14px 16px 0; }
+.detail-head { display: flex; align-items: flex-start; gap: 10px; padding-bottom: 11px; border-bottom: 1px solid var(--line); }
+.detail-who { flex: 1; min-width: 0; }
+.detail-name { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.detail-id { font-family: var(--mono); font-size: 10px; color: var(--text-faint); margin-top: 2px; }
+.detail-appear { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-faint); }
+.detail-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.detail-stats { display: flex; gap: 13px; padding: 9px 0 2px; font-size: 10.5px; color: var(--text-faint); flex-wrap: wrap; }
+.detail-stats b { color: rgba(255, 255, 255, 0.85); font-weight: 600; }
+.resolved-banner { margin-top: 9px; padding: 7px 9px; border-radius: 7px; border: 1px solid rgba(63, 185, 80, 0.25); background: rgba(63, 185, 80, 0.08); font-size: 10px; line-height: 1.5; color: rgba(255, 255, 255, 0.78); }
+.resolved-banner b { color: #8fe09b; font-weight: 600; }
+.resolved-banner .mono { font-size: 9px; color: rgba(255, 255, 255, 0.72); }
+.dismissed-banner { margin-top: 9px; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); font-size: 10px; line-height: 1.5; color: var(--text-faint); }
+.room-context { display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; white-space: nowrap; font-family: var(--mono); font-size: 9px; color: #a8dcf7; background: rgba(125, 211, 252, 0.08); border: 1px solid rgba(125, 211, 252, 0.18); border-radius: 5px; padding: 2px 6px; }
+.perm-box { margin-top: 9px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: rgba(255, 255, 255, 0.02); }
+.perm-title { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); margin-bottom: 5px; }
+.perm-title svg { width: 10px; height: 10px; }
+.perm-row { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 10px; color: rgba(255, 255, 255, 0.72); }
+.perm-row .ok { color: var(--green); font-weight: 700; }
+.perm-row .no { color: var(--text-faint); }
+.perm-row .pl { margin-left: auto; font-family: var(--mono); font-size: 8px; color: var(--text-faint); }
+
+.detail-tabs { display: flex; gap: 2px; margin-top: 10px; border-bottom: 1px solid var(--line); }
+.dtab { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; padding: 7px 8px 6px; font-size: 10.5px; font-weight: 600; color: var(--text-faint); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.dtab:hover { color: #fff; }
+.dtab.active { color: #fff; border-bottom-color: #fff; }
+.dtab .n { font-family: var(--mono); font-size: 8px; opacity: 0.65; }
+.detail-pane { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 16px 18px; }
+.detail-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px; color: var(--text-faint); font-size: 11px; line-height: 1.55; }
+.detail-empty svg { width: 26px; height: 26px; opacity: 0.35; margin-bottom: 8px; }
+.detail-empty b { display: block; color: rgba(255, 255, 255, 0.8); font-weight: 600; margin-bottom: 3px; }
+
+.detail-section { margin-top: 2px; }
+.detail-section + .detail-section { margin-top: 14px; }
+.detail-section > h4 { margin: 0 0 7px; display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.11em; text-transform: uppercase; color: var(--text-faint); }
+.detail-section > h4 .count { color: rgba(255, 255, 255, 0.55); }
+.event-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; background: rgba(255, 255, 255, 0.02); }
+.event-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.event-id { font-family: var(--mono); font-size: 9.5px; color: var(--text-faint); }
+.event-link { margin-left: auto; font-size: 10px; color: rgba(255, 255, 255, 0.6); text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
+.event-quote { margin-top: 6px; padding: 6px 8px; border-left: 2px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.035); border-radius: 0 5px 5px 0; font-size: 11px; color: rgba(255, 255, 255, 0.74); line-height: 1.45; }
+.event-quote.encrypted { display: flex; align-items: center; gap: 6px; color: var(--text-faint); font-style: italic; }
+.event-quote.encrypted svg { width: 11px; height: 11px; flex: none; }
+.event-foot { margin-top: 6px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10px; color: var(--text-faint); }
+.event-foot .tag { font-size: 9px; }
+
+.report-row { display: flex; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.report-row:last-child { border-bottom: 0; }
+.report-body { flex: 1; min-width: 0; }
+.report-top { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; font-size: 11px; }
+.report-top b { font-weight: 700; }
+.report-top .handle { font-family: var(--mono); font-size: 9px; color: var(--text-faint); }
+.report-top time { margin-left: auto; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+.report-text { margin-top: 2px; font-size: 11px; color: rgba(255, 255, 255, 0.68); line-height: 1.45; }
+.report-ref { margin-top: 3px; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+
+.note-card { border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; margin-bottom: 6px; background: rgba(255, 255, 255, 0.025); font-size: 11px; color: rgba(255, 255, 255, 0.72); line-height: 1.45; }
+.note-card .note-meta { margin-top: 4px; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+.note-input { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 7px; padding: 4px 5px 4px 9px; background: rgba(255, 255, 255, 0.02); }
+.note-input input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 3px 0; font-size: 10.5px; color: #fff; outline: none; }
+.note-input input::placeholder { color: var(--text-faint); }
+.note-input button { border: 0; background: rgba(255, 255, 255, 0.1); border-radius: 5px; padding: 4px 8px; font-size: 10px; font-weight: 600; color: rgba(255, 255, 255, 0.78); white-space: nowrap; }
+.note-input button:hover { background: #fff; color: #000; }
+.empty-inline { padding: 12px 0 10px; font-size: 10.5px; color: var(--text-faint); }
+
+.activity-row { display: flex; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.activity-row:last-child { border-bottom: 0; }
+.activity-row .dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.35); margin-top: 4px; flex: none; }
+.activity-row.resolved .dot { background: var(--green); }
+.activity-row.reopened .dot { background: var(--sky); }
+.activity-text { flex: 1; font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.74); }
+.activity-time { font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); flex: none; }
+
+/* Space view */
+.mod-banner { flex: none; display: flex; align-items: flex-start; gap: 8px; margin: 10px 14px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(125, 211, 252, 0.2); background: rgba(125, 211, 252, 0.06); font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.7); }
+.mod-banner svg { width: 13px; height: 13px; flex: none; margin-top: 1px; color: #a8dcf7; }
+.mod-banner b { color: #fff; font-weight: 600; }
+.space-toolbar { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+.filter-chip { display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: transparent; font-size: 10.5px; font-weight: 600; color: var(--text-dim); white-space: nowrap; }
+.filter-chip:hover { color: #fff; border-color: var(--line-strong); }
+.filter-chip.active { background: #fff; border-color: #fff; color: #000; }
+.filter-chip .n { font-family: var(--mono); font-size: 8.5px; opacity: 0.7; }
+.filter-chip .hash { font-family: var(--mono); font-size: 10px; opacity: 0.55; }
+.space-toolbar .right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, 0.025); }
+.seg button { border: 0; background: transparent; padding: 4px 8px; font-size: 10px; font-weight: 600; color: var(--text-dim); white-space: nowrap; }
+.seg button:hover { color: #fff; }
+.seg button.active { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.space-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr); }
+.space-list { border-right: 1px solid var(--line); min-height: 0; overflow-y: auto; padding: 6px; }
+.space-col-head { display: grid; grid-template-columns: 24px minmax(0, 1fr) 72px 40px 78px 38px; gap: 7px; padding: 4px 8px 5px 9px; margin-bottom: 2px; font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); }
+.space-col-head .c { text-align: center; }
+.space-col-head .r { text-align: right; }
+.space-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) 72px 40px 78px 38px; align-items: center; gap: 7px; padding: 8px; border-radius: 7px; border: 1px solid transparent; cursor: pointer; }
+.space-row:hover { background: rgba(255, 255, 255, 0.035); }
+.space-row.selected { background: rgba(255, 255, 255, 0.075); border-color: rgba(255, 255, 255, 0.14); }
+.space-row .who { min-width: 0; }
+.space-row .who .nm { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.space-row .who .hd { font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.space-row .reason { font-size: 10px; color: rgba(255, 255, 255, 0.66); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.space-row .when { font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); text-align: right; }
+.space-row .num { font-family: var(--mono); font-size: 9px; color: var(--text-faint); text-align: center; }
+
+/* Hub */
+.hub { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px 20px; }
+.hub-lead { margin: 0; max-width: 76ch; font-size: 11.5px; line-height: 1.55; color: var(--text-dim); }
+.hub-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 13px; }
+.stat-card { border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; background: rgba(255, 255, 255, 0.025); min-width: 0; }
+.stat-card b { display: block; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.15; }
+.stat-card span { display: block; margin-top: 2px; font-family: var(--mono); font-size: 8px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-section { margin-top: 16px; }
+.hub-section h4 { margin: 0 0 7px; font-family: var(--mono); font-size: 8.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.hub-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; margin-bottom: 5px; background: rgba(255, 255, 255, 0.02); cursor: pointer; }
+.hub-row:hover { background: rgba(255, 255, 255, 0.045); border-color: var(--line-strong); }
+.hub-row .hub-ic { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 7px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); font-family: var(--mono); font-size: 12px; color: rgba(255, 255, 255, 0.65); }
+.hub-row .hub-ic.space { font-family: var(--sans); font-size: 10px; font-weight: 800; }
+.hub-row .info { flex: 1; min-width: 0; }
+.hub-row .nm { font-size: 12px; font-weight: 700; }
+.hub-row .meta { margin-top: 2px; font-size: 10px; color: var(--text-faint); line-height: 1.4; }
+.hub-row .meta .mono { font-size: 9px; }
+.hub-note { margin-top: 12px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, 0.02); font-size: 10px; line-height: 1.55; color: var(--text-faint); }
+.hub-note b { color: rgba(255, 255, 255, 0.75); font-weight: 600; }
+
+/* Modal */
+.overlay { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.72); padding: 20px; }
+.modal { width: min(520px, 100%); max-height: 100%; overflow-y: auto; background: #0b0b0d; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 12px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.9); padding: 16px 17px 14px; }
+.modal-head { display: flex; align-items: flex-start; gap: 10px; }
+.modal-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.modal-head p { margin: 2px 0 0; font-size: 10.5px; color: var(--text-faint); }
+.modal-close { margin-left: auto; border: 0; background: transparent; color: var(--text-faint); font-size: 18px; line-height: 1; padding: 0 2px; }
+.modal-close:hover { color: #fff; }
+.modal-target { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, 0.025); }
+.modal-target .nm { font-size: 11.5px; font-weight: 600; }
+.modal-target .hd { font-family: var(--mono); font-size: 9px; color: var(--text-faint); }
+.field-label { margin: 13px 0 6px; font-family: var(--mono); font-size: 8.5px; font-weight: 700; letter-spacing: 0.11em; text-transform: uppercase; color: var(--text-faint); }
+.field-label span.opt { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.action-options { display: grid; gap: 6px; }
+.action-opt { display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, 0.015); cursor: pointer; transition: border-color 0.12s ease, background 0.12s ease; }
+.action-opt:hover { background: rgba(255, 255, 255, 0.035); }
+.action-opt input { margin: 1px 0 0; accent-color: #fff; pointer-events: none; }
+.action-opt.selected { border-color: rgba(255, 255, 255, 0.38); background: rgba(255, 255, 255, 0.06); }
+.action-opt.selected.ban { border-color: rgba(229, 72, 77, 0.55); background: rgba(229, 72, 77, 0.08); }
+.action-opt.disabled { opacity: 0.45; cursor: not-allowed; }
+.action-opt.disabled:hover { background: rgba(255, 255, 255, 0.015); }
+.action-opt .opt-body { flex: 1; min-width: 0; }
+.action-opt .opt-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700; }
+.action-opt .opt-event { font-family: var(--mono); font-size: 8.5px; font-weight: 500; color: var(--text-faint); }
+.action-opt .opt-desc { margin-top: 2px; font-size: 10.5px; line-height: 1.45; color: var(--text-dim); }
+.action-opt .opt-req { margin-top: 4px; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+.action-opt .opt-req.ok { color: #7fd88c; }
+.action-opt .opt-req.no { color: #d9a0a2; }
+.input-line { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 7px; background: rgba(255, 255, 255, 0.03); padding: 7px 9px; }
+.input-line input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: 11px; color: rgba(255, 255, 255, 0.88); padding: 0; }
+.input-line textarea { flex: 1; min-width: 0; min-height: 44px; border: 0; outline: none; resize: none; background: transparent; font-size: 11px; line-height: 1.45; color: rgba(255, 255, 255, 0.82); padding: 0; }
+.input-line input::placeholder, .input-line textarea::placeholder { color: var(--text-faint); }
+.field-hint { margin-top: 5px; font-size: 9.5px; line-height: 1.45; color: var(--text-faint); }
+.preview-box { margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: rgba(0, 0, 0, 0.45); font-family: var(--mono); font-size: 9px; line-height: 1.6; color: rgba(255, 255, 255, 0.58); }
+.preview-box b { color: #fff; font-weight: 600; }
+.preview-box .red { color: #f08a8e; }
+.preview-box .grn { color: #7fd88c; }
+.modal-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.modal-foot .grow { flex: 1; }
+.modal-foot .note { font-size: 9.5px; color: var(--text-faint); line-height: 1.4; }
+.quote-card { display: flex; gap: 8px; padding: 8px 9px; margin-top: 8px; border: 1px solid var(--line); border-left: 2px solid rgba(229, 72, 77, 0.6); border-radius: 0 7px 7px 0; background: rgba(255, 255, 255, 0.025); }
+.quote-card .quote-body { min-width: 0; }
+.quote-card .quote-meta { font-size: 10px; font-weight: 700; }
+.quote-card .quote-meta span { font-family: var(--mono); font-size: 8.5px; font-weight: 400; color: var(--text-faint); margin-left: 4px; }
+.quote-card .quote-text { margin-top: 2px; font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.68); }
+.privacy-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 8px 9px; border: 1px solid rgba(125, 211, 252, 0.2); background: rgba(125, 211, 252, 0.06); border-radius: 7px; font-size: 10px; line-height: 1.5; color: rgba(255, 255, 255, 0.7); }
+.privacy-note svg { width: 13px; height: 13px; flex: none; margin-top: 1px; color: #a8dcf7; }
+.privacy-note b { color: #fff; font-weight: 600; }
+.reason-list { display: grid; gap: 4px; }
+.reason-opt { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; color: rgba(255, 255, 255, 0.76); background: rgba(255, 255, 255, 0.015); cursor: pointer; }
+.reason-opt:hover { background: rgba(255, 255, 255, 0.04); }
+.reason-opt.selected { border-color: rgba(245, 184, 61, 0.45); background: rgba(245, 184, 61, 0.07); color: #fff; }
+.reason-opt input { margin: 0; accent-color: #fff; pointer-events: none; }
+.reason-opt .r-sub { margin-left: auto; font-size: 9.5px; color: var(--text-faint); }
+
+/* Toast */
+.toast-root { position: absolute; right: 14px; bottom: 14px; z-index: 30; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 8px; max-width: 330px; background: #0b0b0d; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 9px; padding: 9px 10px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.8); font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.84); }
+.toast b { color: #fff; font-weight: 600; }
+.toast .x { border: 0; background: transparent; color: var(--text-faint); font-size: 14px; line-height: 1; padding: 0 1px; }
+.toast .x:hover { color: #fff; }
+
+/* Access section */
+.access-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.access-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.access-head { display: flex; align-items: center; gap: 8px; }
+.access-num { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: #fff; color: #000; font-family: var(--mono); font-size: 10px; font-weight: 800; flex: none; }
+.access-head h3 { margin: 0; font-size: 13.5px; font-weight: 700; }
+.access-card p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-dim); }
+.access-card p b { color: #fff; font-weight: 600; }
+.access-card code { font-family: var(--mono); font-size: 10px; color: rgba(255, 255, 255, 0.72); background: rgba(255, 255, 255, 0.06); border-radius: 4px; padding: 1px 4px; }
+.access-rules { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 11px; line-height: 1.5; color: var(--text-faint); }
+.access-rules li { position: relative; display: block; padding-left: 15px; }
+.access-rules li::before { content: "→"; position: absolute; left: 0; top: 0; color: rgba(255, 255, 255, 0.45); }
+.access-visual { border: 1px solid var(--line); border-radius: 10px; background: #000; padding: 12px; min-height: 92px; display: flex; align-items: center; justify-content: center; }
+.mini-header { width: 100%; display: flex; align-items: center; gap: 8px; border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 8px; padding: 8px 10px; background: rgba(255, 255, 255, 0.025); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.05); }
+.mini-header .mh-hash { font-family: var(--mono); font-size: 12px; color: rgba(255, 255, 255, 0.4); }
+.mini-header .mh-name { font-size: 12.5px; font-weight: 700; }
+.mini-header .mh-topic { font-size: 10px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-header .mh-spacer { flex: 1; }
+.mini-rail { display: flex; flex-direction: column; gap: 6px; align-items: center; padding: 6px 8px; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 10px; background: rgba(255, 255, 255, 0.02); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.05); }
+.mini-rail .rail-btn { pointer-events: none; }
+.mini-msg-wrap { width: 100%; display: flex; justify-content: flex-end; }
+.mini-menu { width: 210px; padding: 5px; background: #0b0b0d; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 9px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.7); display: grid; gap: 1px; }
+.mini-menu .menu-item { cursor: default; pointer-events: none; }
+.access-visual.rail-demo { justify-content: flex-start; gap: 14px; padding-left: 18px; }
+.access-visual.rail-demo .rail-caption { font-size: 10.5px; line-height: 1.55; color: var(--text-faint); max-width: 190px; }
+.access-visual.rail-demo .rail-caption b { color: rgba(255, 255, 255, 0.8); font-weight: 600; }
+
+/* Space rules */
+.rules-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.rule-card { border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015)); padding: 14px; min-width: 0; }
+.rule-card .rule-k { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint); }
+.rule-card h3 { margin: 7px 0 5px; font-size: 13.5px; font-weight: 700; }
+.rule-card p { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--text-dim); }
+.rule-card code { font-family: var(--mono); font-size: 10px; color: rgba(255, 255, 255, 0.72); background: rgba(255, 255, 255, 0.06); border-radius: 4px; padding: 1px 4px; }
+.flow-line { margin-top: 10px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); font-size: 11px; color: var(--text-dim); }
+.flow-line .fl { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.04); border-radius: 6px; padding: 3px 7px; white-space: nowrap; }
+.flow-line .fl b { color: #fff; font-weight: 600; }
+.flow-line .arrow { color: var(--text-faint); font-family: var(--mono); }
+.flow-line .fl.warn { border-color: rgba(245, 184, 61, 0.28); color: #f2cc7c; }
+.flow-line .fl.good { border-color: rgba(63, 185, 80, 0.25); color: #8fe09b; }
+
+/* States gallery */
+.states-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.state-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); padding: 12px; display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.state-card .state-k { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.11em; text-transform: uppercase; color: var(--text-faint); }
+.state-card h3 { margin: 0; font-size: 12.5px; font-weight: 700; }
+.state-card p { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-dim); }
+.state-mock { border: 1px solid var(--line); border-radius: 9px; background: #000; padding: 10px; font-size: 10px; line-height: 1.45; color: rgba(255, 255, 255, 0.72); min-height: 72px; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.state-mock .sm-title { font-size: 11px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 5px; }
+.state-mock .sm-banner { border-radius: 6px; padding: 6px 7px; border: 1px solid rgba(63, 185, 80, 0.25); background: rgba(63, 185, 80, 0.08); color: rgba(255, 255, 255, 0.78); font-size: 9.5px; }
+.state-mock .sm-banner.amber { border-color: rgba(245, 184, 61, 0.25); background: rgba(245, 184, 61, 0.07); }
+.state-mock .sm-banner.blue { border-color: rgba(125, 211, 252, 0.22); background: rgba(125, 211, 252, 0.06); }
+.state-mock .sm-banner.neutral { border-color: var(--line); background: rgba(255, 255, 255, 0.03); color: var(--text-faint); }
+.state-mock .sm-empty { text-align: center; color: var(--text-faint); padding: 8px 4px; }
+.state-mock .sm-empty b { display: block; color: rgba(255, 255, 255, 0.78); font-weight: 600; margin-bottom: 2px; }
+.state-mock .sm-opt { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; opacity: 0.5; }
+.state-mock .sm-opt .t { font-weight: 700; color: #fff; font-size: 10px; }
+.state-mock .sm-opt .d { font-family: var(--mono); font-size: 8px; color: var(--text-faint); margin-top: 2px; }
+.state-mock .sm-row { display: flex; align-items: center; gap: 6px; }
+.state-mock .sm-tag { font-family: var(--mono); font-size: 8px; padding: 2px 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.07); color: var(--text-faint); }
+.state-mock .sm-tag.amber { background: rgba(245, 184, 61, 0.12); color: #f2cc7c; }
+.state-mock .sm-tag.green { background: rgba(63, 185, 80, 0.12); color: #7fd88c; }
+.state-mock .sm-tag.blue { background: rgba(125, 211, 252, 0.1); color: #a8dcf7; }
+.state-mock .mono { font-size: 8.5px; color: var(--text-faint); }
+.e2ee-lock { display: inline-flex; align-items: center; gap: 5px; color: var(--text-faint); font-style: italic; }
+.e2ee-lock svg { width: 10px; height: 10px; }
+
+/* Specs + checklist */
+.spec-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.spec-card { border: 1px solid var(--line); border-radius: 11px; background: var(--surface-1); padding: 13px 14px; }
+.spec-card h3 { margin: 0 0 5px; font-size: 12.5px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.spec-card h3 svg { width: 12px; height: 12px; opacity: 0.6; }
+.spec-card p { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--text-dim); }
+.spec-card code { font-family: var(--mono); font-size: 10px; color: rgba(255, 255, 255, 0.72); background: rgba(255, 255, 255, 0.06); border-radius: 4px; padding: 1px 4px; }
+.check-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.check-card { border: 1px solid var(--line); border-radius: 10px; padding: 13px 14px; background: var(--surface-1); }
+.check-card .q { font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); margin-bottom: 5px; }
+.check-card h3 { margin: 0 0 5px; font-size: 13px; font-weight: 700; }
+.check-card p { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--text-dim); }
+.check-card code { font-family: var(--mono); font-size: 10px; color: rgba(255, 255, 255, 0.7); }
+.callout { display: flex; align-items: flex-start; gap: 9px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-1); font-size: 11.5px; line-height: 1.55; color: var(--text-dim); }
+.callout b { color: #fff; font-weight: 600; }
+.callout code { font-family: var(--mono); font-size: 10px; color: rgba(255, 255, 255, 0.72); }
+.callout .dot { width: 7px; height: 7px; border-radius: 2px; margin-top: 5px; flex: none; background: var(--sky); }
+.footer-note { margin: 40px 0 0; font-size: 11px; color: var(--text-faint); text-align: center; }
+
+@media (max-width: 900px) {
+	.steps-callout, .spec-grid, .check-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.states-grid, .rules-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.access-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 620px) {
+	.steps-callout, .spec-grid, .check-grid, .states-grid, .rules-grid { grid-template-columns: 1fr; }
+	.wrap { padding: 0 14px 70px; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+	<a class="brand" href="#top">
+		<span class="brand-glyph">F</span>
+		FLow
+		<span class="brand-tag">Modération v2 · maquette interactive</span>
+	</a>
+	<nav class="topnav">
+		<a href="#prototype">Prototype</a>
+		<a href="#acces">Accès</a>
+		<a href="#espace">Espace</a>
+		<a href="#etats">États</a>
+		<a href="#specs">Spécs</a>
+		<a href="#valider">À valider</a>
+	</nav>
+</header>
+
+<main class="wrap" id="top">
+
+	<section class="hero">
+		<span class="hero-kicker"><i></i> FLow homeserver · modération room &amp; espace · proposition 2</span>
+		<h1>Un vrai <em>espace de travail</em><br>pour modérer, pas un onglet caché.</h1>
+		<p class="hero-lead">
+			Deuxième direction : le panneau devient un <b>espace de travail dédié</b> avec sa propre navigation, un
+			<b>hub global côté client</b>, quatre points d’entrée explicites, des onglets par dossier et un parcours
+			complet de la décision jusqu’à l’événement Matrix rattaché. La maquette est <b>cliquable de bout en bout</b>.
+		</p>
+		<div class="chips">
+			<span class="chip">Bouton <code>Moderation</code> dans l’en-tête</span>
+			<span class="chip">Bouclier global dans la rail</span>
+			<span class="chip">Hub global calculé côté client</span>
+			<span class="chip">File salon + vue espace</span>
+			<span class="chip">Onglets Reports · Notes · Activity</span>
+			<span class="chip">Résolution → événement Matrix</span>
+		</div>
+	</section>
+
+	<!-- 01 · PROTOTYPE -->
+	<section class="section" id="prototype">
+		<div class="sec-head">
+			<span class="sec-num">01</span>
+			<h2>Prototype interactif</h2>
+			<p>Tout est cliquable : le bouton <code>Moderation</code> de l’en-tête, le menu d’un message, la rail, le hub, les dossiers, les onglets et la résolution.</p>
+		</div>
+
+		<div class="stage">
+			<div class="stage-bar">
+				<span class="stage-label">Desktop · Application FLow</span>
+				<span class="stage-hint">Maquette vivante · aucune requête serveur, tout se passe dans la page</span>
+			</div>
+			<div class="stage-tools">
+				<span class="tool-label">Revue rapide</span>
+				<button class="step-btn" data-step="chat"><b>1</b> Salon #design</button>
+				<button class="step-btn" data-step="queue"><b>2</b> File #design</button>
+				<button class="step-btn" data-step="resolve"><b>3</b> Résolution</button>
+				<button class="step-btn" data-step="resolved"><b>4</b> Dossier résolu</button>
+				<button class="step-btn" data-step="space"><b>5</b> Vue espace</button>
+				<button class="step-btn" data-step="hub"><b>6</b> Hub modération</button>
+				<button class="step-btn reset" data-action="reset-demo">↺ Réinitialiser</button>
+			</div>
+			<div class="stage-scroll">
+				<div class="mshell" id="app">
+					<div class="mshell-tb">
+						<span class="tb-logo">FLow</span>
+						<span class="tb-title" id="tb-title">#design</span>
+						<span class="tb-server">flow.local</span>
+					</div>
+					<div class="mshell-body">
+						<aside class="mrail" id="rail"></aside>
+						<nav class="mrooms" id="sidebar" aria-label="Navigation"></nav>
+						<div class="mod-main" id="main"></div>
+					</div>
+					<div id="overlay-root"></div>
+					<div class="toast-root" id="toast-root"></div>
+				</div>
+			</div>
+		</div>
+
+		<div class="steps-callout">
+			<div class="step-card"><b><span class="n">1</span> Depuis le salon</b><p>Le bouton <b>Moderation</b> avec compteur est dans l’en-tête de <code>#design</code>. Le menu <code>⋮</code> du message ouvre aussi <b>Report message…</b> et les actions modérateur.</p></div>
+			<div class="step-card"><b><span class="n">2</span> File et dossier</b><p>La file garde le salon comme ancre. Le détail passe par onglets : <b>Reports &amp; events</b>, <b>Notes</b>, <b>Activity</b> (audit local).</p></div>
+			<div class="step-card"><b><span class="n">3</span> Décider</b><p><b>Resolve</b> ouvre la modale d’action : <code>redact</code>, <code>kick</code> ou <code>ban</code>. L’aperçu indique l’événement exact, le power level et l’identité émettrice.</p></div>
+			<div class="step-card"><b><span class="n">4</span> Après l’action</b><p>Le dossier passe dans <b>Resolved</b>, avec l’identifiant de l’événement Matrix rattaché et l’entrée d’audit. <b>Reopen</b> reste possible.</p></div>
+		</div>
+	</section>
+
+	<!-- 02 · ACCESS -->
+	<section class="section" id="acces">
+		<div class="sec-head">
+			<span class="sec-num">02</span>
+			<h2>Comment on accède au panneau</h2>
+			<p>Quatre points d’entrée, toujours visibles quand l’utilisateur a le droit d’agir, jamais affichés en impasse sinon.</p>
+		</div>
+
+		<div class="access-grid">
+			<article class="access-card">
+				<div class="access-head"><span class="access-num">1</span><h3>En-tête du salon — bouton « Moderation »</h3></div>
+				<div class="access-visual">
+					<div class="mini-header">
+						<span class="mh-hash">#</span><span class="mh-name">design</span><span class="mh-topic">Product &amp; design chatter</span>
+						<span class="mh-spacer"></span>
+						<span class="icon-btn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/></svg></span>
+						<span class="mod-entry"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>Moderation <span class="badge">4</span></span>
+					</div>
+				</div>
+				<p>Le bouton est un vrai contrôle de l’en-tête, avec le libellé <b>Moderation</b> et le nombre de dossiers ouverts. Il ouvre la file du salon courant.</p>
+				<ul class="access-rules">
+					<li>Visible si l’utilisateur est membre <code>join</code> et que ses power levels permettent au moins une action (<code>redact</code>, <code>kick</code> ou <code>ban</code>).</li>
+					<li>Badge masqué si le compteur est à zéro ; le bouton reste présent pour ouvrir une file vide.</li>
+					<li>Masqué pour les simples membres : pas de bouton grisé inutile.</li>
+				</ul>
+			</article>
+
+			<article class="access-card">
+				<div class="access-head"><span class="access-num">2</span><h3>En-tête d’espace — bouton « Moderation » agrégé</h3></div>
+				<div class="access-visual">
+					<div class="mini-header">
+						<span class="tag room" style="padding:3px 6px;">SPACE</span><span class="mh-name">Studio</span>
+						<span class="mh-spacer"></span>
+						<span class="mod-entry"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>Moderation <span class="badge">7</span></span>
+					</div>
+				</div>
+				<p>Dans un espace, le même bouton ouvre la <b>vue agrégée</b> des enfants directs. Le compteur additionne uniquement les salons où l’utilisateur peut modérer.</p>
+				<ul class="access-rules">
+					<li>Visible si au moins un enfant direct est modérable par l’utilisateur.</li>
+					<li>Les salons enfants non modérables ne sont ni listés ni comptés.</li>
+					<li>Chaque action reste vérifiée avec les power levels du salon cible.</li>
+				</ul>
+			</article>
+
+			<article class="access-card">
+				<div class="access-head"><span class="access-num">3</span><h3>Rail de l’application — bouclier « Moderation hub »</h3></div>
+				<div class="access-visual rail-demo">
+					<div class="mini-rail">
+						<div class="rail-btn active">S</div>
+						<div class="rail-btn">P</div>
+						<div class="rail-sep"></div>
+						<div class="rail-btn rail-hub active" style="box-shadow:0 0 0 2px rgba(255,255,255,.3);">
+							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+							<span class="rail-badge">7</span>
+						</div>
+						<div class="rail-btn ghost">+</div>
+					</div>
+					<div class="rail-caption"><b>Accès permanent.</b> Le bouclier ouvre le hub : toutes les files de salon et les espaces que tu peux modérer, au même endroit.</div>
+				</div>
+				<p>Le hub global est <b>calculé côté client</b> à partir des files par salon autorisées — aucune API d’administration globale n’est nécessaire en v1.</p>
+				<ul class="access-rules">
+					<li>Visible uniquement si l’utilisateur peut modérer au moins un salon.</li>
+					<li>Badge = total des dossiers ouverts dans les salons accessibles, sans compter les salons cachés.</li>
+					<li>Donne accès aux files par salon et à un raccourci vers la vue de chaque espace.</li>
+				</ul>
+			</article>
+
+			<article class="access-card">
+				<div class="access-head"><span class="access-num">4</span><h3>Menu d’un message — signaler ou agir</h3></div>
+				<div class="access-visual">
+					<div class="mini-msg-wrap">
+						<div class="mini-menu">
+							<button class="menu-item" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 016 6v4"/></svg>Reply</button>
+							<button class="menu-item report" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4m0 0c4-3 9 3 14 0v9c-5 3-10-3-14 0"/></svg>Report message…</button>
+							<div class="menu-sep"></div>
+							<div class="menu-label">Moderator · PL 75</div>
+							<button class="menu-item" type="button">Redact message</button>
+							<button class="menu-item danger" type="button">Ban @spam_bot</button>
+						</div>
+					</div>
+				</div>
+				<p>Tout membre peut ouvrir <b>Report message…</b>. La section <b>Moderator</b> n’apparaît que si l’utilisateur peut agir dans ce salon et pré-remplit la modale de résolution.</p>
+				<ul class="access-rules">
+					<li>Le signalement est privé : jamais dans la timeline, jamais fédéré, reporter visible des modérateurs du salon.</li>
+					<li>Les actions du menu agissent toujours dans le salon du message, sous l’identité du modérateur.</li>
+					<li>Les actions directes restent possibles hors panneau pour les cas simples.</li>
+				</ul>
+			</article>
+		</div>
+	</section>
+
+	<!-- 03 · SPACE MODEL -->
+	<section class="section" id="espace">
+		<div class="sec-head">
+			<span class="sec-num">03</span>
+			<h2>Modération par espace — le salon décide, l’espace agrège</h2>
+			<p>La vue espace du prototype applique déjà ces règles ; voici le contrat de lecture.</p>
+		</div>
+
+		<div class="rules-grid">
+			<article class="rule-card">
+				<div class="rule-k">Autorité</div>
+				<h3>Chaque action appartient au salon</h3>
+				<p>Un signalement, un dossier, une note et une sanction restent stockés dans le salon. La vue espace ne fusionne rien et ne crée aucun droit : les <code>m.room.power_levels</code> de l’espace ne s’appliquent pas aux enfants.</p>
+			</article>
+			<article class="rule-card">
+				<div class="rule-k">Agrégation</div>
+				<h3>Enfants directs, filtrés par droits</h3>
+				<p>La vue espace liste les enfants directs où l’utilisateur est membre et peut modérer. Chaque ligne porte le badge du salon ; les salons non modérables sont absents. Les espaces imbriqués viendront plus tard avec garde anti-cycles.</p>
+			</article>
+			<article class="rule-card">
+				<div class="rule-k">Exécution</div>
+				<h3>Power levels vérifiés dans le salon cible</h3>
+				<p>Dans l’exemple du prototype, <code>#general</code> autorise <code>kick</code> dès PL 25 mais exige PL 50 pour <code>redact</code> et <code>ban</code>. Avec PL 25, seules les actions autorisées sont sélectionnables ; les autres sont désactivées avec la raison affichée.</p>
+			</article>
+		</div>
+
+		<div class="flow-line">
+			<span class="fl"><b>Espace Studio</b> · bouton Moderation</span>
+			<span class="arrow">→</span>
+			<span class="fl">Vue agrégée des enfants directs</span>
+			<span class="arrow">→</span>
+			<span class="fl">Dossier + salon cible</span>
+			<span class="arrow">→</span>
+			<span class="fl warn">PL du salon vérifié</span>
+			<span class="arrow">→</span>
+			<span class="fl good">Événement Matrix standard fédéré</span>
+		</div>
+	</section>
+
+	<!-- 04 · STATES -->
+	<section class="section" id="etats">
+		<div class="sec-head">
+			<span class="sec-num">04</span>
+			<h2>États et cas limites</h2>
+			<p>Les états que le prototype permet d’atteindre ou qui complètent la spec d’interface.</p>
+		</div>
+
+		<div class="states-grid">
+			<article class="state-card">
+				<span class="state-k">Dossier résolu</span>
+				<h3>L’événement Matrix est rattaché</h3>
+				<div class="state-mock">
+					<div class="sm-title">Flooder <span class="sm-tag green">Resolved</span></div>
+					<div class="sm-banner">✔ <b>Ban member</b> · <span class="mono">m.room.member (ban)</span><br>event <span class="mono">$evt_ban_4a9c2f…</span> attached · federated · by Inès Marchetti</div>
+					<div class="sm-row"><span class="mono">Resolved dossiers keep the event id and audit trail.</span></div>
+				</div>
+				<p>La résolution exécute l’action standard sous l’identité du modérateur et enregistre l’identifiant d’événement. Le dossier reste consultable dans <code>Resolved</code>.</p>
+			</article>
+
+			<article class="state-card">
+				<span class="state-k">Réouverture</span>
+				<h3>Un nouveau signalement rouvre le dossier</h3>
+				<div class="state-mock">
+					<div class="sm-title">Spam Bot <span class="sm-tag amber">Open</span> <span class="sm-tag blue">Reopened</span></div>
+					<div class="sm-banner blue">Reopened by a new report from Bob · 2m ago<br>Previous resolution and notes kept in Activity.</div>
+					<div class="sm-row"><span class="mono">open → resolved → open</span></div>
+				</div>
+				<p>Un dossier résolu ou écarté repasse en <code>open</code> si la cible est signalée à nouveau dans le même salon. Rien n’est effacé : l’historique s’ajoute.</p>
+			</article>
+
+			<article class="state-card">
+				<span class="state-k">File vide</span>
+				<h3>Chaque onglet a un état vide clair</h3>
+				<div class="state-mock">
+					<div class="sm-empty"><b>No dismissed dossiers in #design</b>Dismissed reports will appear here if a moderator closes a dossier without action.</div>
+				</div>
+				<p>Le bouton d’entrée reste disponible ; la file affiche un message par onglet au lieu d’un panneau vide sans explication.</p>
+			</article>
+
+			<article class="state-card">
+				<span class="state-k">Droits insuffisants</span>
+				<h3>Action désactivée, jamais silencieuse</h3>
+				<div class="state-mock">
+					<div class="sm-opt"><div class="t">Ban member <span class="mono" style="font-weight:400;">m.room.member · ban</span></div><div class="d">Requires power level 50 · you have 25 in #general</div></div>
+					<div class="sm-row"><span class="mono">Only options allowed by the room are selectable.</span></div>
+				</div>
+				<p>La modale montre toutes les actions standard mais grise celles qui dépassent les power levels du salon cible, avec le niveau requis et le niveau détenu.</p>
+			</article>
+
+			<article class="state-card">
+				<span class="state-k">Espace sans salon modérable</span>
+				<h3>La vue espace explique l’absence</h3>
+				<div class="state-mock">
+					<div class="sm-empty"><b>You don’t moderate any rooms in this space yet</b>Ask a room admin to grant you moderation power in a child room, or open the room directly.</div>
+				</div>
+				<p>Si aucun enfant direct n’est modérable, le bouton de l’espace est masqué et la vue — si elle est atteinte par URL — affiche cet état sans lister de salon caché.</p>
+			</article>
+
+			<article class="state-card">
+				<span class="state-k">E2EE</span>
+				<h3>Le contenu reste côté client</h3>
+				<div class="state-mock">
+					<div class="sm-row"><span class="mono">$evt_7c2e8d90…</span><span class="sm-tag">Spam</span></div>
+					<div class="sm-banner neutral"><span class="e2ee-lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>Encrypted message — content is only readable in the room on your device</span></div>
+				</div>
+				<p>La file ne stocke que l’identifiant d’événement, la raison et les métadonnées. Le client affiche le contenu s’il peut lire le message dans le salon, sinon la mention chiffrée.</p>
+			</article>
+		</div>
+	</section>
+
+	<!-- 05 · SPECS -->
+	<section class="section" id="specs">
+		<div class="sec-head">
+			<span class="sec-num">05</span>
+			<h2>Spécifications d’interaction</h2>
+			<p>Les règles à figer avec ce design avant de découper l’implémentation.</p>
+		</div>
+
+		<div class="spec-grid">
+			<article class="spec-card">
+				<h3>Navigation &amp; fil d’Ariane</h3>
+				<p>Le panneau est une vue de plein droit : il garde la rail et remplace la liste des salons par une navigation <b>Moderation</b> (files par salon, espaces, retour au hub). Un bouton <b>Back to room</b> ramène dans le salon sans perdre le contexte.</p>
+			</article>
+			<article class="spec-card">
+				<h3>Hub global côté client</h3>
+				<p>Le hub liste les salons modérables à partir de l’état local et interroge les files par salon autorisées. Aucun nouvel endpoint d’administration globale : si un salon n’est pas accessible, il n’apparaît pas.</p>
+			</article>
+			<article class="spec-card">
+				<h3>Temps réel et compteurs</h3>
+				<p>Les badges (rail, en-tête, hub) comptent les dossiers <code>open</code> visibles. Les vues se rafraîchissent à l’ouverture et sur événement de file ; un compteur ne crée pas de notification intrusive en v1.</p>
+			</article>
+			<article class="spec-card">
+				<h3>Réactivité</h3>
+				<p>Au-dessus de 64rem : maître-détail côte à côte. En dessous : liste plein écran puis détail avec retour ; les modales deviennent des panneaux bas et la vue espace passe en liste unique.</p>
+			</article>
+			<article class="spec-card">
+				<h3>Clavier &amp; accessibilité</h3>
+				<p><code>Échap</code> ferme modale et menu, focus piégé dans la modale puis rendu au déclencheur. Les statuts ne reposent jamais sur la couleur seule (libellé + icône), contrastes ≥ 4.5:1 sur les textes.</p>
+			</article>
+			<article class="spec-card">
+				<h3>Cycle de vie d’un dossier</h3>
+				<p><code>open → resolved</code> (action standard) ou <code>dismissed</code> (sans action). Un nouveau signalement rouvre un dossier clos. Chaque transition écrit une entrée d’<b>Activity</b> locale au salon.</p>
+			</article>
+		</div>
+
+		<div class="callout">
+			<span class="dot"></span>
+			<div>
+				<b>Ce qui reste inchangé par rapport à la v1 :</b> signalements privés et non fédérés, reporter visible des modérateurs du salon,
+				aucun anonymat, actions <code>redact</code> / <code>kick</code> / <code>ban</code> exécutées sous l’identité du modérateur,
+				aucune sanction custom, autorité par salon et agrégation d’espace sans pouvoir implicite.
+			</div>
+		</div>
+	</section>
+
+	<!-- 06 · TO VALIDATE -->
+	<section class="section" id="valider">
+		<div class="sec-head">
+			<span class="sec-num">06</span>
+			<h2>À valider</h2>
+			<p>Les choix de cette seconde direction avant de figer le plan détaillé.</p>
+		</div>
+
+		<div class="check-grid">
+			<article class="check-card">
+				<div class="q">Accès</div>
+				<h3>Bouton libellé + rail + menu message</h3>
+				<p>Le bouton <b>Moderation</b> dans l’en-tête est le point d’entrée principal ; la rail ajoute un accès permanent via le hub ; le menu d’un message garde signalement et actions rapides.</p>
+			</article>
+			<article class="check-card">
+				<div class="q">Hub global</div>
+				<h3>Un hub côté client en v1 ?</h3>
+				<p>Il n’ajoute aucune API serveur : il agrège les files des salons où tu peux modérer. À garder, ou à simplifier en ne gardant que l’entrée par salon et par espace ?</p>
+			</article>
+			<article class="check-card">
+				<div class="q">Navigation du panneau</div>
+				<h3>Sidebar dédiée à la modération</h3>
+				<p>Dans le panneau, la liste des salons devient une navigation de modération (files par salon, espaces, hub). Alternative : conserver la liste des salons habituelle et ne changer que la zone principale.</p>
+			</article>
+			<article class="check-card">
+				<div class="q">Détail du dossier</div>
+				<h3>Onglets Reports / Notes / Activity</h3>
+				<p>Le détail est découpé en onglets plutôt qu’en longue colonne scrollable. Activity sert d’audit local lisible (signalements, notes, résolutions, réouvertures).</p>
+			</article>
+			<article class="check-card">
+				<div class="q">Résolution</div>
+				<h3>Une modale, une action, un événement</h3>
+				<p>La modale montre toutes les actions standard mais désactive celles hors power level. La raison reste optionnelle ; la note interne se gère dans l’onglet Notes.</p>
+			</article>
+			<article class="check-card">
+				<div class="q">Vue espace</div>
+				<h3>Permissions du salon cible affichées</h3>
+				<p>Dans la vue espace, chaque dossier affiche le salon cible et la boîte des droits de l’utilisateur dans ce salon, avec actions indisponibles expliquées. Le compteur de l’espace ne compte que les salons accessibles.</p>
+			</article>
+		</div>
+	</section>
+
+	<p class="footer-note">FLow · maquette de conception v2 — 25 décembre 2026 · tout est statique et local, aucune requête vers le homeserver.</p>
+</main>
+
+<script>
+(() => {
+	'use strict';
+
+	const IC = {
+		shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>',
+		search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/></svg>',
+		lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>',
+		flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4m0 0c4-3 9 3 14 0v9c-5 3-10-3-14 0"/></svg>',
+		dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>',
+		reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 016 6v4"/></svg>',
+		info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v4M12 7.8v.2"/></svg>',
+		eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.7"/></svg>',
+		back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
+		empty: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v13H4z"/><path d="M4 7l2-4h12l2 4M9 12h6"/></svg>'
+	};
+
+	const ROOMS = {
+		design: { name: 'design', power: 75, kickLevel: 50, topic: 'Product & design chatter' },
+		general: { name: 'general', power: 25, kickLevel: 25, topic: 'Studio-wide conversation' },
+		random: { name: 'random', power: 50, kickLevel: 50, topic: 'Off-topic and fun' }
+	};
+	const STUDIO = ['design', 'general', 'random'];
+	const ACTOR = { name: 'Alice', handle: '@alice:flow.local' };
+
+	const ACTIONS = {
+		redact: {
+			verb: 'Remove content', event: 'm.room.redaction', prefix: '$evt_red_', danger: false,
+			desc: (d) => `Redact the ${d.events.length} reported message${d.events.length > 1 ? 's' : ''} from the room timeline.`
+		},
+		kick: {
+			verb: 'Kick member', event: 'm.room.member · leave', prefix: '$evt_kick_', danger: false,
+			desc: (d) => `Remove ${d.target.name} from #${d.room}. They can rejoin if the room allows it.`
+		},
+		ban: {
+			verb: 'Ban member', event: 'm.room.member · ban', prefix: '$evt_ban_', danger: true,
+			desc: (d) => `Block ${d.target.name} from #${d.room}. Existing messages are not removed automatically.`
+		}
+	};
+	const EVENT_PREVIEW = { redact: 'm.room.redaction', kick: 'm.room.member (membership: leave)', ban: 'm.room.member (membership: ban)' };
+	const EVENT_SHORT = { redact: 'm.room.redaction', kick: 'm.room.member (leave)', ban: 'm.room.member (ban)' };
+	const VERB_SHORT = { redact: 'Redact', kick: 'Kick', ban: 'Ban' };
+	const DEFAULT_REASONS = { d1: 'Repeated spam after warning', d2: 'Targeted insult after a disagreement' };
+
+	const D = [
+		{
+			id: 'd1', room: 'design', status: 'open', reason: 'Spam', time: '12m',
+			target: { name: 'Spam Bot', handle: '@spam_bot:flow.local', initials: 'SB', av: 'av-1', pl: 0, joined: 'Joined #design 2 days ago', local: 'Local user' },
+			events: [
+				{ id: '$evt_9f3a4c1b…', encrypted: false, text: '“Buy cheap followers — crypto giveaway, link in bio.”', reason: 'Spam', reporters: ['Alice', 'Bob'], count: 2 },
+				{ id: '$evt_7c2e8d90…', encrypted: true, reason: 'Spam', reporters: ['Alice'], count: 1 }
+			],
+			reports: [
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '12m ago', reason: 'Spam', text: 'Posting the same crypto link over and over. Looks like a bot.', ref: 'on $evt_9f3a4c1b… · reason Spam' },
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '15m ago', reason: 'Spam', text: 'Same message posted twice in ten minutes.', ref: 'on $evt_9f3a4c1b… · reason Spam' },
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '18m ago', reason: 'Spam', text: 'Also sent this in an encrypted message.', ref: 'on $evt_7c2e8d90… · reason Spam' }
+			],
+			notes: [{ text: 'Known bot network — check @link_bot:flow.local too.', meta: 'Inès Marchetti · @ines:flow.local · 10m ago' }],
+			activity: [
+				{ text: 'Dossier opened — first report by Alice (Spam)', time: '18m ago' },
+				{ text: 'Report added by Bob (Spam)', time: '15m ago' },
+				{ text: 'Report added by Alice (Spam, encrypted event)', time: '12m ago' },
+				{ text: 'Note added by Inès Marchetti', time: '10m ago' }
+			]
+		},
+		{
+			id: 'd2', room: 'general', status: 'open', reason: 'Harassment', time: '40m',
+			target: { name: 'Mallory', handle: '@mallory:remote.org', initials: 'M', av: 'av-2', pl: 0, joined: 'Joined #general 1 week ago', local: 'Remote user' },
+			events: [
+				{ id: '$evt_a41e7b02…', encrypted: false, text: '“Nobody asked you, just leave this room…”', reason: 'Harassment', reporters: ['Carol'], count: 1 }
+			],
+			reports: [
+				{ who: 'Carol', handle: '@carol:flow.local', av: 'av-5', time: '40m ago', reason: 'Harassment', text: 'Targeted insult after a disagreement.', ref: 'on $evt_a41e7b02… · reason Harassment' }
+			],
+			notes: [],
+			activity: [{ text: 'Dossier opened — reported by Carol (Harassment)', time: '40m ago' }]
+		},
+		{
+			id: 'd3', room: 'design', status: 'open', reason: 'Off-topic', time: '1h',
+			target: { name: 'Troll', handle: '@troll:flow.local', initials: 'T', av: 'av-3', pl: 0, joined: 'Joined #design 1 week ago', local: 'Local user' },
+			events: [
+				{ id: '$evt_31b8c2a0…', encrypted: true, reason: 'Off-topic', reporters: ['Alice'], count: 1 },
+				{ id: '$evt_2a90f4d1…', encrypted: false, text: '“This room is boring, let me spam my memes…”', reason: 'Off-topic', reporters: ['Bob'], count: 1 }
+			],
+			reports: [
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '1h ago', reason: 'Off-topic', text: 'Keeps derailing the thread with memes.', ref: 'on $evt_31b8c2a0… · reason Off-topic' },
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '55m ago', reason: 'Off-topic', text: 'Second message is pure spam.', ref: 'on $evt_2a90f4d1… · reason Off-topic' }
+			],
+			notes: [],
+			activity: [
+				{ text: 'Dossier opened — first report by Alice (Off-topic)', time: '1h ago' },
+				{ text: 'Report added by Bob (Off-topic)', time: '55m ago' }
+			]
+		},
+		{
+			id: 'd4', room: 'random', status: 'open', reason: 'Spam', time: '3h',
+			target: { name: 'Link Bot', handle: '@links:flow.local', initials: 'LB', av: 'av-4', pl: 0, joined: 'Joined #random 3 days ago', local: 'Local user' },
+			events: [
+				{ id: '$evt_44c1f7e2…', encrypted: false, text: '“Free nitro, click here…”', reason: 'Spam', reporters: ['Bob'], count: 1 }
+			],
+			reports: [
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '3h ago', reason: 'Spam', text: 'Phishing link posted twice.', ref: 'on $evt_44c1f7e2… · reason Spam' }
+			],
+			notes: [],
+			activity: [{ text: 'Dossier opened — reported by Bob (Spam)', time: '3h ago' }]
+		},
+		{
+			id: 'd5', room: 'general', status: 'open', reason: 'Doxxing', time: '5h',
+			target: { name: 'Eve', handle: '@eve:flow.local', initials: 'E', av: 'av-5', pl: 0, joined: 'Joined #general 2 weeks ago', local: 'Local user' },
+			events: [
+				{ id: '$evt_c20d9a11…', encrypted: false, text: '“Posted a home address in #general.”', reason: 'Doxxing', reporters: ['Carol', 'Bob'], count: 2 }
+			],
+			reports: [
+				{ who: 'Carol', handle: '@carol:flow.local', av: 'av-5', time: '5h ago', reason: 'Doxxing', text: 'Shared someone else’s home address without consent.', ref: 'on $evt_c20d9a11… · reason Doxxing' },
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '4h ago', reason: 'Doxxing', text: 'Please remove this quickly.', ref: 'on $evt_c20d9a11… · reason Doxxing' }
+			],
+			notes: [],
+			activity: [
+				{ text: 'Dossier opened — first report by Carol (Doxxing)', time: '5h ago' },
+				{ text: 'Report added by Bob (Doxxing)', time: '4h ago' }
+			]
+		},
+		{
+			id: 'd6', room: 'design', status: 'open', reason: 'Spam', time: '8h',
+			target: { name: 'Promo Bot', handle: '@promo:flow.local', initials: 'PB', av: 'av-6', pl: 0, joined: 'Joined #design 5 hours ago', local: 'Local user' },
+			events: [
+				{ id: '$evt_6b0e5c42…', encrypted: true, reason: 'Spam', reporters: ['Alice'], count: 1 }
+			],
+			reports: [
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '8h ago', reason: 'Spam', text: 'Advertising a shop in an encrypted message.', ref: 'on $evt_6b0e5c42… · reason Spam' }
+			],
+			notes: [],
+			activity: [{ text: 'Dossier opened — reported by Alice (Spam)', time: '8h ago' }]
+		},
+		{
+			id: 'd9', room: 'design', status: 'open', reason: 'Spam', time: '9h',
+			target: { name: 'Crypto Carl', handle: '@carl:flow.local', initials: 'CC', av: 'av-7', pl: 0, joined: 'Joined #design yesterday', local: 'Local user' },
+			events: [
+				{ id: '$evt_91f7d3c5…', encrypted: false, text: '“Airdrop season — connect your wallet…”', reason: 'Spam', reporters: ['Bob', 'Alice'], count: 2 }
+			],
+			reports: [
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '9h ago', reason: 'Spam', text: 'Wallet drainer link.', ref: 'on $evt_91f7d3c5… · reason Spam' },
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '8h ago', reason: 'Spam', text: 'Confirmed, it is a phishing link.', ref: 'on $evt_91f7d3c5… · reason Spam' }
+			],
+			notes: [],
+			activity: [
+				{ text: 'Dossier opened — first report by Bob (Spam)', time: '9h ago' },
+				{ text: 'Report added by Alice (Spam)', time: '8h ago' }
+			]
+		},
+		{
+			id: 'd7', room: 'design', status: 'resolved', reason: 'Spam', time: '2h',
+			target: { name: 'Flooder', handle: '@flooder:flow.local', initials: 'FL', av: 'av-8', pl: 0, joined: 'Joined #design 4 days ago', local: 'Local user' },
+			events: [
+				{ id: '$evt_f10d4e22…', encrypted: false, text: '“Repeated the same message 14 times in a row.”', reason: 'Spam', reporters: ['Bob'], count: 1 }
+			],
+			reports: [
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '3h ago', reason: 'Spam', text: 'Flooding the room with repeated messages.', ref: 'on $evt_f10d4e22… · reason Spam' }
+			],
+			notes: [],
+			activity: [
+				{ text: 'Dossier opened — reported by Bob (Spam)', time: '3h ago' },
+				{ text: 'Resolved: ban by Inès Marchetti (m.room.member · ban, $evt_ban_4a9c2f…)', time: '2h ago', kind: 'resolved' }
+			],
+			resolved: { action: 'ban', verb: 'Ban member', eventName: 'm.room.member (ban)', eventId: '$evt_ban_4a9c2f…', by: 'Inès Marchetti', handle: '@ines:flow.local', time: '2h ago' }
+		},
+		{
+			id: 'd8', room: 'design', status: 'dismissed', reason: 'Other', time: '1d',
+			target: { name: 'Newbie', handle: '@newbie:flow.local', initials: 'N', av: 'av-9', pl: 0, joined: 'Joined #design 2 days ago', local: 'Local user' },
+			events: [
+				{ id: '$evt_0d9c1b77…', encrypted: false, text: '“Accidentally posted a duplicate link.”', reason: 'Other', reporters: ['Alice'], count: 1 }
+			],
+			reports: [
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '1d ago', reason: 'Other', text: 'Probably a mistake, not spam.', ref: 'on $evt_0d9c1b77… · reason Other' }
+			],
+			notes: [],
+			activity: [
+				{ text: 'Dossier opened — reported by Alice (Other)', time: '1d ago' },
+				{ text: 'Dismissed by Inès Marchetti — no Matrix action emitted', time: '1d ago' }
+			],
+			dismissedAt: '1d ago'
+		}
+	];
+
+	const CHAT = {
+		design: [
+			{ who: 'Alice', initials: 'A', av: 'av-mod', time: '10:42', text: 'Anyone reviewed the new onboarding flow?' },
+			{ who: 'Spam Bot', handle: '@spam_bot:flow.local', initials: 'SB', av: 'av-1', time: '10:43', text: 'Buy cheap followers — crypto giveaway, link in bio.', spam: true, modFlag: true },
+			{ who: 'Bob', initials: 'B', av: 'av-2', time: '10:44', text: 'Yes — left a couple of comments in Figma.' },
+			{ who: 'Inès Marchetti', initials: 'IM', av: 'av-mod', time: '10:46', text: 'I’ll fold them into the next pass.' }
+		],
+		general: [
+			{ who: 'Carol', initials: 'C', av: 'av-5', time: '09:12', text: 'Reminder: design review moved to Thursday.' },
+			{ who: 'Mallory', initials: 'M', av: 'av-2', time: '09:14', text: 'Nobody asked you, just leave this room…' },
+			{ who: 'Bob', initials: 'B', av: 'av-2', time: '09:16', text: 'Let’s keep it civil, please.' }
+		],
+		random: [
+			{ who: 'Link Bot', initials: 'LB', av: 'av-4', time: '08:02', text: 'Free nitro, click here…' },
+			{ who: 'Bob', initials: 'B', av: 'av-2', time: '08:05', text: 'Not this again.' }
+		]
+	};
+
+	const state = {
+		view: 'chat', activeRoom: 'design', coach: true, menuOpen: true,
+		queueTab: 'open', selectedDossier: 'd1', detailTab: 'reports',
+		spaceRoom: 'all', spaceTab: 'open', spaceSelected: 'd2',
+		modal: null, reportReason: 'Spam', reportNote: '', resolveReason: '',
+		toast: null
+	};
+
+	const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+	const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+	const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+
+	const openInRoom = (room) => D.filter((d) => d.room === room && d.status === 'open').length;
+	const openTotal = () => D.filter((d) => d.status === 'open').length;
+	const statusCount = (room, status) => D.filter((d) => (!room || d.room === room) && d.status === status).length;
+
+	function actionLevel(action, room) {
+		return action === 'kick' ? ROOMS[room].kickLevel : 50;
+	}
+	function actionAllowed(action, d) {
+		return ROOMS[d.room].power >= actionLevel(action, d.room);
+	}
+	function allowedActions(d) {
+		return ['redact', 'kick', 'ban'].filter((a) => actionAllowed(a, d));
+	}
+	function defaultAction(d) {
+		const allowed = allowedActions(d);
+		return allowed.includes('ban') ? 'ban' : (allowed[0] || 'kick');
+	}
+	function visibleSpaceList() {
+		return D.filter((d) => (state.spaceRoom === 'all' || d.room === state.spaceRoom) && d.status === state.spaceTab);
+	}
+	function ensureWorkspaceSelection() {
+		const list = D.filter((d) => d.room === state.activeRoom && d.status === state.queueTab);
+		if (!list.some((d) => d.id === state.selectedDossier)) state.selectedDossier = list[0] ? list[0].id : null;
+	}
+	function ensureSpaceSelection() {
+		const list = visibleSpaceList();
+		if (!list.some((d) => d.id === state.spaceSelected)) state.spaceSelected = list[0] ? list[0].id : null;
+	}
+
+	function renderRail() {
+		const total = openTotal();
+		return `
+			<button class="rail-btn ${state.view === 'space' ? 'active' : ''}" data-goto="space" title="Studio — space moderation">S</button>
+			<button class="rail-btn" title="Product (demo)">P</button>
+			<div class="rail-sep"></div>
+			<button class="rail-btn rail-hub ${state.view === 'hub' ? 'active' : ''}" data-goto="hub" title="Moderation hub">${IC.shield}${total ? `<span class="rail-badge">${total}</span>` : ''}</button>
+			<button class="rail-btn ghost" title="Add space">+</button>
+		`;
+	}
+
+	function renderSidebar() {
+		if (state.view === 'chat') {
+			const rows = STUDIO.map((r) => {
+				const c = openInRoom(r);
+				return `<div class="room-row ${state.activeRoom === r ? 'active' : ''}" data-room="${r}"><span class="hash">#</span> ${r} ${c ? `<span class="count ${c >= 4 ? 'hot' : ''}">${c}</span>` : ''}</div>`;
+			}).join('');
+			return `
+				<div class="rooms-h">Studio</div>
+				${rows}
+				<div class="room-row"><span class="hash">#</span> announcements</div>
+				<div class="rooms-h" style="margin-top:8px;">Direct</div>
+				<div class="room-row"><span class="hash">@</span> Alice</div>
+				<div class="room-row"><span class="hash">@</span> Bob</div>
+				<div class="rooms-empty-note"><b>You moderate 3 rooms in Studio.</b><br>Counts show open dossiers. Click a room to open its chat, or use the <b>Moderation</b> button in the header.</div>
+			`;
+		}
+		if (state.view === 'space') {
+			const rows = STUDIO.map((r) => {
+				const c = openInRoom(r);
+				return `<div class="room-row" data-open-workspace="${r}"><span class="hash">#</span> ${r} <span class="count ${c >= 4 ? 'hot' : ''}">${c}</span></div>`;
+			}).join('');
+			return `
+				<div class="rooms-h">Studio · Space</div>
+				<div class="room-row active" data-goto="space"><span class="tag space-mini">SPACE</span> Studio <span class="agg">${openTotal()} agg.</span></div>
+				<div class="rooms-h" style="margin-top:8px;">Direct children</div>
+				${rows}
+				<div class="room-row"><span class="hash">#</span> announcements</div>
+				<div class="rooms-empty-note"><b>Other rooms stay hidden.</b><br>You are not a moderator there, so their dossiers are never listed or counted.</div>
+			`;
+		}
+		const roomsRows = STUDIO.map((r) => {
+			const c = openInRoom(r);
+			return `<div class="room-row ${state.view === 'workspace' && state.activeRoom === r ? 'active' : ''}" data-open-workspace="${r}"><span class="hash">#</span> ${r} ${c ? `<span class="count">${c}</span>` : '<span class="count zero">0</span>'}</div>`;
+		}).join('');
+		return `
+			<div class="rooms-h">${IC.shield} Moderation</div>
+			<div class="room-row ${state.view === 'hub' ? 'active' : ''}" data-goto="hub">${IC.shield} Overview ${state.view === 'hub' ? `<span class="count">${openTotal()}</span>` : ''}</div>
+			<div class="rooms-h" style="margin-top:8px;">Rooms you moderate</div>
+			${roomsRows}
+			<div class="rooms-h" style="margin-top:8px;">Spaces</div>
+			<div class="room-row" data-goto="space"><span class="tag space-mini">SPACE</span> Studio <span class="agg">${openTotal()} agg.</span></div>
+			<div class="rooms-empty-note">Only rooms where you are a member and can moderate appear here.</div>
+		`;
+	}
+
+	function renderChatMain() {
+		const room = state.activeRoom;
+		const r = ROOMS[room];
+		const count = openInRoom(room);
+		const msgs = CHAT[room] || [];
+		const showMenu = room === 'design' && state.menuOpen;
+		const msgHtml = msgs.map((m) => {
+			if (!m.spam) {
+				return `
+					<div class="cmsg">
+						<div class="avatar sm ${m.av}">${m.initials}</div>
+						<div class="body">
+							<div class="meta">${m.who} <time>${m.time}</time></div>
+							<div class="txt">${m.text}</div>
+						</div>
+					</div>`;
+			}
+			return `
+				<div class="cmsg spam ${showMenu ? 'menu-open' : ''}">
+					<div class="avatar sm ${m.av}">${m.initials}</div>
+					<div class="body">
+						<div class="meta">${m.who} <time>${m.time}</time> ${m.modFlag ? '<span class="mod-flag">Reported</span>' : ''}</div>
+						<div class="txt">${m.text}</div>
+					</div>
+					<button class="kebab" data-action="toggle-menu" aria-label="Message options">${IC.dots}</button>
+					${showMenu ? `
+						<div class="msg-menu">
+							<button class="menu-item" data-action="noop">${IC.reply} Reply</button>
+							<button class="menu-item report" data-action="menu-report">${IC.flag} Report message…</button>
+							<div class="menu-sep"></div>
+							<div class="menu-label">Moderator · PL ${r.power}</div>
+							<button class="menu-item" data-action="menu-action" data-key="redact">${IC.shield} Redact message</button>
+							<button class="menu-item danger" data-action="menu-action" data-key="kick">${IC.shield} Kick ${m.handle}</button>
+							<button class="menu-item danger" data-action="menu-action" data-key="ban">${IC.shield} Ban ${m.handle}</button>
+						</div>` : ''}
+				</div>`;
+		}).join('');
+
+		return `
+			<header class="mod-head">
+				<span class="hash">#</span><span class="name">${r.name}</span><span class="topic">${r.topic}</span>
+				<div class="head-right">
+					<button class="icon-btn" title="Search">${IC.search}</button>
+					<button class="mod-entry ${state.coach ? 'pulse' : ''}" data-open-workspace="${room}" title="Open the moderation panel">
+						${IC.shield} Moderation ${count ? `<span class="badge">${count}</span>` : ''}
+					</button>
+					<button class="icon-btn" title="Members"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3 3-5 6-5s6 2 6 5"/><path d="M16 5.5a3 3 0 010 5.8M17 15c2.5.4 4 2.3 4 5"/></svg></button>
+				</div>
+				${state.coach && room === 'design' ? `<div class="coach-tip"><b>1</b> Open the moderation panel</div>` : ''}
+			</header>
+			<div class="chat-view">
+				<div class="chat-messages">${msgHtml}</div>
+				<div class="chat-composer">Message #${r.name} <span class="send">↑</span></div>
+			</div>
+		`;
+	}
+
+	function renderDossierRow(d) {
+		const ev = d.events[0];
+		const snippet = ev.encrypted ? 'Encrypted message' : ev.text;
+		return `
+			<article class="dossier ${state.selectedDossier === d.id ? 'selected' : ''}" data-select-dossier="${d.id}">
+				<div class="avatar ${d.target.av}">${d.target.initials}</div>
+				<div class="dossier-main">
+					<div class="dossier-top"><span class="dossier-name">${d.target.name}</span><span class="dossier-time">${d.time}</span></div>
+					<div class="dossier-id">${d.target.handle}</div>
+					<div class="dossier-meta">
+						<span class="tag reason">${d.reason}</span>
+						<span class="tag count">${plural(d.reports.length, 'report')}</span>
+						<span class="tag count">${plural(d.events.length, 'event')}</span>
+						${d.reopened ? '<span class="tag reopened">Reopened</span>' : ''}
+						${d.resolved ? `<span class="tag resolved">${d.resolved.verb}</span>` : ''}
+					</div>
+					<div class="dossier-snippet">${esc(snippet)}</div>
+				</div>
+			</article>
+		`;
+	}
+
+	function renderPermBox(d) {
+		const r = ROOMS[d.room];
+		const rows = [['redact', 'Redact reported messages'], ['kick', 'Kick member'], ['ban', 'Ban member']].map(([key, label]) => {
+			const lvl = actionLevel(key, d.room);
+			const ok = r.power >= lvl;
+			const lvlLabel = `${lvl}${key === 'kick' && lvl !== 50 ? ' (room)' : ''}`;
+			return `<div class="perm-row"><span class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✕'}</span> ${label} <span class="pl">${ok ? `PL ${lvlLabel}` : `PL ${lvlLabel} needed`} · you have ${r.power}</span></div>`;
+		}).join('');
+		return `<div class="perm-box"><div class="perm-title">${IC.lock} Your power in #${d.room}</div>${rows}</div>`;
+	}
+
+	function renderReportsTab(d) {
+		const events = d.events.map((ev) => `
+			<div class="event-card">
+				<div class="event-top"><span class="event-id">${ev.id}</span><span class="event-link">Open in room ↗</span></div>
+				${ev.encrypted
+					? `<div class="event-quote encrypted">${IC.lock}Encrypted message — content is only readable in the room on your device</div>`
+					: `<div class="event-quote">${esc(ev.text)}</div>`}
+				<div class="event-foot">
+					<span class="tag reason">${ev.reason}</span>
+					<span>Reported by ${ev.reporters.join(', ')}</span>
+					<span class="event-id">${plural(ev.count, 'report')}</span>
+				</div>
+			</div>`).join('');
+		const reports = d.reports.map((rp) => `
+			<div class="report-row">
+				<div class="avatar sm ${rp.av}">${rp.who.charAt(0)}</div>
+				<div class="report-body">
+					<div class="report-top"><b>${rp.who}</b><span class="handle">${rp.handle}</span><time>${rp.time}</time></div>
+					<div class="report-text">${esc(rp.text)}</div>
+					<div class="report-ref">${rp.ref}</div>
+				</div>
+			</div>`).join('');
+		return `
+			<div class="detail-section"><h4>Reported events <span class="count">${d.events.length}</span></h4>${events}</div>
+			<div class="detail-section"><h4>Reports <span class="count">${d.reports.length}</span></h4>${reports}</div>
+		`;
+	}
+
+	function renderNotesTab(d) {
+		const notes = d.notes.length
+			? d.notes.map((n) => `<div class="note-card">${esc(n.text)}<div class="note-meta">${n.meta}</div></div>`).join('')
+			: `<div class="empty-inline">No internal notes yet. Only moderators of #${d.room} will see notes added here.</div>`;
+		return `
+			<div class="detail-section">
+				<h4>Internal notes <span class="count">${d.notes.length}</span></h4>
+				${notes}
+				<div class="note-input">
+					<input id="note-input" type="text" placeholder="Add a note only moderators of #${d.room} can see…" autocomplete="off">
+					<button type="button" data-action="add-note" data-id="${d.id}">Save note</button>
+				</div>
+				<div class="field-hint">Notes are stored with the dossier and never shown to reporters or other members.</div>
+			</div>
+		`;
+	}
+
+	function renderActivityTab(d) {
+		const rows = d.activity.map((a) => `
+			<div class="activity-row ${a.kind || ''}">
+				<span class="dot"></span>
+				<div class="activity-text">${esc(a.text)}</div>
+				<span class="activity-time">${a.time}</span>
+			</div>`).join('');
+		return `
+			<div class="detail-section">
+				<h4>Local audit trail <span class="count">${d.activity.length}</span></h4>
+				${rows}
+				<div class="field-hint" style="margin-top:8px;">Kept per room. Never federated.</div>
+			</div>
+		`;
+	}
+
+	function renderDetail(d, opts) {
+		const tab = state.detailTab;
+		const isOpen = d.status === 'open';
+		const statusTag = d.status === 'open' && d.reopened
+			? '<span class="tag open">Open</span> <span class="tag reopened">Reopened</span>'
+			: `<span class="tag ${d.status}">${cap(d.status)}</span>`;
+		const actionsHtml = isOpen
+			? `<button class="btn" data-action="dismiss" data-id="${d.id}">Dismiss</button>
+				<button class="btn primary" data-action="open-resolve" data-id="${d.id}">${opts.space ? `Resolve: ${VERB_SHORT[defaultAction(d)]}…` : 'Resolve…'}</button>`
+			: `<button class="btn" data-action="reopen" data-id="${d.id}">Reopen</button>`;
+		let banner = '';
+		if (d.status === 'resolved' && d.resolved) {
+			banner = `<div class="resolved-banner">✔ <b>${d.resolved.verb}</b> · <span class="mono">${d.resolved.eventName}</span><br>Event <span class="mono">${d.resolved.eventId}</span> attached · federated to #${d.room}<br>By ${d.resolved.by} (${d.resolved.handle}) · ${d.resolved.time}</div>`;
+		} else if (d.status === 'dismissed') {
+			banner = `<div class="dismissed-banner">Dismissed by ${d.dismissedBy || 'Inès Marchetti'} · ${d.dismissedAt || 'recently'} · no Matrix action was emitted.</div>`;
+		}
+		const reporters = new Set(d.reports.map((x) => x.who)).size;
+		const latest = d.resolved ? `resolved <b>${d.resolved.time}</b>` : d.status === 'dismissed' ? `dismissed <b>${d.dismissedAt || 'recently'}</b>` : `latest <b>${d.time}</b> ago`;
+		return `
+			<div class="detail">
+				<div class="detail-top">
+					<div class="detail-head">
+						<div class="avatar lg ${d.target.av}">${d.target.initials}</div>
+						<div class="detail-who">
+							<div class="detail-name">${d.target.name} ${statusTag}</div>
+							<div class="detail-id">${d.target.handle}</div>
+							${opts.space
+								? `<div class="room-context"># ${d.room} · member</div>`
+								: `<div class="detail-appear"><span>${d.target.joined}</span><span>·</span><span>Power level ${d.target.pl}</span><span class="tag count">${d.target.local}</span></div>`}
+						</div>
+						<div class="detail-actions">${actionsHtml}</div>
+					</div>
+					${banner}
+					${opts.space ? renderPermBox(d) : ''}
+					<div class="detail-stats">
+						<span><b>${d.reports.length}</b> report${d.reports.length > 1 ? 's' : ''}</span>
+						<span>from <b>${reporters}</b> reporter${reporters > 1 ? 's' : ''}</span>
+						<span><b>${d.events.length}</b> reported event${d.events.length > 1 ? 's' : ''}</span>
+						<span>${latest}</span>
+					</div>
+					<div class="detail-tabs">
+						<button class="dtab ${tab === 'reports' ? 'active' : ''}" data-detail-tab="reports">Reports &amp; events</button>
+						<button class="dtab ${tab === 'notes' ? 'active' : ''}" data-detail-tab="notes">Notes <span class="n">${d.notes.length}</span></button>
+						<button class="dtab ${tab === 'activity' ? 'active' : ''}" data-detail-tab="activity">Activity <span class="n">${d.activity.length}</span></button>
+					</div>
+				</div>
+				<div class="detail-pane">
+					${tab === 'reports' ? renderReportsTab(d) : tab === 'notes' ? renderNotesTab(d) : renderActivityTab(d)}
+				</div>
+			</div>
+		`;
+	}
+
+	function emptyQueueHint(tab) {
+		if (tab === 'resolved') return 'Resolved reports will appear here with the Matrix event attached.';
+		if (tab === 'dismissed') return 'Dismissed reports will appear here if a moderator closes a dossier without action.';
+		return 'New reports will appear here as soon as members flag a message.';
+	}
+
+	function renderWorkspace() {
+		const room = state.activeRoom;
+		const r = ROOMS[room];
+		const list = D.filter((d) => d.room === room && d.status === state.queueTab);
+		const selected = list.find((d) => d.id === state.selectedDossier) || null;
+		const counts = { open: statusCount(room, 'open'), resolved: statusCount(room, 'resolved'), dismissed: statusCount(room, 'dismissed') };
+		return `
+			<header class="mod-head">
+				<span class="hash">#</span><span class="name">${r.name}</span><span class="sep">/</span>
+				<span class="mod-title">${IC.shield} Moderation</span>
+				<div class="head-right">
+					<span class="pill-count">You have <b>PL ${r.power}</b></span>
+					<button class="btn sm" data-goto="chat" data-room="${room}">${IC.back} Back to room</button>
+				</div>
+			</header>
+			<div class="mod-body">
+				<div class="queue">
+					<div class="queue-head">
+						<div class="queue-tabs">
+							${['open', 'resolved', 'dismissed'].map((tab) => `<button class="queue-tab ${state.queueTab === tab ? 'active' : ''}" data-queue-tab="${tab}">${cap(tab)} <span class="n">${counts[tab]}</span></button>`).join('')}
+						</div>
+						<div class="queue-sub"><span class="grow">Grouped by target</span><select aria-label="Sort"><option>Newest activity</option><option>Most reports</option></select></div>
+					</div>
+					<div class="queue-list">
+						${list.length
+							? list.map(renderDossierRow).join('')
+							: `<div class="queue-empty"><b>No ${state.queueTab} dossiers in #${room}</b>${emptyQueueHint(state.queueTab)}</div>`}
+					</div>
+				</div>
+				${selected ? renderDetail(selected, { space: false }) : `<div class="detail-empty">${IC.empty}<div><b>Nothing to show</b>Pick a dossier from the queue, or switch tabs.</div></div>`}
+			</div>
+		`;
+	}
+
+	function renderHub() {
+		const open = openTotal();
+		const resolved = statusCount(null, 'resolved');
+		const dismissed = statusCount(null, 'dismissed');
+		const roomRows = STUDIO.map((r) => {
+			const info = ROOMS[r];
+			return `
+				<div class="hub-row" data-open-workspace="${r}">
+					<div class="hub-ic">#</div>
+					<div class="info">
+						<div class="nm">#${info.name}</div>
+						<div class="meta">You are <span class="mono">PL ${info.power}</span> here · ${openInRoom(r)} open · ${statusCount(r, 'resolved')} resolved · ${statusCount(r, 'dismissed')} dismissed</div>
+					</div>
+					<span class="btn sm">Open queue →</span>
+				</div>`;
+		}).join('');
+		return `
+			<header class="mod-head">
+				<span class="mod-title">${IC.shield} Moderation</span><span class="sep">/</span><span class="name" style="font-size:12.5px; font-weight:600;">Overview</span>
+				<div class="head-right"><span class="pill-count"><b>${open}</b> open</span><button class="icon-btn" title="Search">${IC.search}</button></div>
+			</header>
+			<div class="hub">
+				<p class="hub-lead">Everything you can moderate, in one place. Only rooms where you are a member and your power level allows at least one moderation action are listed — nothing else is counted or shown.</p>
+				<div class="hub-stats">
+					<div class="stat-card"><b>${open}</b><span>Open dossiers</span></div>
+					<div class="stat-card"><b>${resolved}</b><span>Resolved</span></div>
+					<div class="stat-card"><b>${dismissed}</b><span>Dismissed</span></div>
+					<div class="stat-card"><b>3</b><span>Rooms · 1 space</span></div>
+				</div>
+				<div class="hub-section">
+					<h4>Rooms you can moderate</h4>
+					${roomRows}
+				</div>
+				<div class="hub-section">
+					<h4>Spaces</h4>
+					<div class="hub-row" data-goto="space">
+						<div class="hub-ic space">S</div>
+						<div class="info">
+							<div class="nm">Studio</div>
+							<div class="meta">Aggregated from 3 direct child rooms · ${open} open · actions still use each room’s power levels</div>
+						</div>
+						<span class="btn sm">Open space view →</span>
+					</div>
+				</div>
+				<div class="hub-note"><b>Client-side hub.</b> This view is assembled by the client from the per-room queues you are allowed to read. It adds no global admin API: if a room is not accessible, it never appears here.</div>
+			</div>
+		`;
+	}
+
+	function renderSpace() {
+		const list = visibleSpaceList();
+		const selected = list.find((d) => d.id === state.spaceSelected) || null;
+		const filterChips = `
+			<button class="filter-chip ${state.spaceRoom === 'all' ? 'active' : ''}" data-space-room="all">All rooms <span class="n">${openTotal()}</span></button>
+			${STUDIO.map((r) => `<button class="filter-chip ${state.spaceRoom === r ? 'active' : ''}" data-space-room="${r}"><span class="hash">#</span> ${r} <span class="n">${openInRoom(r)}</span></button>`).join('')}
+		`;
+		const rows = list.map((d) => `
+			<article class="space-row ${state.spaceSelected === d.id ? 'selected' : ''}" data-select-space="${d.id}">
+				<div class="avatar sm ${d.target.av}">${d.target.initials}</div>
+				<div class="who"><div class="nm">${d.target.name}</div><div class="hd">${d.target.handle}</div></div>
+				<span class="tag room"># ${d.room}</span>
+				<span class="num">${d.reports.length}</span>
+				<span class="reason">${d.reason}</span>
+				<span class="when">${d.time}</span>
+			</article>`).join('');
+		return `
+			<header class="mod-head">
+				<span class="tag room" style="padding:3px 6px;">SPACE</span><span class="name">Studio</span><span class="sep">/</span>
+				<span class="mod-title">${IC.shield} Moderation</span>
+				<div class="head-right">
+					<span class="pill-count">Aggregated · <b>3 rooms</b></span>
+					<button class="btn sm" data-goto="hub">Hub</button>
+				</div>
+			</header>
+			<div class="mod-banner">${IC.info}<div><b>Moderation stays per room.</b> Dossiers come from direct child rooms where you can moderate. Selecting or resolving one always checks your power level in that room — being a space moderator gives no extra rights here.</div></div>
+			<div class="space-toolbar">
+				${filterChips}
+				<div class="right">
+					<div class="seg">
+						${['open', 'resolved', 'dismissed'].map((tab) => `<button class="${state.spaceTab === tab ? 'active' : ''}" data-space-tab="${tab}">${cap(tab)}</button>`).join('')}
+					</div>
+					<select aria-label="Sort" style="background:rgba(255,255,255,.04); border:1px solid var(--line); border-radius:6px; padding:4px 6px; font-size:10px; color:var(--text-dim);"><option>Newest</option></select>
+				</div>
+			</div>
+			<div class="space-panes">
+				<div class="space-list">
+					<div class="space-col-head"><span></span><span>Target</span><span>Room</span><span class="c">Reports</span><span>Latest reason</span><span class="r">Updated</span></div>
+					${rows || `<div class="queue-empty"><b>No ${state.spaceTab} dossiers${state.spaceRoom !== 'all' ? ` in #${state.spaceRoom}` : ''}</b>Try another room filter or status.</div>`}
+				</div>
+				${selected ? renderDetail(selected, { space: true }) : `<div class="detail-empty">${IC.empty}<div><b>No dossier selected</b>Adjust the room or status filter to see dossiers.</div></div>`}
+			</div>
+		`;
+	}
+
+	function renderModal() {
+		if (!state.modal) return '';
+		if (state.modal.type === 'report') return renderReportModal();
+		if (state.modal.type === 'resolve') return renderResolveModal();
+		return '';
+	}
+
+	function renderReportModal() {
+		const reasons = [
+			['Spam', 'Unwanted or repetitive content'],
+			['Harassment or abuse', 'Targeted insults, threats'],
+			['Illegal content', 'May require escalation'],
+			['Other', 'Describe below']
+		];
+		return `
+			<div class="overlay" data-action="backdrop-close">
+				<div class="modal" role="dialog" aria-label="Report message">
+					<div class="modal-head">
+						<div><h3>Report message</h3><p>in #design</p></div>
+						<button class="modal-close" data-action="close-modal" aria-label="Close">×</button>
+					</div>
+					<div class="quote-card">
+						<div class="avatar sm av-1">SB</div>
+						<div class="quote-body">
+							<div class="quote-meta">Spam Bot <span>@spam_bot:flow.local · 10:43</span></div>
+							<div class="quote-text">Buy cheap followers — crypto giveaway, link in bio.</div>
+						</div>
+					</div>
+					<div class="privacy-note">${IC.eye}<div><b>Moderators of #design will see your name</b> (@alice:flow.local), the reason and the reported event. Reports are private: they are never posted in the room or federated.</div></div>
+					<div class="field-label">Reason</div>
+					<div class="reason-list">
+						${reasons.map(([title, sub]) => `<label class="reason-opt ${state.reportReason === title ? 'selected' : ''}" data-action="pick-report-reason" data-key="${esc(title)}"><input type="radio" name="report-reason" ${state.reportReason === title ? 'checked' : ''}> ${title} <span class="r-sub">${sub}</span></label>`).join('')}
+					</div>
+					<div class="field-label">Note for moderators <span class="opt">(optional)</span></div>
+					<div class="input-line"><textarea id="report-note" placeholder="Anything moderators should know?">${esc(state.reportNote)}</textarea></div>
+					<div class="modal-foot"><span class="note">The message stays visible until a moderator acts.</span><span class="grow"></span><button class="btn" data-action="close-modal">Cancel</button><button class="btn primary" data-action="submit-report">Submit report</button></div>
+				</div>
+			</div>
+		`;
+	}
+
+	function renderResolveModal() {
+		const m = state.modal;
+		const d = D.find((x) => x.id === m.id);
+		if (!d) return '';
+		const r = ROOMS[d.room];
+		const allowed = allowedActions(d);
+		const action = allowed.includes(m.action) ? m.action : (allowed[0] || 'kick');
+		m.action = action;
+		const options = ['redact', 'kick', 'ban'].map((key) => {
+			const act = ACTIONS[key];
+			const lvl = actionLevel(key, d.room);
+			const ok = allowed.includes(key);
+			const selected = action === key;
+			return `
+				<label class="action-opt ${selected ? 'selected' : ''} ${key === 'ban' ? 'ban' : ''} ${ok ? '' : 'disabled'}" ${ok ? `data-action="pick-action" data-key="${key}"` : ''}>
+					<input type="radio" name="mod-action" ${selected ? 'checked' : ''} ${ok ? '' : 'disabled'}>
+					<div class="opt-body">
+						<div class="opt-title">${act.verb} <span class="opt-event">${act.event}</span></div>
+						<div class="opt-desc">${act.desc(d)}</div>
+						<div class="opt-req ${ok ? 'ok' : 'no'}">Requires power level ${lvl}${key === 'kick' && lvl !== 50 ? ' (room setting)' : ''} · you have ${r.power} in #${d.room}</div>
+					</div>
+				</label>`;
+		}).join('');
+		const act = ACTIONS[action];
+		const btnClass = act.danger ? 'danger' : 'primary';
+		return `
+			<div class="overlay" data-action="backdrop-close">
+				<div class="modal" role="dialog" aria-label="Resolve dossier">
+					<div class="modal-head">
+						<div><h3>Resolve dossier</h3><p>${d.target.name} · ${d.target.handle} · #${d.room}</p></div>
+						<button class="modal-close" data-action="close-modal" aria-label="Close">×</button>
+					</div>
+					<div class="modal-target">
+						<div class="avatar sm ${d.target.av}">${d.target.initials}</div>
+						<div><div class="nm">${d.target.name}</div><div class="hd">${d.target.handle} · ${plural(d.reports.length, 'report')} · ${plural(d.events.length, 'event')}</div></div>
+					</div>
+					<div class="field-label">Action</div>
+					<div class="action-options">${options}</div>
+					<div class="field-label">Reason <span class="opt">(optional)</span></div>
+					<div class="input-line"><input id="resolve-reason" type="text" value="${esc(state.resolveReason)}" placeholder="Recorded in the audit log and attached to the event where supported"></div>
+					<div class="field-hint">Internal notes live in the dossier’s Notes tab and are never part of the Matrix event.</div>
+					<div class="preview-box"><b>${ACTOR.handle}</b> → <span class="red">${EVENT_PREVIEW[action]}</span> for <b>${d.target.handle}</b><br>Federated to room members · event id attached to dossier<br>Dossier status: <span class="grn">resolved</span></div>
+					<div class="modal-foot"><span class="note">Action is emitted under your identity, not the server’s.</span><span class="grow"></span><button class="btn" data-action="close-modal">Cancel</button><button class="btn ${btnClass}" data-action="confirm-resolve">${act.verb}</button></div>
+				</div>
+			</div>
+		`;
+	}
+
+	function render() {
+		const titles = {
+			chat: `#${ROOMS[state.activeRoom] ? ROOMS[state.activeRoom].name : state.activeRoom}`,
+			workspace: `#${ROOMS[state.activeRoom] ? ROOMS[state.activeRoom].name : state.activeRoom} — Moderation`,
+			hub: 'Moderation hub',
+			space: 'Studio — Moderation'
+		};
+		document.getElementById('tb-title').textContent = titles[state.view] || 'FLow';
+		document.getElementById('rail').innerHTML = renderRail();
+		document.getElementById('sidebar').innerHTML = renderSidebar();
+		document.getElementById('main').innerHTML = state.view === 'chat'
+			? renderChatMain()
+			: state.view === 'workspace'
+				? renderWorkspace()
+				: state.view === 'hub'
+					? renderHub()
+					: renderSpace();
+		document.getElementById('overlay-root').innerHTML = renderModal();
+		document.getElementById('toast-root').innerHTML = state.toast
+			? `<div class="toast"><span>${state.toast}</span><button class="x" data-action="close-toast" aria-label="Close">×</button></div>`
+			: '';
+	}
+
+	function showToast(html) {
+		state.toast = html;
+		render();
+		const current = html;
+		setTimeout(() => {
+			if (state.toast === current) {
+				state.toast = null;
+				render();
+			}
+		}, 5500);
+	}
+
+	function openWorkspace(room) {
+		if (!ROOMS[room]) return;
+		state.view = 'workspace';
+		state.activeRoom = room;
+		state.queueTab = 'open';
+		state.detailTab = 'reports';
+		state.selectedDossier = null;
+		state.coach = false;
+		state.menuOpen = false;
+		state.modal = null;
+		ensureWorkspaceSelection();
+		render();
+	}
+
+	function openRoomChat(room) {
+		if (!ROOMS[room]) return;
+		state.view = 'chat';
+		state.activeRoom = room;
+		state.coach = false;
+		state.menuOpen = false;
+		state.modal = null;
+		render();
+	}
+
+	function openResolve(id, requested) {
+		const d = D.find((x) => x.id === id);
+		if (!d) return;
+		const allowed = allowedActions(d);
+		const fallback = allowed.includes('ban') ? 'ban' : (allowed[0] || 'kick');
+		const action = requested && allowed.includes(requested) ? requested : fallback;
+		state.modal = { type: 'resolve', id, action };
+		state.resolveReason = DEFAULT_REASONS[id] || '';
+		state.coach = false;
+		state.menuOpen = false;
+		render();
+	}
+
+	function resolveDossier(d, key) {
+		const act = ACTIONS[key];
+		const rand = Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0');
+		const eventId = `${act.prefix}${rand}…`;
+		d.status = 'resolved';
+		d.reopened = false;
+		d.resolved = {
+			action: key, verb: act.verb, eventName: EVENT_SHORT[key], eventId,
+			by: ACTOR.name, handle: ACTOR.handle, time: 'just now'
+		};
+		d.activity.unshift({ text: `Resolved: ${key} by ${ACTOR.name} (${act.event}, ${eventId})`, time: 'just now', kind: 'resolved' });
+		return eventId;
+	}
+
+	function dismissDossier(id) {
+		const d = D.find((x) => x.id === id);
+		if (!d) return;
+		d.status = 'dismissed';
+		d.dismissedAt = 'just now';
+		d.dismissedBy = ACTOR.name;
+		d.reopened = false;
+		d.activity.unshift({ text: `Dismissed by ${ACTOR.name} — no Matrix action emitted`, time: 'just now' });
+		state.selectedDossier = d.id;
+		if (state.view === 'workspace') {
+			state.activeRoom = d.room;
+			state.queueTab = 'dismissed';
+		}
+		if (state.view === 'space') {
+			state.spaceTab = 'dismissed';
+			state.spaceRoom = 'all';
+			state.spaceSelected = d.id;
+		}
+		state.detailTab = 'reports';
+		showToast('Dossier dismissed. No Matrix action was emitted.');
+	}
+
+	function reopenDossier(id) {
+		const d = D.find((x) => x.id === id);
+		if (!d) return;
+		d.status = 'open';
+		d.reopened = true;
+		d.activity.unshift({ text: `Reopened by ${ACTOR.name}`, time: 'just now', kind: 'reopened' });
+		state.selectedDossier = d.id;
+		if (state.view === 'workspace') {
+			state.activeRoom = d.room;
+			state.queueTab = 'open';
+		}
+		if (state.view === 'space') {
+			state.spaceTab = 'open';
+			state.spaceRoom = 'all';
+			state.spaceSelected = d.id;
+		}
+		state.detailTab = 'activity';
+		showToast('Dossier reopened in the open queue.');
+	}
+
+	function addNote(id, text) {
+		const d = D.find((x) => x.id === id);
+		if (!d) return;
+		d.notes.push({ text, meta: `${ACTOR.name} · ${ACTOR.handle} · just now` });
+		d.activity.unshift({ text: `Note added by ${ACTOR.name}`, time: 'just now' });
+		state.detailTab = 'notes';
+		showToast('Internal note saved.');
+	}
+
+	function handleGoto(goto, room) {
+		state.modal = null;
+		state.coach = false;
+		state.menuOpen = false;
+		if (goto === 'space') {
+			state.view = 'space';
+			state.spaceRoom = 'all';
+			state.spaceTab = 'open';
+			state.detailTab = 'reports';
+			ensureSpaceSelection();
+			render();
+			return;
+		}
+		if (goto === 'hub') {
+			state.view = 'hub';
+			render();
+			return;
+		}
+		if (goto === 'chat') {
+			state.view = 'chat';
+			if (room && ROOMS[room]) state.activeRoom = room;
+			render();
+		}
+	}
+
+	function applyStep(step) {
+		state.modal = null;
+		state.coach = false;
+		state.menuOpen = false;
+		if (step === 'chat') {
+			state.view = 'chat';
+			state.activeRoom = 'design';
+			state.coach = true;
+			state.menuOpen = true;
+			render();
+			return;
+		}
+		if (step === 'queue') {
+			openWorkspace('design');
+			return;
+		}
+		if (step === 'resolve') {
+			state.view = 'workspace';
+			state.activeRoom = 'design';
+			state.queueTab = 'open';
+			state.detailTab = 'reports';
+			const d = D.find((x) => x.id === 'd1' && x.status === 'open') || D.find((x) => x.room === 'design' && x.status === 'open');
+			state.selectedDossier = d ? d.id : 'd1';
+			render();
+			if (d) openResolve(d.id, defaultAction(d));
+			return;
+		}
+		if (step === 'resolved') {
+			state.view = 'workspace';
+			state.activeRoom = 'design';
+			state.queueTab = 'resolved';
+			state.detailTab = 'reports';
+			const d = D.find((x) => x.room === 'design' && x.status === 'resolved');
+			state.selectedDossier = d ? d.id : null;
+			ensureWorkspaceSelection();
+			render();
+			return;
+		}
+		if (step === 'space') {
+			handleGoto('space');
+			return;
+		}
+		if (step === 'hub') {
+			handleGoto('hub');
+		}
+	}
+
+	function handleAction(action, el, e) {
+		switch (action) {
+			case 'reset-demo':
+				location.reload();
+				break;
+			case 'noop':
+				break;
+			case 'backdrop-close':
+				if (e.target === el) {
+					state.modal = null;
+					render();
+				}
+				break;
+			case 'toggle-menu':
+				state.menuOpen = !state.menuOpen;
+				render();
+				break;
+			case 'menu-report':
+				state.coach = false;
+				state.menuOpen = false;
+				state.modal = { type: 'report' };
+				state.reportReason = 'Spam';
+				render();
+				break;
+			case 'menu-action':
+				state.coach = false;
+				state.menuOpen = false;
+				openResolve('d1', el.dataset.key);
+				break;
+			case 'close-modal':
+				state.modal = null;
+				render();
+				break;
+			case 'pick-report-reason':
+				state.reportReason = el.dataset.key;
+				render();
+				break;
+			case 'submit-report':
+				state.modal = null;
+				showToast('Report sent to moderators of #design. Only they can see your name.');
+				break;
+			case 'open-resolve': {
+				const d = D.find((x) => x.id === el.dataset.id);
+				if (d) openResolve(d.id, defaultAction(d));
+				break;
+			}
+			case 'pick-action': {
+				const m = state.modal;
+				if (!m || m.type !== 'resolve') break;
+				const d = D.find((x) => x.id === m.id);
+				if (d && actionAllowed(el.dataset.key, d)) {
+					m.action = el.dataset.key;
+					render();
+				}
+				break;
+			}
+			case 'confirm-resolve': {
+				const m = state.modal;
+				if (!m || m.type !== 'resolve') break;
+				const d = D.find((x) => x.id === m.id);
+				if (!d || !actionAllowed(m.action, d)) break;
+				const act = ACTIONS[m.action];
+				const eventId = resolveDossier(d, m.action);
+				state.modal = null;
+				state.selectedDossier = d.id;
+				if (state.view === 'workspace') {
+					state.activeRoom = d.room;
+					state.queueTab = 'resolved';
+				}
+				if (state.view === 'space') {
+					state.spaceTab = 'resolved';
+					state.spaceRoom = 'all';
+					state.spaceSelected = d.id;
+				}
+				state.detailTab = 'reports';
+				showToast(`<b>${EVENT_PREVIEW[m.action]}</b> emitted as ${ACTOR.handle} · <span class="mono">${eventId}</span> attached to dossier`);
+				break;
+			}
+			case 'dismiss': {
+				dismissDossier(el.dataset.id);
+				break;
+			}
+			case 'reopen': {
+				reopenDossier(el.dataset.id);
+				break;
+			}
+			case 'add-note': {
+				const input = document.getElementById('note-input');
+				const val = input ? input.value.trim() : '';
+				if (!val) {
+					if (input) input.focus();
+					break;
+				}
+				addNote(el.dataset.id, val);
+				break;
+			}
+			case 'close-toast':
+				state.toast = null;
+				render();
+				break;
+			default:
+				break;
+		}
+	}
+
+	const app = document.querySelector('.stage');
+
+	app.addEventListener('click', (e) => {
+		const el = e.target.closest('[data-step],[data-goto],[data-open-workspace],[data-room],[data-select-dossier],[data-select-space],[data-queue-tab],[data-detail-tab],[data-space-room],[data-space-tab],[data-action]');
+		if (!el) return;
+
+		const action = el.dataset.action;
+		if (action) {
+			handleAction(action, el, e);
+			return;
+		}
+		if (el.dataset.step) {
+			applyStep(el.dataset.step);
+			return;
+		}
+		if (el.dataset.goto) {
+			handleGoto(el.dataset.goto, el.dataset.room);
+			return;
+		}
+		if (el.dataset.openWorkspace) {
+			openWorkspace(el.dataset.openWorkspace);
+			return;
+		}
+		if (el.dataset.room) {
+			openRoomChat(el.dataset.room);
+			return;
+		}
+		if (el.dataset.detailTab) {
+			state.detailTab = el.dataset.detailTab;
+			render();
+			return;
+		}
+		if (el.dataset.queueTab) {
+			state.queueTab = el.dataset.queueTab;
+			ensureWorkspaceSelection();
+			state.detailTab = 'reports';
+			render();
+			return;
+		}
+		if (el.dataset.selectDossier) {
+			state.selectedDossier = el.dataset.selectDossier;
+			state.detailTab = 'reports';
+			render();
+			return;
+		}
+		if (el.dataset.spaceRoom) {
+			state.spaceRoom = el.dataset.spaceRoom;
+			ensureSpaceSelection();
+			state.detailTab = 'reports';
+			render();
+			return;
+		}
+		if (el.dataset.spaceTab) {
+			state.spaceTab = el.dataset.spaceTab;
+			ensureSpaceSelection();
+			state.detailTab = 'reports';
+			render();
+			return;
+		}
+		if (el.dataset.selectSpace) {
+			state.spaceSelected = el.dataset.selectSpace;
+			state.detailTab = 'reports';
+			render();
+		}
+	});
+
+	app.addEventListener('input', (e) => {
+		if (e.target.id === 'resolve-reason') state.resolveReason = e.target.value;
+		if (e.target.id === 'report-note') state.reportNote = e.target.value;
+	});
+
+	document.addEventListener('keydown', (e) => {
+		if (e.key !== 'Escape') return;
+		if (state.modal) {
+			state.modal = null;
+			render();
+		} else if (state.menuOpen && state.view === 'chat') {
+			state.menuOpen = false;
+			render();
+		}
+	});
+
+	render();
+})();
+</script>
+
+</body>
+</html>

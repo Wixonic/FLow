@@ -1,4 +1,5 @@
 import { ErrorCode } from "../../shared/error.ts";
+import { HttpBody, HttpBodyLimitError } from "../../shared/http-body.ts";
 
 import { configuration } from "../config.ts";
 
@@ -12,6 +13,23 @@ export function parseStoredJsonObject(content: string): Record<string, unknown> 
 	return value as Record<string, unknown>;
 };
 
+export async function readLimitedText(request: Request, maximumBytes: number, tooLargeMessage: string = "Request body is too large."): Promise<string> {
+	try {
+		return await HttpBody.readText(request, maximumBytes);
+	} catch (error) {
+		if (error instanceof HttpBodyLimitError) throw new ErrorResponse(tooLargeMessage, {
+			errcode: ErrorCode.TooLarge,
+			headers: { Connection: "close" },
+			cause: error
+		});
+
+		throw new ErrorResponse("Could not read the request body.", {
+			errcode: ErrorCode.BadJson,
+			cause: error
+		});
+	}
+};
+
 export async function readJsonObject(request: Request, allowEmpty: boolean = false): Promise<Record<string, unknown>> {
 	const contentType = request.headers.get("content-type");
 
@@ -19,30 +37,7 @@ export async function readJsonObject(request: Request, allowEmpty: boolean = fal
 		errcode: ErrorCode.NotJson
 	});
 
-	const contentLength = request.headers.get("content-length");
-
-	if (contentLength !== null) {
-		const declaredLength = Number(contentLength);
-
-		if (Number.isFinite(declaredLength) && declaredLength > configuration.request.maximumBodyBytes) throw new ErrorResponse("Request body is too large.", {
-			errcode: ErrorCode.TooLarge
-		});
-	}
-
-	let text: string;
-
-	try {
-		text = await request.text();
-	} catch (error) {
-		throw new ErrorResponse("Could not read the request body.", {
-			errcode: ErrorCode.BadJson,
-			cause: error
-		});
-	}
-
-	if (Buffer.byteLength(text, "utf8") > configuration.request.maximumBodyBytes) throw new ErrorResponse("Request body is too large.", {
-		errcode: ErrorCode.TooLarge
-	});
+	const text = await readLimitedText(request, configuration.request.maximumBodyBytes);
 
 	if (text.trim() === "") {
 		if (allowEmpty) return {};

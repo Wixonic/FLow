@@ -1,0 +1,1568 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FLow — Modération · maquettes</title>
+<style>
+:root {
+	--page: #050506;
+	--surface-1: rgba(255, 255, 255, 0.03);
+	--surface-2: rgba(255, 255, 255, 0.06);
+	--surface-3: rgba(255, 255, 255, 0.10);
+	--line: rgba(255, 255, 255, 0.10);
+	--line-strong: rgba(255, 255, 255, 0.18);
+	--text: #ffffff;
+	--text-dim: rgba(255, 255, 255, 0.62);
+	--text-faint: rgba(255, 255, 255, 0.42);
+	--green: #3fb950;
+	--red: #e5484d;
+	--amber: #f5b83d;
+	--sky: #7dd3fc;
+	--mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+	--sans: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+	--r-xs: 4px;
+	--r-sm: 7px;
+	--r-md: 10px;
+	--r-lg: 14px;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+	margin: 0;
+	background: var(--page);
+	color: var(--text);
+	font: 14px/1.5 var(--sans);
+	-webkit-font-smoothing: antialiased;
+	overflow-x: hidden;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+::selection { background: rgba(255, 255, 255, 0.2); }
+.mono { font-family: var(--mono); }
+
+/* ------------------------------------------------------------------ */
+/* Page chrome                                                        */
+/* ------------------------------------------------------------------ */
+
+.topbar {
+	position: sticky; top: 0; z-index: 100;
+	display: flex; align-items: center; gap: 14px;
+	padding: 10px 24px;
+	background: rgba(5, 5, 6, 0.88);
+	backdrop-filter: blur(16px);
+	border-bottom: 1px solid var(--line);
+}
+.brand { display: inline-flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 800; white-space: nowrap; text-decoration: none; }
+.brand-glyph {
+	display: grid; place-items: center; width: 23px; height: 23px;
+	border-radius: 6px; background: #fff; color: #000; font-size: 12.5px; font-weight: 900;
+}
+.brand-tag {
+	font-family: var(--mono); font-size: 9px; font-weight: 600; letter-spacing: 0.1em;
+	text-transform: uppercase; color: var(--text-faint);
+	border: 1px solid var(--line); border-radius: var(--r-xs); padding: 2px 6px;
+}
+.topnav { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
+.topnav a {
+	text-decoration: none; font-size: 11.5px; font-weight: 600; color: var(--text-dim);
+	padding: 5px 10px; border-radius: 6px; transition: background 0.15s ease, color 0.15s ease;
+}
+.topnav a:hover { color: #fff; background: var(--surface-2); }
+
+.wrap { max-width: 1220px; margin: 0 auto; padding: 0 24px 100px; }
+
+.hero { padding: 54px 0 30px; display: grid; gap: 18px; }
+.hero-kicker {
+	display: inline-flex; align-items: center; gap: 8px;
+	font-family: var(--mono); font-size: 10px; font-weight: 600;
+	letter-spacing: 0.16em; text-transform: uppercase; color: var(--text-faint);
+}
+.hero-kicker i { width: 7px; height: 7px; border-radius: 2px; background: var(--sky); display: block; }
+.hero h1 {
+	margin: 0; max-width: 900px;
+	font-size: clamp(32px, 5vw, 52px); line-height: 1.03; font-weight: 800; letter-spacing: -0.035em;
+}
+.hero h1 em { font-style: normal; color: transparent; -webkit-text-stroke: 1.2px rgba(255, 255, 255, 0.55); }
+.hero-lead { margin: 0; max-width: 74ch; font-size: 15px; line-height: 1.6; color: var(--text-dim); }
+.hero-lead b { color: #fff; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+	display: inline-flex; align-items: center; gap: 6px;
+	border: 1px solid var(--line); background: var(--surface-1);
+	border-radius: 999px; padding: 4px 10px;
+	font-size: 11.5px; color: rgba(255, 255, 255, 0.78);
+}
+.chip code { font-family: var(--mono); font-size: 10px; color: rgba(255, 255, 255, 0.52); }
+
+.section { padding-top: 48px; scroll-margin-top: 64px; }
+.sec-head {
+	display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap;
+	padding-bottom: 10px; margin-bottom: 16px; border-bottom: 1px solid var(--line);
+}
+.sec-num {
+	font-family: var(--mono); font-size: 10px; font-weight: 800;
+	background: #fff; color: #000; border-radius: var(--r-xs); padding: 3px 6px; line-height: 1;
+	margin-bottom: 3px;
+}
+.sec-head h2 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+.sec-head p { margin: 0 0 2px auto; font-size: 12.5px; color: var(--text-dim); max-width: 64ch; }
+
+/* ------------------------------------------------------------------ */
+/* Principles                                                         */
+/* ------------------------------------------------------------------ */
+
+.principles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
+.principle {
+	border: 1px solid var(--line); border-radius: var(--r-lg);
+	padding: 16px 15px 14px; background: var(--surface-1); min-width: 0;
+}
+.principle .pnum {
+	font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.14em;
+	text-transform: uppercase; color: var(--text-faint);
+}
+.principle h3 { margin: 7px 0 5px; font-size: 13.5px; font-weight: 700; }
+.principle p { margin: 0; font-size: 12px; line-height: 1.55; color: var(--text-dim); }
+.principle code {
+	font-family: var(--mono); font-size: 10.5px; background: rgba(255, 255, 255, 0.07);
+	border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; color: #fff;
+}
+
+/* ------------------------------------------------------------------ */
+/* Stage                                                              */
+/* ------------------------------------------------------------------ */
+
+.stage {
+	border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden;
+	background:
+		radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.05), transparent 55%),
+		#050506;
+}
+.stage-bar {
+	display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+	padding: 9px 12px; border-bottom: 1px solid var(--line); background: #000;
+}
+.stage-label {
+	font-family: var(--mono); font-size: 9px; font-weight: 700;
+	letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint);
+}
+.stage-hint { margin-left: auto; font-size: 11px; color: var(--text-faint); }
+.stage-scroll { padding: 20px; overflow-x: auto; }
+
+/* ------------------------------------------------------------------ */
+/* App shell                                                          */
+/* ------------------------------------------------------------------ */
+
+.mshell {
+	position: relative;
+	min-width: 1000px; max-width: 1120px; width: 100%;
+	margin: 0 auto; background: #000; color: #fff;
+	border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 12px;
+	overflow: hidden; box-shadow: 0 30px 70px rgba(0, 0, 0, 0.85);
+	font-size: 12px; line-height: 1.4;
+}
+.mshell-tb {
+	height: 34px; display: flex; align-items: center; padding: 0 12px;
+	border-bottom: 1px solid var(--line); position: relative;
+}
+.tb-logo { font-size: 12px; font-weight: 900; letter-spacing: 0.04em; opacity: 0.85; }
+.tb-title {
+	position: absolute; left: 50%; transform: translateX(-50%);
+	font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, 0.85);
+	white-space: nowrap;
+}
+.tb-server {
+	margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+	font-family: var(--mono); font-size: 9.5px; color: var(--text-faint);
+}
+.tb-server::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
+
+.mshell-body { display: grid; grid-template-columns: 50px 208px minmax(0, 1fr); height: 700px; min-height: 0; }
+.mshell-body.short { height: 560px; }
+.mshell-body.tall { height: 710px; }
+.mshell-body.space-body { height: 640px; }
+
+.mrail {
+	border-right: 1px solid var(--line); padding: 9px 0;
+	display: flex; flex-direction: column; align-items: center; gap: 7px;
+}
+.rail-btn {
+	display: grid; place-items: center; width: 30px; height: 30px;
+	border-radius: 8px; background: rgba(255, 255, 255, 0.06);
+	border: 1px solid rgba(255, 255, 255, 0.1);
+	font-size: 11px; font-weight: 700; color: rgba(255, 255, 255, 0.72);
+}
+.rail-btn.active {
+	box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45) inset;
+	background: rgba(255, 255, 255, 0.12); color: #fff;
+}
+.rail-btn.ghost { background: transparent; border: 1px dashed rgba(255, 255, 255, 0.14); color: var(--text-faint); font-size: 15px; font-weight: 400; }
+.rail-sep { width: 18px; height: 1px; background: var(--line); margin: 1px 0; }
+
+.mrooms { border-right: 1px solid var(--line); padding: 8px 6px; min-width: 0; overflow-y: auto; }
+.rooms-h {
+	padding: 5px 7px 5px; font-family: var(--mono); font-size: 8.5px;
+	font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-faint);
+}
+.rooms-h + .room-row { margin-top: 0; }
+.room-row {
+	display: flex; align-items: center; gap: 7px; height: 27px;
+	padding: 0 7px; border-radius: 6px; color: rgba(255, 255, 255, 0.62); font-size: 12px;
+}
+.room-row:hover { background: rgba(255, 255, 255, 0.04); }
+.room-row.active { background: rgba(255, 255, 255, 0.09); color: #fff; font-weight: 600; }
+.room-row .hash { font-family: var(--mono); font-size: 11px; color: rgba(255, 255, 255, 0.38); }
+.room-row .lock { margin-left: auto; width: 11px; height: 11px; opacity: 0.35; }
+.room-row .count {
+	margin-left: auto; min-width: 16px; text-align: center;
+	padding: 1px 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.12);
+	font-family: var(--mono); font-size: 8.5px; font-weight: 700; color: rgba(255, 255, 255, 0.75);
+}
+.room-row .count.hot { background: #fff; color: #000; }
+.rooms-empty-note { margin: 10px 7px 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 10.5px; line-height: 1.5; color: var(--text-faint); }
+
+/* Main moderation column */
+.mod-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mod-head {
+	flex: none; height: 44px; display: flex; align-items: center; gap: 8px;
+	padding: 0 14px; border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.mod-head .hash { font-family: var(--mono); font-size: 13px; color: rgba(255, 255, 255, 0.4); }
+.mod-head .name { font-size: 13.5px; font-weight: 700; }
+.mod-head .sep { color: rgba(255, 255, 255, 0.3); }
+.mod-head .mod-title {
+	display: inline-flex; align-items: center; gap: 6px;
+	color: rgba(255, 255, 255, 0.8); font-size: 12.5px; font-weight: 600;
+}
+.mod-head .mod-title svg { width: 13px; height: 13px; opacity: 0.75; }
+.mod-head .head-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.pill-count {
+	display: inline-flex; align-items: center; gap: 5px;
+	font-family: var(--mono); font-size: 9px; letter-spacing: 0.04em;
+	color: var(--text-faint); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px;
+}
+.pill-count b { color: #fff; font-weight: 700; }
+
+.icon-btn {
+	display: inline-grid; place-items: center; width: 26px; height: 26px;
+	background: transparent; border: 1px solid transparent; border-radius: 6px;
+	color: rgba(255, 255, 255, 0.55);
+}
+.icon-btn:hover { background: rgba(255, 255, 255, 0.06); border-color: var(--line); color: #fff; }
+.icon-btn svg { width: 13px; height: 13px; }
+
+.mod-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 322px minmax(0, 1fr); }
+
+/* Queue */
+.queue { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.queue-head { padding: 10px 11px 9px; border-bottom: 1px solid var(--line); }
+.queue-tabs { display: flex; gap: 2px; background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); border-radius: 7px; padding: 2px; }
+.queue-tab {
+	flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+	border: 0; background: transparent; border-radius: 5px; padding: 5px 4px;
+	font-size: 10.5px; font-weight: 600; color: var(--text-dim);
+}
+.queue-tab:hover { color: #fff; }
+.queue-tab.active { background: #fff; color: #000; }
+.queue-tab .n { font-family: var(--mono); font-size: 8.5px; opacity: 0.7; }
+.queue-sub { margin-top: 8px; display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-faint); }
+.queue-sub .grow { flex: 1; }
+.queue-sub select {
+	background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line);
+	border-radius: 5px; padding: 2px 6px; font-size: 10px; color: var(--text-dim);
+}
+.queue-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; }
+.queue-list::-webkit-scrollbar { width: 6px; }
+.queue-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 3px; }
+
+.dossier {
+	position: relative; display: flex; gap: 9px; padding: 9px 10px;
+	border: 1px solid transparent; border-radius: 8px; margin-bottom: 3px; cursor: pointer;
+	transition: background 0.12s ease, border-color 0.12s ease;
+}
+.dossier:hover { background: rgba(255, 255, 255, 0.035); }
+.dossier.selected { background: rgba(255, 255, 255, 0.075); border-color: rgba(255, 255, 255, 0.14); }
+.dossier.selected::before {
+	content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px;
+	width: 2px; border-radius: 2px; background: #fff;
+}
+.avatar {
+	flex: none; display: grid; place-items: center; width: 30px; height: 30px;
+	border-radius: 50%; font-size: 10px; font-weight: 800; color: #fff; letter-spacing: 0.02em;
+}
+.avatar.sm { width: 22px; height: 22px; font-size: 8px; }
+.avatar.lg { width: 40px; height: 40px; font-size: 12.5px; }
+.av-1 { background: #3d2f63; }
+.av-2 { background: #284a4a; }
+.av-3 { background: #593a2a; }
+.av-4 { background: #2d4059; }
+.av-5 { background: #52304a; }
+.av-mod { background: #364152; }
+.dossier-main { flex: 1; min-width: 0; }
+.dossier-top { display: flex; align-items: baseline; gap: 6px; }
+.dossier-name { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dossier-time { margin-left: auto; flex: none; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+.dossier-id { margin-top: 1px; font-family: var(--mono); font-size: 9px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dossier-meta { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+.tag {
+	display: inline-flex; align-items: center; gap: 4px;
+	font-size: 9.5px; font-weight: 600; line-height: 1;
+	padding: 3px 5px; border-radius: 4px;
+	background: rgba(255, 255, 255, 0.07); color: rgba(255, 255, 255, 0.74); white-space: nowrap;
+}
+.tag.reason { background: rgba(245, 184, 61, 0.12); color: #f2cc7c; border: 1px solid rgba(245, 184, 61, 0.25); }
+.tag.room { background: rgba(125, 211, 252, 0.09); color: #a8dcf7; border: 1px solid rgba(125, 211, 252, 0.2); font-family: var(--mono); font-size: 9px; }
+.tag.count { font-family: var(--mono); font-size: 8.5px; background: transparent; border: 1px solid var(--line); color: var(--text-faint); }
+.tag.open { background: rgba(245, 184, 61, 0.1); color: #f2cc7c; }
+.tag.resolved { background: rgba(63, 185, 80, 0.12); color: #7fd88c; }
+.tag.dismissed { background: rgba(255, 255, 255, 0.06); color: var(--text-faint); }
+.dossier-snippet { margin-top: 5px; font-size: 10.5px; color: rgba(255, 255, 255, 0.58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Detail pane */
+.detail { min-width: 0; min-height: 0; overflow-y: auto; padding: 14px 16px 18px; }
+.detail::-webkit-scrollbar { width: 6px; }
+.detail::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 3px; }
+.detail-head { display: flex; align-items: flex-start; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.detail-who { flex: 1; min-width: 0; }
+.detail-name { font-size: 14.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.detail-id { font-family: var(--mono); font-size: 10px; color: var(--text-faint); margin-top: 2px; }
+.detail-appear { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; font-size: 10.5px; color: var(--text-faint); }
+.detail-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.btn {
+	display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+	height: 28px; padding: 0 10px; border-radius: 6px;
+	border: 1px solid var(--line); background: transparent;
+	font-size: 11px; font-weight: 600; color: rgba(255, 255, 255, 0.8);
+	white-space: nowrap; transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.btn:hover { background: rgba(255, 255, 255, 0.06); border-color: var(--line-strong); color: #fff; }
+.btn.primary { background: #fff; border-color: #fff; color: #000; }
+.btn.primary:hover { background: rgba(255, 255, 255, 0.88); color: #000; }
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.danger:hover { background: #f05a5f; border-color: #f05a5f; }
+.btn.ghost { border-color: transparent; color: var(--text-faint); }
+.btn.ghost:hover { color: #fff; }
+.btn.sm { height: 24px; padding: 0 8px; font-size: 10px; }
+.btn svg { width: 11px; height: 11px; }
+.btn[disabled] { opacity: 0.4; cursor: not-allowed; }
+
+.detail-stats { display: flex; gap: 14px; padding: 9px 0 2px; font-size: 10.5px; color: var(--text-faint); flex-wrap: wrap; }
+.detail-stats b { color: rgba(255, 255, 255, 0.85); font-weight: 600; }
+.detail-section { margin-top: 14px; }
+.detail-section > h4 {
+	margin: 0 0 7px; display: flex; align-items: center; gap: 6px;
+	font-family: var(--mono); font-size: 9px; font-weight: 700;
+	letter-spacing: 0.11em; text-transform: uppercase; color: var(--text-faint);
+}
+.detail-section > h4 .count { color: rgba(255, 255, 255, 0.55); }
+
+.event-card {
+	border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px;
+	background: rgba(255, 255, 255, 0.02);
+}
+.event-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.event-id { font-family: var(--mono); font-size: 9.5px; color: var(--text-faint); }
+.event-link { margin-left: auto; font-size: 10px; color: rgba(255, 255, 255, 0.6); text-decoration: none; display: inline-flex; align-items: center; gap: 3px; }
+.event-link:hover { color: #fff; }
+.event-quote {
+	margin-top: 6px; padding: 6px 8px; border-left: 2px solid rgba(255, 255, 255, 0.18);
+	background: rgba(255, 255, 255, 0.035); border-radius: 0 5px 5px 0;
+	font-size: 11px; color: rgba(255, 255, 255, 0.74); line-height: 1.45;
+}
+.event-quote.encrypted { display: flex; align-items: center; gap: 6px; color: var(--text-faint); font-style: italic; }
+.event-quote.encrypted svg { width: 11px; height: 11px; flex: none; }
+.event-foot { margin-top: 6px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10px; color: var(--text-faint); }
+.event-foot .tag { font-size: 9px; }
+
+.report-row { display: flex; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.report-row:last-child { border-bottom: 0; }
+.report-body { flex: 1; min-width: 0; }
+.report-top { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; font-size: 11px; }
+.report-top b { font-weight: 700; }
+.report-top .handle { font-family: var(--mono); font-size: 9px; color: var(--text-faint); }
+.report-top time { margin-left: auto; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+.report-text { margin-top: 2px; font-size: 11px; color: rgba(255, 255, 255, 0.68); line-height: 1.45; }
+.report-ref { margin-top: 3px; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+
+.note-card {
+	border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; margin-bottom: 6px;
+	background: rgba(255, 255, 255, 0.025); font-size: 11px; color: rgba(255, 255, 255, 0.72);
+}
+.note-card .note-meta { margin-top: 4px; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+.note-input {
+	display: flex; align-items: center; gap: 6px; border: 1px solid var(--line);
+	border-radius: 7px; padding: 5px 6px 5px 9px; background: rgba(255, 255, 255, 0.02);
+	font-size: 10.5px; color: var(--text-faint);
+}
+.note-input span { flex: 1; }
+.note-input button { border: 0; background: rgba(255, 255, 255, 0.09); border-radius: 5px; padding: 3px 8px; font-size: 10px; font-weight: 600; color: rgba(255, 255, 255, 0.65); }
+
+/* ------------------------------------------------------------------ */
+/* Space view                                                         */
+/* ------------------------------------------------------------------ */
+
+.mod-banner {
+	flex: none; display: flex; align-items: flex-start; gap: 8px;
+	margin: 10px 14px 0; padding: 8px 10px; border-radius: 8px;
+	border: 1px solid rgba(125, 211, 252, 0.2); background: rgba(125, 211, 252, 0.06);
+	font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.7);
+}
+.mod-banner svg { width: 13px; height: 13px; flex: none; margin-top: 1px; color: #a8dcf7; }
+.mod-banner b { color: #fff; font-weight: 600; }
+.space-toolbar { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.filter-chip {
+	display: inline-flex; align-items: center; gap: 5px; height: 25px; padding: 0 9px;
+	border: 1px solid var(--line); border-radius: 999px; background: transparent;
+	font-size: 10.5px; font-weight: 600; color: var(--text-dim); white-space: nowrap;
+}
+.filter-chip:hover { color: #fff; border-color: var(--line-strong); }
+.filter-chip.active { background: #fff; border-color: #fff; color: #000; }
+.filter-chip .n { font-family: var(--mono); font-size: 8.5px; opacity: 0.7; }
+.filter-chip .hash { font-family: var(--mono); font-size: 10px; opacity: 0.55; }
+.space-toolbar .right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, 0.025); }
+.seg button { border: 0; background: transparent; padding: 4px 8px; font-size: 10px; font-weight: 600; color: var(--text-dim); }
+.seg button.active { background: rgba(255, 255, 255, 0.12); color: #fff; }
+
+.space-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); }
+.space-list { border-right: 1px solid var(--line); min-height: 0; overflow-y: auto; padding: 6px; }
+.space-list::-webkit-scrollbar { width: 6px; }
+.space-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 3px; }
+.space-row {
+	display: grid; grid-template-columns: 24px minmax(0, 1fr) 78px 42px 82px 40px; align-items: center; gap: 7px;
+	padding: 8px 8px; border-radius: 7px; border: 1px solid transparent; cursor: pointer;
+}
+.space-row:hover { background: rgba(255, 255, 255, 0.035); }
+.space-row.selected { background: rgba(255, 255, 255, 0.075); border-color: rgba(255, 255, 255, 0.14); }
+.space-row .who { min-width: 0; }
+.space-row .who .nm { font-size: 11.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.space-row .who .hd { font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.space-row .reason { font-size: 10.5px; color: rgba(255, 255, 255, 0.66); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.space-row .when { font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); text-align: right; }
+.space-row .num { font-family: var(--mono); font-size: 9px; color: var(--text-faint); text-align: center; }
+.space-col-head {
+	display: grid; grid-template-columns: 24px minmax(0, 1fr) 78px 42px 82px 40px; gap: 7px;
+	padding: 4px 8px 4px 9px; margin-bottom: 2px;
+	font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint);
+}
+.space-col-head .c { text-align: center; }
+.space-col-head .r { text-align: right; }
+
+.space-detail { min-width: 0; min-height: 0; overflow-y: auto; padding: 14px 15px; }
+.space-detail::-webkit-scrollbar { width: 6px; }
+.space-detail::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 3px; }
+.perm-box { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; background: rgba(255, 255, 255, 0.025); }
+.perm-title { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); margin-bottom: 7px; }
+.perm-row { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 10.5px; color: rgba(255, 255, 255, 0.72); }
+.perm-row .ok { color: var(--green); font-weight: 700; }
+.perm-row .no { color: var(--text-faint); }
+.perm-row .pl { margin-left: auto; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+.space-detail .btn-row { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.room-context {
+	display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; white-space: nowrap;
+	font-family: var(--mono); font-size: 9px; color: #a8dcf7;
+	background: rgba(125, 211, 252, 0.08); border: 1px solid rgba(125, 211, 252, 0.18);
+	border-radius: 5px; padding: 2px 6px;
+}
+.disabled-note { margin-top: 6px; font-size: 10px; line-height: 1.45; color: var(--text-faint); }
+
+/* ------------------------------------------------------------------ */
+/* Resolution modal                                                   */
+/* ------------------------------------------------------------------ */
+
+.overlay {
+	position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center;
+	background: rgba(0, 0, 0, 0.72); padding: 20px;
+}
+.modal {
+	width: min(520px, 100%); max-height: 100%; overflow-y: auto;
+	background: #0b0b0d; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 12px;
+	box-shadow: 0 30px 80px rgba(0, 0, 0, 0.9); padding: 16px 17px 14px;
+}
+.modal.wide { width: min(560px, 100%); }
+.modal-head { display: flex; align-items: flex-start; gap: 10px; }
+.modal-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.modal-head p { margin: 2px 0 0; font-size: 10.5px; color: var(--text-faint); }
+.modal-close { margin-left: auto; border: 0; background: transparent; color: var(--text-faint); font-size: 18px; line-height: 1; padding: 0 2px; }
+.modal-close:hover { color: #fff; }
+.modal-target {
+	display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 8px 9px;
+	border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, 0.025);
+}
+.modal-target .nm { font-size: 11.5px; font-weight: 600; }
+.modal-target .hd { font-family: var(--mono); font-size: 9px; color: var(--text-faint); }
+.field-label { margin: 13px 0 6px; font-family: var(--mono); font-size: 8.5px; font-weight: 700; letter-spacing: 0.11em; text-transform: uppercase; color: var(--text-faint); }
+.action-options { display: grid; gap: 6px; }
+.action-opt {
+	display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px;
+	border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, 0.015); cursor: pointer;
+	transition: border-color 0.12s ease, background 0.12s ease;
+}
+.action-opt:hover { background: rgba(255, 255, 255, 0.035); }
+.action-opt input { margin: 1px 0 0; accent-color: #fff; }
+.action-opt.selected { border-color: rgba(255, 255, 255, 0.38); background: rgba(255, 255, 255, 0.06); }
+.action-opt.selected.ban { border-color: rgba(229, 72, 77, 0.55); background: rgba(229, 72, 77, 0.08); }
+.action-opt .opt-body { flex: 1; min-width: 0; }
+.action-opt .opt-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; font-weight: 700; }
+.action-opt .opt-event { font-family: var(--mono); font-size: 8.5px; font-weight: 500; color: var(--text-faint); }
+.action-opt .opt-desc { margin-top: 2px; font-size: 10.5px; line-height: 1.45; color: var(--text-dim); }
+.action-opt .opt-req { margin-top: 4px; font-family: var(--mono); font-size: 8.5px; color: var(--text-faint); }
+.action-opt .opt-req.ok { color: #7fd88c; }
+.input-line {
+	display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 7px;
+	background: rgba(255, 255, 255, 0.03); padding: 7px 9px; font-size: 11px; color: rgba(255, 255, 255, 0.88);
+}
+.input-line.area { align-items: flex-start; min-height: 54px; color: var(--text-faint); line-height: 1.45; }
+.field-hint { margin-top: 5px; font-size: 9.5px; line-height: 1.45; color: var(--text-faint); }
+.preview-box {
+	margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px;
+	background: rgba(0, 0, 0, 0.45); font-family: var(--mono); font-size: 9px; line-height: 1.6;
+	color: rgba(255, 255, 255, 0.58);
+}
+.preview-box b { color: #fff; font-weight: 600; }
+.preview-box .red { color: #f08a8e; }
+.preview-box .grn { color: #7fd88c; }
+.modal-foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.modal-foot .grow { flex: 1; }
+.modal-foot .note { font-size: 9.5px; color: var(--text-faint); }
+
+/* ------------------------------------------------------------------ */
+/* Report dialog                                                      */
+/* ------------------------------------------------------------------ */
+
+.chat-view { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.chat-head { flex: none; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+.chat-head .hash { font-family: var(--mono); color: rgba(255, 255, 255, 0.4); font-size: 13px; }
+.chat-head .name { font-size: 13px; font-weight: 700; }
+.chat-head .topic { font-size: 10.5px; color: var(--text-faint); }
+.chat-messages { flex: 1; min-height: 0; padding: 16px 16px 8px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+.cmsg { display: flex; gap: 9px; }
+.cmsg .body { min-width: 0; padding-top: 1px; }
+.cmsg .meta { display: flex; align-items: baseline; gap: 6px; font-size: 11.5px; font-weight: 700; }
+.cmsg .meta time { font-family: var(--mono); font-size: 8.5px; font-weight: 400; color: var(--text-faint); }
+.cmsg .txt { margin-top: 2px; font-size: 11.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.78); }
+.cmsg.highlight .txt { padding: 6px 8px; border-radius: 6px; background: rgba(229, 72, 77, 0.06); outline: 1px solid rgba(229, 72, 77, 0.22); }
+.chat-composer { flex: none; margin: 0 16px 14px; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px; background: rgba(255, 255, 255, 0.035); font-size: 11px; color: var(--text-faint); }
+.chat-composer .send { margin-left: auto; width: 22px; height: 22px; border-radius: 5px; background: rgba(255, 255, 255, 0.1); display: grid; place-items: center; font-size: 11px; }
+
+.quote-card {
+	display: flex; gap: 8px; padding: 8px 9px; margin-top: 8px;
+	border: 1px solid var(--line); border-left: 2px solid rgba(229, 72, 77, 0.6);
+	border-radius: 0 7px 7px 0; background: rgba(255, 255, 255, 0.025);
+}
+.quote-card .quote-body { min-width: 0; }
+.quote-card .quote-meta { font-size: 10px; font-weight: 700; }
+.quote-card .quote-meta span { font-family: var(--mono); font-size: 8.5px; font-weight: 400; color: var(--text-faint); margin-left: 4px; }
+.quote-card .quote-text { margin-top: 2px; font-size: 10.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.68); }
+.privacy-note {
+	display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 8px 9px;
+	border: 1px solid rgba(125, 211, 252, 0.2); background: rgba(125, 211, 252, 0.06); border-radius: 7px;
+	font-size: 10px; line-height: 1.5; color: rgba(255, 255, 255, 0.7);
+}
+.privacy-note svg { width: 13px; height: 13px; flex: none; margin-top: 1px; color: #a8dcf7; }
+.privacy-note b { color: #fff; font-weight: 600; }
+.reason-list { display: grid; gap: 4px; }
+.reason-opt {
+	display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+	border: 1px solid var(--line); border-radius: 6px; font-size: 11px; color: rgba(255, 255, 255, 0.76);
+	background: rgba(255, 255, 255, 0.015); cursor: pointer;
+}
+.reason-opt:hover { background: rgba(255, 255, 255, 0.04); }
+.reason-opt.selected { border-color: rgba(245, 184, 61, 0.45); background: rgba(245, 184, 61, 0.07); color: #fff; }
+.reason-opt input { margin: 0; accent-color: #fff; }
+.reason-opt .r-sub { margin-left: auto; font-size: 9.5px; color: var(--text-faint); }
+
+/* ------------------------------------------------------------------ */
+/* Notes / checklist                                                  */
+/* ------------------------------------------------------------------ */
+
+.check-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.check-card {
+	border: 1px solid var(--line); border-radius: var(--r-md); padding: 13px 14px;
+	background: var(--surface-1);
+}
+.check-card .q {
+	font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em;
+	text-transform: uppercase; color: var(--text-faint); margin-bottom: 5px;
+}
+.check-card h3 { margin: 0 0 5px; font-size: 13px; font-weight: 700; }
+.check-card p { margin: 0; font-size: 11.5px; line-height: 1.55; color: var(--text-dim); }
+.check-card code { font-family: var(--mono); font-size: 10px; color: rgba(255, 255, 255, 0.7); }
+
+.callout {
+	display: flex; align-items: flex-start; gap: 9px; margin-top: 12px; padding: 10px 12px;
+	border: 1px solid var(--line); border-radius: 9px; background: var(--surface-1);
+	font-size: 11.5px; line-height: 1.55; color: var(--text-dim);
+}
+.callout b { color: #fff; font-weight: 600; }
+.callout code { font-family: var(--mono); font-size: 10px; color: rgba(255, 255, 255, 0.72); }
+.callout .dot { width: 7px; height: 7px; border-radius: 2px; margin-top: 5px; flex: none; background: var(--sky); }
+
+.footer-note { margin: 40px 0 0; font-size: 11px; color: var(--text-faint); text-align: center; }
+
+@media (max-width: 900px) {
+	.principles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.check-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+	.principles, .check-grid { grid-template-columns: 1fr; }
+	.wrap { padding: 0 14px 70px; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+	<a class="brand" href="#top">
+		<span class="brand-glyph">F</span>
+		FLow
+		<span class="brand-tag">Modération · maquette</span>
+	</a>
+	<nav class="topnav">
+		<a href="#principes">Principes</a>
+		<a href="#salon">File salon</a>
+		<a href="#resolution">Résolution</a>
+		<a href="#espace">Vue espace</a>
+		<a href="#signalement">Signalement</a>
+		<a href="#valider">À valider</a>
+	</nav>
+</header>
+
+<main class="wrap" id="top">
+
+	<section class="hero">
+		<span class="hero-kicker"><i></i> FLow homeserver · modération room &amp; espace</span>
+		<h1>Le salon décide.<br><em>L’espace agrège.</em></h1>
+		<p class="hero-lead">
+			Une file de modération lisible, <b>propre à chaque salon</b>, et une vue agrégée par espace
+			qui ne donne aucun droit implicite sur les salons enfants. Les actions restent des événements
+			Matrix standards, exécutés sous l’identité du modérateur, avec ses power levels dans le salon.
+		</p>
+		<div class="chips">
+			<span class="chip"><code>report</code> privé, jamais fédéré</span>
+			<span class="chip">Reporter visible des modérateurs</span>
+			<span class="chip">Dossiers groupés par cible</span>
+			<span class="chip"><code>redact</code> · <code>kick</code> · <code>ban</code></span>
+			<span class="chip">Contenu E2EE côté client</span>
+			<span class="chip">Enfants directs en v1</span>
+		</div>
+	</section>
+
+	<section class="principles" id="principes" aria-label="Principes">
+		<article class="principle">
+			<span class="pnum">01 · Autorité</span>
+			<h3>Un dossier appartient au salon</h3>
+			<p>Les signalements, notes et décisions sont stockés par salon. Un espace n’est qu’une vue : il n’accorde jamais de <code>m.room.power_levels</code>.</p>
+		</article>
+		<article class="principle">
+			<span class="pnum">02 · Transparence</span>
+			<h3>Le reporter signe son signalement</h3>
+			<p>Pas d’anonymat : le nom et l’identifiant Matrix du reporter sont visibles des modérateurs du salon cible, pas des autres membres.</p>
+		</article>
+		<article class="principle">
+			<span class="pnum">03 · Action standard</span>
+			<h3>Résoudre = émettre un événement Matrix</h3>
+			<p>La résolution avec action passe par les endpoints standards. L’événement est fédéré normalement et son identifiant est rattaché au dossier.</p>
+		</article>
+		<article class="principle">
+			<span class="pnum">04 · E2EE</span>
+			<h3>Le serveur ne déchiffre rien</h3>
+			<p>La file ne stocke que l’identifiant d’événement, la raison et les métadonnées. Le contenu est affiché côté client s’il est lisible dans le salon.</p>
+		</article>
+	</section>
+
+	<!-- 02 · ROOM QUEUE -->
+	<section class="section" id="salon">
+		<div class="sec-head">
+			<span class="sec-num">02</span>
+			<h2>File de modération du salon</h2>
+			<p>Vue principale d’un modérateur dans <code>#design</code>. Un dossier par cible, ses événements et ses signalements imbriqués.</p>
+		</div>
+
+		<div class="stage">
+			<div class="stage-bar">
+				<span class="stage-label">Desktop · Room moderation</span>
+				<span class="stage-hint">Entrée : icône bouclier dans l’en-tête du salon, visible seulement si l’utilisateur peut modérer.</span>
+			</div>
+			<div class="stage-scroll">
+				<div class="mshell">
+					<div class="mshell-tb">
+						<span class="tb-logo">FLow</span>
+						<span class="tb-title">#design — Moderation</span>
+						<span class="tb-server">flow.local</span>
+					</div>
+					<div class="mshell-body">
+						<!-- Rail -->
+						<aside class="mrail" aria-hidden="true">
+							<div class="rail-btn active">S</div>
+							<div class="rail-btn">D</div>
+							<div class="rail-btn">G</div>
+							<div class="rail-sep"></div>
+							<div class="rail-btn">H</div>
+							<div class="rail-btn">P</div>
+							<div class="rail-btn ghost">+</div>
+						</aside>
+
+						<!-- Rooms sidebar -->
+						<nav class="mrooms" aria-label="Rooms">
+							<div class="rooms-h">Studio</div>
+							<div class="room-row active"><span class="hash">#</span> design <span class="count hot">4</span></div>
+							<div class="room-row"><span class="hash">#</span> general <span class="count">2</span></div>
+							<div class="room-row"><span class="hash">#</span> random <span class="count">1</span></div>
+							<div class="room-row"><span class="hash">#</span> announcements</div>
+							<div class="rooms-h" style="margin-top:10px;">Direct</div>
+							<div class="room-row"><span class="hash">@</span> Alice</div>
+							<div class="room-row"><span class="hash">@</span> Bob</div>
+							<div class="rooms-empty-note">You moderate 3 rooms in Studio. Other rooms stay hidden from moderation views.</div>
+						</nav>
+
+						<!-- Moderation view -->
+						<div class="mod-main">
+							<header class="mod-head">
+								<span class="hash">#</span>
+								<span class="name">design</span>
+								<span class="sep">/</span>
+								<span class="mod-title">
+									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+									Moderation
+								</span>
+								<div class="head-right">
+									<span class="pill-count">Open <b>4</b></span>
+									<button class="icon-btn" aria-label="Search dossiers">
+										<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/></svg>
+									</button>
+									<button class="icon-btn" aria-label="Close moderation">
+										<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+									</button>
+								</div>
+							</header>
+
+							<div class="mod-body">
+								<!-- Dossier list -->
+								<div class="queue">
+									<div class="queue-head">
+										<div class="queue-tabs">
+											<button class="queue-tab active">Open <span class="n">4</span></button>
+											<button class="queue-tab">Resolved <span class="n">12</span></button>
+											<button class="queue-tab">Dismissed <span class="n">5</span></button>
+										</div>
+										<div class="queue-sub">
+											<span class="grow">Grouped by target</span>
+											<select aria-label="Sort dossiers">
+												<option>Newest activity</option>
+												<option>Most reports</option>
+											</select>
+										</div>
+									</div>
+									<div class="queue-list">
+										<!-- selected -->
+										<article class="dossier selected">
+											<div class="avatar av-1">SB</div>
+											<div class="dossier-main">
+												<div class="dossier-top">
+													<span class="dossier-name">Spam Bot</span>
+													<span class="dossier-time">12m</span>
+												</div>
+												<div class="dossier-id">@spam_bot:flow.local</div>
+												<div class="dossier-meta">
+													<span class="tag reason">Spam</span>
+													<span class="tag count">3 reports</span>
+													<span class="tag count">2 events</span>
+												</div>
+												<div class="dossier-snippet">“Buy cheap followers — crypto giveaway…”</div>
+											</div>
+										</article>
+
+										<article class="dossier">
+											<div class="avatar av-2">M</div>
+											<div class="dossier-main">
+												<div class="dossier-top">
+													<span class="dossier-name">Mallory</span>
+													<span class="dossier-time">40m</span>
+												</div>
+												<div class="dossier-id">@mallory:remote.org</div>
+												<div class="dossier-meta">
+													<span class="tag reason">Harassment</span>
+													<span class="tag count">1 report</span>
+													<span class="tag count">1 event</span>
+												</div>
+												<div class="dossier-snippet">“Nobody asked you, just leave this room…”</div>
+											</div>
+										</article>
+
+										<article class="dossier">
+											<div class="avatar av-3">T</div>
+											<div class="dossier-main">
+												<div class="dossier-top">
+													<span class="dossier-name">Troll</span>
+													<span class="dossier-time">1h</span>
+												</div>
+												<div class="dossier-id">@troll:flow.local</div>
+												<div class="dossier-meta">
+													<span class="tag reason">Off-topic</span>
+													<span class="tag count">2 reports</span>
+													<span class="tag count">2 events</span>
+												</div>
+												<div class="dossier-snippet">Encrypted message</div>
+											</div>
+										</article>
+
+										<article class="dossier">
+											<div class="avatar av-4">L</div>
+											<div class="dossier-main">
+												<div class="dossier-top">
+													<span class="dossier-name">Link Bot</span>
+													<span class="dossier-time">3h</span>
+												</div>
+												<div class="dossier-id">@links:flow.local</div>
+												<div class="dossier-meta">
+													<span class="tag reason">Spam</span>
+													<span class="tag count">1 report</span>
+													<span class="tag count">1 event</span>
+												</div>
+												<div class="dossier-snippet">“Free nitro, click here…”</div>
+											</div>
+										</article>
+									</div>
+								</div>
+
+								<!-- Detail -->
+								<div class="detail">
+									<div class="detail-head">
+										<div class="avatar lg av-1">SB</div>
+										<div class="detail-who">
+											<div class="detail-name">
+												Spam Bot
+												<span class="tag open">Open</span>
+											</div>
+											<div class="detail-id">@spam_bot:flow.local</div>
+											<div class="detail-appear">
+												<span>Joined #design 2 days ago</span>
+												<span>·</span>
+												<span>Power level 0</span>
+												<span class="tag count">Local user</span>
+											</div>
+										</div>
+										<div class="detail-actions">
+											<button class="btn">Dismiss</button>
+											<a class="btn primary" href="#resolution">
+												Resolve
+												<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+											</a>
+										</div>
+									</div>
+
+									<div class="detail-stats">
+										<span><b>3</b> reports</span>
+										<span>from <b>2</b> reporters</span>
+										<span><b>2</b> reported events</span>
+										<span>first reported <b>18m ago</b></span>
+									</div>
+
+									<div class="detail-section">
+										<h4>Reported events <span class="count">2</span></h4>
+
+										<div class="event-card">
+											<div class="event-top">
+												<span class="event-id">$evt_9f3a4c1b…</span>
+												<a class="event-link" href="#salon">Open in room ↗</a>
+											</div>
+											<div class="event-quote">“Buy cheap followers — crypto giveaway, link in bio.”</div>
+											<div class="event-foot">
+												<span class="tag reason">Spam</span>
+												<span>Reported by Alice, Bob</span>
+												<span class="event-id">2 reports</span>
+											</div>
+										</div>
+
+										<div class="event-card">
+											<div class="event-top">
+												<span class="event-id">$evt_7c2e8d90…</span>
+												<a class="event-link" href="#salon">Open in room ↗</a>
+											</div>
+											<div class="event-quote encrypted">
+												<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>
+												Encrypted message — content is only readable in the room on your device
+											</div>
+											<div class="event-foot">
+												<span class="tag reason">Spam</span>
+												<span>Reported by Alice</span>
+												<span class="event-id">1 report</span>
+											</div>
+										</div>
+									</div>
+
+									<div class="detail-section">
+										<h4>Reports <span class="count">3</span></h4>
+
+										<div class="report-row">
+											<div class="avatar sm av-mod">A</div>
+											<div class="report-body">
+												<div class="report-top">
+													<b>Alice</b>
+													<span class="handle">@alice:flow.local</span>
+													<time>12m ago</time>
+												</div>
+												<div class="report-text">Posting the same crypto link over and over. Looks like a bot.</div>
+												<div class="report-ref">on $evt_9f3a4c1b… · reason Spam</div>
+											</div>
+										</div>
+
+										<div class="report-row">
+											<div class="avatar sm av-2">B</div>
+											<div class="report-body">
+												<div class="report-top">
+													<b>Bob</b>
+													<span class="handle">@bob:flow.local</span>
+													<time>15m ago</time>
+												</div>
+												<div class="report-text">Same message posted twice in ten minutes.</div>
+												<div class="report-ref">on $evt_9f3a4c1b… · reason Spam</div>
+											</div>
+										</div>
+
+										<div class="report-row">
+											<div class="avatar sm av-mod">A</div>
+											<div class="report-body">
+												<div class="report-top">
+													<b>Alice</b>
+													<span class="handle">@alice:flow.local</span>
+													<time>18m ago</time>
+												</div>
+												<div class="report-text">Also sent this in an encrypted message.</div>
+												<div class="report-ref">on $evt_7c2e8d90… · reason Spam</div>
+											</div>
+										</div>
+									</div>
+
+									<div class="detail-section">
+										<h4>Internal notes <span class="count">1</span></h4>
+										<div class="note-card">
+											Known bot network — check @link_bot:flow.local too.
+											<div class="note-meta">Inès Marchetti · @ines:flow.local · 10m ago</div>
+										</div>
+										<div class="note-input">
+											<span>Add a note only moderators of #design can see…</span>
+											<button type="button">Save note</button>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- 03 · RESOLVE MODAL -->
+	<section class="section" id="resolution">
+		<div class="sec-head">
+			<span class="sec-num">03</span>
+			<h2>Résoudre avec une action</h2>
+			<p>La modale transforme la décision en événement Matrix standard. Les actions indisponibles selon les power levels sont désactivées.</p>
+		</div>
+
+		<div class="stage">
+			<div class="stage-bar">
+				<span class="stage-label">Desktop · Resolve dossier</span>
+				<span class="stage-hint">Sélectionne une action dans la maquette : le récapitulatif et le bouton s’adaptent.</span>
+			</div>
+			<div class="stage-scroll">
+				<div class="mshell">
+					<div class="mshell-tb">
+						<span class="tb-logo">FLow</span>
+						<span class="tb-title">#design — Moderation</span>
+						<span class="tb-server">flow.local</span>
+					</div>
+					<div class="mshell-body tall" aria-hidden="true" style="filter: blur(0.5px); opacity: 0.45;">
+						<aside class="mrail">
+							<div class="rail-btn active">S</div>
+							<div class="rail-btn">D</div>
+							<div class="rail-btn">G</div>
+							<div class="rail-sep"></div>
+							<div class="rail-btn ghost">+</div>
+						</aside>
+						<nav class="mrooms">
+							<div class="rooms-h">Studio</div>
+							<div class="room-row active"><span class="hash">#</span> design <span class="count hot">4</span></div>
+							<div class="room-row"><span class="hash">#</span> general <span class="count">2</span></div>
+							<div class="room-row"><span class="hash">#</span> random <span class="count">1</span></div>
+							<div class="room-row"><span class="hash">#</span> announcements</div>
+						</nav>
+						<div class="mod-main">
+							<header class="mod-head">
+								<span class="hash">#</span><span class="name">design</span><span class="sep">/</span>
+								<span class="mod-title">Moderation</span>
+							</header>
+							<div class="mod-body">
+								<div class="queue">
+									<div class="queue-head">
+										<div class="queue-tabs">
+											<button class="queue-tab active">Open <span class="n">4</span></button>
+											<button class="queue-tab">Resolved <span class="n">12</span></button>
+											<button class="queue-tab">Dismissed <span class="n">5</span></button>
+										</div>
+									</div>
+									<div class="queue-list">
+										<article class="dossier selected">
+											<div class="avatar av-1">SB</div>
+											<div class="dossier-main">
+												<div class="dossier-top"><span class="dossier-name">Spam Bot</span><span class="dossier-time">12m</span></div>
+												<div class="dossier-id">@spam_bot:flow.local</div>
+											</div>
+										</article>
+										<article class="dossier">
+											<div class="avatar av-2">M</div>
+											<div class="dossier-main">
+												<div class="dossier-top"><span class="dossier-name">Mallory</span><span class="dossier-time">40m</span></div>
+												<div class="dossier-id">@mallory:remote.org</div>
+											</div>
+										</article>
+										<article class="dossier">
+											<div class="avatar av-3">T</div>
+											<div class="dossier-main">
+												<div class="dossier-top"><span class="dossier-name">Troll</span><span class="dossier-time">1h</span></div>
+												<div class="dossier-id">@troll:flow.local</div>
+											</div>
+										</article>
+									</div>
+								</div>
+								<div class="detail">
+									<div class="detail-head">
+										<div class="avatar lg av-1">SB</div>
+										<div class="detail-who">
+											<div class="detail-name">Spam Bot <span class="tag open">Open</span></div>
+											<div class="detail-id">@spam_bot:flow.local</div>
+										</div>
+									</div>
+									<div class="detail-section"><h4>Reported events</h4>
+										<div class="event-card"><div class="event-top"><span class="event-id">$evt_9f3a4c1b…</span></div></div>
+										<div class="event-card"><div class="event-top"><span class="event-id">$evt_7c2e8d90…</span></div></div>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+
+					<div class="overlay">
+						<div class="modal" role="dialog" aria-label="Resolve dossier">
+							<div class="modal-head">
+								<div>
+									<h3>Resolve dossier</h3>
+									<p>Spam Bot · @spam_bot:flow.local · #design</p>
+								</div>
+								<button class="modal-close" type="button" aria-label="Close">×</button>
+							</div>
+
+							<div class="modal-target">
+								<div class="avatar sm av-1">SB</div>
+								<div>
+									<div class="nm">Spam Bot</div>
+									<div class="hd">@spam_bot:flow.local · 3 reports · 2 events</div>
+								</div>
+							</div>
+
+							<div class="field-label">Action</div>
+							<div class="action-options" id="action-options">
+								<label class="action-opt" data-action="redact" data-verb="Remove content" data-color="">
+									<input type="radio" name="mod-action" value="redact">
+									<div class="opt-body">
+										<div class="opt-title">Remove content <span class="opt-event">m.room.redaction</span></div>
+										<div class="opt-desc">Redact the 2 reported messages from the room timeline.</div>
+										<div class="opt-req ok">Requires power level 50 · you have 75 in #design</div>
+									</div>
+								</label>
+								<label class="action-opt" data-action="kick" data-verb="Kick member" data-color="">
+									<input type="radio" name="mod-action" value="kick">
+									<div class="opt-body">
+										<div class="opt-title">Kick member <span class="opt-event">m.room.member · leave</span></div>
+										<div class="opt-desc">Remove Spam Bot from #design. They can rejoin if the room allows it.</div>
+										<div class="opt-req ok">Requires power level 50 · you have 75 in #design</div>
+									</div>
+								</label>
+								<label class="action-opt selected ban" data-action="ban" data-verb="Ban member" data-color="danger">
+									<input type="radio" name="mod-action" value="ban" checked>
+									<div class="opt-body">
+										<div class="opt-title">Ban member <span class="opt-event">m.room.member · ban</span></div>
+										<div class="opt-desc">Block Spam Bot from #design. Existing messages are not removed automatically.</div>
+										<div class="opt-req ok">Requires power level 50 · you have 75 in #design</div>
+									</div>
+								</label>
+							</div>
+
+							<div class="field-label">Reason <span style="text-transform:none; letter-spacing:0; font-weight:400;">(optional)</span></div>
+							<div class="input-line">Repeated spam after warning</div>
+							<div class="field-hint">Attached to the resolution in the audit log. Included in the Matrix event where the spec supports it.</div>
+
+							<div class="field-label">Internal note <span style="text-transform:none; letter-spacing:0; font-weight:400;">(optional)</span></div>
+							<div class="input-line area">Only moderators of #design can read this.</div>
+
+							<div class="preview-box" id="resolve-preview">
+								<b>@ines:flow.local</b> → <span class="red" id="preview-event">m.room.ban</span> for <b>@spam_bot:flow.local</b><br>
+								Federated to room members · event id attached to dossier<br>
+								Dossier status: <span class="grn">resolved</span>
+							</div>
+
+							<div class="modal-foot">
+								<span class="note">Action is emitted under your identity, not the server’s.</span>
+								<span class="grow"></span>
+								<button class="btn" type="button">Cancel</button>
+								<button class="btn danger" type="button" id="resolve-confirm">Ban member</button>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="callout">
+			<span class="dot"></span>
+			<div>
+				<b>Pourquoi une seule modale plutôt qu’un menu par événement ?</b>
+				Le dossier regroupe déjà plusieurs signalements et événements sur la même cible. La modale rend explicite
+				ce qui sera émis, sous quelle identité, et avec quel niveau de puissance. Les actions restent disponibles
+				individuellement sur les messages dans le menu contextuel standard du client.
+			</div>
+		</div>
+	</section>
+
+	<!-- 04 · SPACE VIEW -->
+	<section class="section" id="espace">
+		<div class="sec-head">
+			<span class="sec-num">04</span>
+			<h2>Vue espace agrégée</h2>
+			<p>Tous les dossiers des enfants directs où l’utilisateur est membre et peut modérer. Chaque ligne rappelle le salon ; l’action s’y exécute.</p>
+		</div>
+
+		<div class="stage">
+			<div class="stage-bar">
+				<span class="stage-label">Desktop · Space moderation</span>
+				<span class="stage-hint">Sélection : Mallory · #general. Ici le modérateur a PL 25 : kick possible, ban désactivé.</span>
+			</div>
+			<div class="stage-scroll">
+				<div class="mshell">
+					<div class="mshell-tb">
+						<span class="tb-logo">FLow</span>
+						<span class="tb-title">Studio — Moderation</span>
+						<span class="tb-server">flow.local</span>
+					</div>
+					<div class="mshell-body space-body">
+						<aside class="mrail" aria-hidden="true">
+							<div class="rail-btn active">S</div>
+							<div class="rail-btn">D</div>
+							<div class="rail-btn">G</div>
+							<div class="rail-sep"></div>
+							<div class="rail-btn">H</div>
+							<div class="rail-btn">P</div>
+							<div class="rail-btn ghost">+</div>
+						</aside>
+
+						<nav class="mrooms" aria-label="Space rooms">
+							<div class="rooms-h">Studio · space</div>
+							<div class="room-row active"><span class="hash">#</span> design <span class="count hot">4</span></div>
+							<div class="room-row"><span class="hash">#</span> general <span class="count">2</span></div>
+							<div class="room-row"><span class="hash">#</span> random <span class="count">1</span></div>
+							<div class="room-row"><span class="hash">#</span> announcements</div>
+							<div class="rooms-h" style="margin-top:10px;">Other rooms</div>
+							<div class="room-row"><span class="hash">#</span> off-topic</div>
+							<div class="room-row"><span class="hash">#</span> help</div>
+							<div class="rooms-empty-note"><b style="color:rgba(255,255,255,.7); font-weight:600;">1 room hidden</b><br>You are not a moderator there, so its dossiers are not listed.</div>
+						</nav>
+
+						<div class="mod-main">
+							<header class="mod-head">
+								<span class="tag room" style="padding:3px 6px;">SPACE</span>
+								<span class="name">Studio</span>
+								<span class="sep">/</span>
+								<span class="mod-title">
+									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+									Moderation
+								</span>
+								<div class="head-right">
+									<span class="pill-count">Aggregated · <b>3 rooms</b></span>
+									<button class="icon-btn" aria-label="Search dossiers">
+										<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/></svg>
+									</button>
+								</div>
+							</header>
+
+							<div class="mod-banner">
+								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v4M12 7.8v.2"/></svg>
+								<div><b>Moderation stays per room.</b> Dossiers are collected from direct child rooms where you can moderate. Opening or resolving one always checks your power level in that room — being a space moderator gives no extra rights here.</div>
+							</div>
+
+							<div class="space-toolbar">
+								<button class="filter-chip active">All rooms <span class="n">6</span></button>
+								<button class="filter-chip"><span class="hash">#</span> design <span class="n">3</span></button>
+								<button class="filter-chip"><span class="hash">#</span> general <span class="n">2</span></button>
+								<button class="filter-chip"><span class="hash">#</span> random <span class="n">1</span></button>
+								<div class="right">
+									<div class="seg">
+										<button class="active">Open</button>
+										<button>Resolved</button>
+										<button>Dismissed</button>
+									</div>
+									<select class="mono" style="background:rgba(255,255,255,.04); border:1px solid var(--line); border-radius:6px; padding:4px 6px; font-size:10px; color:var(--text-dim);" aria-label="Sort">
+										<option>Newest</option>
+									</select>
+								</div>
+							</div>
+
+							<div class="space-panes">
+								<div class="space-list">
+									<div class="space-col-head">
+										<span></span>
+										<span>Target</span>
+										<span>Room</span>
+										<span class="c">Reports</span>
+										<span>Latest reason</span>
+										<span class="r">Updated</span>
+									</div>
+
+									<article class="space-row">
+										<div class="avatar sm av-1">SB</div>
+										<div class="who"><div class="nm">Spam Bot</div><div class="hd">@spam_bot:flow.local</div></div>
+										<span class="tag room"># design</span>
+										<span class="num">3</span>
+										<span class="reason">Spam</span>
+										<span class="when">12m</span>
+									</article>
+
+									<article class="space-row selected">
+										<div class="avatar sm av-2">M</div>
+										<div class="who"><div class="nm">Mallory</div><div class="hd">@mallory:remote.org</div></div>
+										<span class="tag room"># general</span>
+										<span class="num">1</span>
+										<span class="reason">Harassment</span>
+										<span class="when">40m</span>
+									</article>
+
+									<article class="space-row">
+										<div class="avatar sm av-3">T</div>
+										<div class="who"><div class="nm">Troll</div><div class="hd">@troll:flow.local</div></div>
+										<span class="tag room"># design</span>
+										<span class="num">2</span>
+										<span class="reason">Off-topic</span>
+										<span class="when">1h</span>
+									</article>
+
+									<article class="space-row">
+										<div class="avatar sm av-4">L</div>
+										<div class="who"><div class="nm">Link Bot</div><div class="hd">@links:flow.local</div></div>
+										<span class="tag room"># random</span>
+										<span class="num">1</span>
+										<span class="reason">Spam</span>
+										<span class="when">3h</span>
+									</article>
+
+									<article class="space-row">
+										<div class="avatar sm av-5">E</div>
+										<div class="who"><div class="nm">Eve</div><div class="hd">@eve:flow.local</div></div>
+										<span class="tag room"># general</span>
+										<span class="num">2</span>
+										<span class="reason">Doxxing</span>
+										<span class="when">5h</span>
+									</article>
+
+									<article class="space-row">
+										<div class="avatar sm av-1">PB</div>
+										<div class="who"><div class="nm">Promo Bot</div><div class="hd">@promo:flow.local</div></div>
+										<span class="tag room"># design</span>
+										<span class="num">1</span>
+										<span class="reason">Spam</span>
+										<span class="when">8h</span>
+									</article>
+								</div>
+
+								<aside class="space-detail">
+									<div class="detail-head" style="padding-bottom:10px;">
+										<div class="avatar lg av-2">M</div>
+										<div class="detail-who">
+											<div class="detail-name">Mallory <span class="tag open">Open</span></div>
+											<div class="detail-id">@mallory:remote.org</div>
+											<div class="room-context"># general · member</div>
+										</div>
+									</div>
+
+									<div class="detail-stats">
+										<span><b>1</b> report</span>
+										<span>from <b>1</b> reporter</span>
+										<span><b>1</b> event</span>
+										<span><b>40m</b> ago</span>
+									</div>
+
+									<div class="detail-section">
+										<h4>Reported event</h4>
+										<div class="event-card">
+											<div class="event-top">
+												<span class="event-id">$evt_a41e7b02…</span>
+												<a class="event-link" href="#espace">Open in #general ↗</a>
+											</div>
+											<div class="event-quote">“Nobody asked you, just leave this room…”</div>
+											<div class="event-foot">
+												<span class="tag reason">Harassment</span>
+												<span>Reported by Carol</span>
+											</div>
+										</div>
+									</div>
+
+									<div class="detail-section">
+										<h4>Reports <span class="count">1</span></h4>
+										<div class="report-row">
+											<div class="avatar sm av-5">C</div>
+											<div class="report-body">
+												<div class="report-top">
+													<b>Carol</b>
+													<span class="handle">@carol:flow.local</span>
+													<time>40m ago</time>
+												</div>
+												<div class="report-text">Targeted insult after a disagreement.</div>
+												<div class="report-ref">on $evt_a41e7b02… · reason Harassment</div>
+											</div>
+										</div>
+									</div>
+
+									<div class="perm-box">
+										<div class="perm-title">
+											<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>
+											Your power in #general
+										</div>
+										<div class="perm-row"><span class="ok">✓</span> Redact reported messages <span class="pl">PL 50 · you have 25</span></div>
+										<div class="perm-row"><span class="ok">✓</span> Kick member <span class="pl">PL 25 · you have 25</span></div>
+										<div class="perm-row"><span class="no">✕</span> Ban member <span class="pl">PL 50 needed · you have 25</span></div>
+									</div>
+
+									<div class="btn-row">
+										<button class="btn" type="button">Dismiss</button>
+										<button class="btn primary" type="button">Resolve: Kick…</button>
+										<button class="btn" type="button" disabled>Ban disabled</button>
+									</div>
+									<div class="disabled-note">Actions open in the context of #general. If you are promoted there via <span class="mono">m.room.power_levels</span>, Ban becomes available automatically — no change needed in the space.</div>
+								</aside>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="callout">
+			<span class="dot"></span>
+			<div>
+				<b>Empty state prévu :</b> si l’utilisateur n’est modérateur d’aucun enfant direct, la vue espace affiche
+				« You don’t moderate any rooms in this space yet. » et aucun dossier. Les espaces imbriqués ne sont pas parcourus en v1.
+			</div>
+		</div>
+	</section>
+
+	<!-- 05 · REPORT DIALOG -->
+	<section class="section" id="signalement">
+		<div class="sec-head">
+			<span class="sec-num">05</span>
+			<h2>Signaler un message</h2>
+			<p>Côté membre : un signalement privé, sans anonymat, qui n’apparaît jamais dans la timeline et n’est pas fédéré.</p>
+		</div>
+
+		<div class="stage">
+			<div class="stage-bar">
+				<span class="stage-label">Desktop · Report message</span>
+				<span class="stage-hint">Le reporter sait explicitement qui verra son nom.</span>
+			</div>
+			<div class="stage-scroll">
+				<div class="mshell">
+					<div class="mshell-tb">
+						<span class="tb-logo">FLow</span>
+						<span class="tb-title">#design</span>
+						<span class="tb-server">flow.local</span>
+					</div>
+					<div class="mshell-body short" style="grid-template-columns: 50px 208px minmax(0,1fr);">
+						<aside class="mrail" aria-hidden="true">
+							<div class="rail-btn active">S</div>
+							<div class="rail-btn">D</div>
+							<div class="rail-btn">G</div>
+							<div class="rail-sep"></div>
+							<div class="rail-btn ghost">+</div>
+						</aside>
+						<nav class="mrooms" aria-hidden="true">
+							<div class="rooms-h">Studio</div>
+							<div class="room-row active"><span class="hash">#</span> design</div>
+							<div class="room-row"><span class="hash">#</span> general</div>
+							<div class="room-row"><span class="hash">#</span> random</div>
+							<div class="room-row"><span class="hash">#</span> announcements</div>
+							<div class="rooms-h" style="margin-top:10px;">Direct</div>
+							<div class="room-row"><span class="hash">@</span> Alice</div>
+							<div class="room-row"><span class="hash">@</span> Bob</div>
+						</nav>
+						<div class="chat-view" aria-hidden="true" style="filter: blur(0.5px); opacity: 0.45;">
+							<header class="chat-head">
+								<span class="hash">#</span><span class="name">design</span>
+								<span class="topic">Product &amp; design chatter</span>
+							</header>
+							<div class="chat-messages">
+								<div class="cmsg">
+									<div class="avatar sm av-mod">A</div>
+									<div class="body">
+										<div class="meta">Alice <time>10:42</time></div>
+										<div class="txt">Anyone reviewed the new onboarding flow?</div>
+									</div>
+								</div>
+								<div class="cmsg highlight">
+									<div class="avatar sm av-1">SB</div>
+									<div class="body">
+										<div class="meta">Spam Bot <time>10:43</time></div>
+										<div class="txt">Buy cheap followers — crypto giveaway, link in bio.</div>
+									</div>
+								</div>
+								<div class="cmsg">
+									<div class="avatar sm av-2">B</div>
+									<div class="body">
+										<div class="meta">Bob <time>10:44</time></div>
+										<div class="txt">Yes — left a couple of comments in Figma.</div>
+									</div>
+								</div>
+							</div>
+							<div class="chat-composer">Message #design <span class="send">↑</span></div>
+						</div>
+					</div>
+
+					<div class="overlay">
+						<div class="modal" role="dialog" aria-label="Report message">
+							<div class="modal-head">
+								<div>
+									<h3>Report message</h3>
+									<p>in #design</p>
+								</div>
+								<button class="modal-close" type="button" aria-label="Close">×</button>
+							</div>
+
+							<div class="quote-card">
+								<div class="avatar sm av-1">SB</div>
+								<div class="quote-body">
+									<div class="quote-meta">Spam Bot <span>@spam_bot:flow.local · 10:43</span></div>
+									<div class="quote-text">Buy cheap followers — crypto giveaway, link in bio.</div>
+								</div>
+							</div>
+
+							<div class="privacy-note">
+								<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.7"/></svg>
+								<div><b>Moderators of #design will see your name</b> (@alice:flow.local), the reason and the reported event. Reports are private: they are never posted in the room or federated.</div>
+							</div>
+
+							<div class="field-label">Reason</div>
+							<div class="reason-list">
+								<label class="reason-opt selected"><input type="radio" name="report-reason" checked> Spam <span class="r-sub">Unwanted or repetitive content</span></label>
+								<label class="reason-opt"><input type="radio" name="report-reason"> Harassment or abuse <span class="r-sub">Targeted insults, threats</span></label>
+								<label class="reason-opt"><input type="radio" name="report-reason"> Illegal content <span class="r-sub">May require escalation</span></label>
+								<label class="reason-opt"><input type="radio" name="report-reason"> Other <span class="r-sub">Describe below</span></label>
+							</div>
+
+							<div class="field-label">Note for moderators <span style="text-transform:none; letter-spacing:0; font-weight:400;">(optional)</span></div>
+							<div class="input-line area">Same message posted twice in ten minutes.</div>
+
+							<div class="modal-foot">
+								<span class="note">The message stays visible until a moderator acts.</span>
+								<span class="grow"></span>
+								<button class="btn" type="button">Cancel</button>
+								<button class="btn primary" type="button">Submit report</button>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="callout">
+			<span class="dot"></span>
+			<div>
+				<b>Salons chiffrés :</b> le contenu n’est pas envoyé au serveur. Le client transmet l’identifiant de l’événement
+				et la raison ; la modale affiche l’aperçu localement parce que l’utilisateur peut lire le message dans le salon.
+				Dans la file, un événement chiffré apparaît avec l’identifiant et la mention « Encrypted message ».
+			</div>
+		</div>
+	</section>
+
+	<!-- 06 · TO VALIDATE -->
+	<section class="section" id="valider">
+		<div class="sec-head">
+			<span class="sec-num">06</span>
+			<h2>À valider avant de figer le plan</h2>
+			<p>Les choix visuels et d’interaction qui restent ouverts.</p>
+		</div>
+
+		<div class="check-grid">
+			<article class="check-card">
+				<div class="q">Entrée</div>
+				<h3>Bouclier dans l’en-tête</h3>
+				<p>Un bouton « Moderation » dans l’en-tête du salon et de l’espace, affiché uniquement aux utilisateurs qui peuvent modérer. Pas d’entrée globale dans la barre latérale en v1.</p>
+			</article>
+			<article class="check-card">
+				<div class="q">Groupement</div>
+				<h3>Un dossier par cible</h3>
+				<p>Les signalements visant la même personne dans le même salon sont regroupés ; les événements et les reporters restent visibles en détail. Statuts <code>open</code> / <code>resolved</code> / <code>dismissed</code>.</p>
+			</article>
+			<article class="check-card">
+				<div class="q">Résolution</div>
+				<h3>Modale unique avec action</h3>
+				<p><code>redact</code>, <code>kick</code> ou <code>ban</code> depuis le dossier. L’événement standard est émis sous l’identité du modérateur et rattaché au dossier. Le motif reste optionnel.</p>
+			</article>
+			<article class="check-card">
+				<div class="q">Espace</div>
+				<h3>Agrégation sans autorité</h3>
+				<p>Vue en lecture des enfants directs, filtre par salon, détail avec tes power levels dans le salon cible. Une action impossible est désactivée avec la raison affichée.</p>
+			</article>
+			<article class="check-card">
+				<div class="q">Signalement</div>
+				<h3>Reporter nommé</h3>
+				<p>Le nom et l’identifiant du reporter sont visibles des modérateurs du salon cible. La note interne du dossier reste séparée des raisons envoyées par les reporters.</p>
+			</article>
+			<article class="check-card">
+				<div class="q">Réouverture</div>
+				<h3>Nouveau signalement = dossier rouvert</h3>
+				<p>Un dossier résolu ou écarté repasse en <code>open</code> si sa cible est signalée à nouveau dans le même salon ; l’historique et l’audit restent attachés.</p>
+			</article>
+		</div>
+
+		<div class="callout" style="margin-top:14px;">
+			<span class="dot"></span>
+			<div>
+				<b>Hors maquette pour l’instant :</b> pagination de la file, journal d’audit détaillé, purge/export des notes,
+				états vides par onglet, comportement mobile (drawer), et les textes exacts de la vue « aucun salon modérable ».
+				À ajouter après validation du principe.
+			</div>
+		</div>
+	</section>
+
+	<p class="footer-note">FLow · maquette de conception — 25 décembre 2026 · aucune implication serveur, tout est statique.</p>
+</main>
+
+<script>
+(() => {
+	const options = document.querySelectorAll('#action-options .action-opt');
+	const previewEvent = document.getElementById('preview-event');
+	const confirmBtn = document.getElementById('resolve-confirm');
+
+	const events = {
+		redact: 'm.room.redaction',
+		kick: 'm.room.member (leave)',
+		ban: 'm.room.ban'
+	};
+
+	options.forEach((opt) => {
+		opt.addEventListener('click', () => {
+			options.forEach((other) => other.classList.remove('selected', 'ban'));
+			opt.classList.add('selected');
+			if (opt.dataset.action === 'ban') opt.classList.add('ban');
+
+			const action = opt.dataset.action;
+			previewEvent.textContent = events[action] || 'm.room.event';
+			confirmBtn.textContent = opt.dataset.verb;
+			confirmBtn.className = 'btn ' + (opt.dataset.color === 'danger' ? 'danger' : 'primary');
+		});
+	});
+})();
+</script>
+</body>
+</html>

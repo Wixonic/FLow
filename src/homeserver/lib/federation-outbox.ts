@@ -61,13 +61,18 @@ export class FederationOutbox {
 		const isInvite = event.type === "m.room.member" && membership === "invite";
 		const inviteDestination = isInvite && event.stateKey !== null ? Identifiers.parseUserIdentifier(event.stateKey)?.serverName : undefined;
 
+		// Remote invites must be counter-signed by the invitee's server before
+		// they are relayed as normal PDUs to other participating servers.
+		if (inviteDestination !== undefined && !Identifiers.isLocalServer(inviteDestination)) {
+			if (FederationOutbox.isDestinationAllowed(event.roomIdentifier, inviteDestination)) {
+				FederationOutbox.insert(event.roomIdentifier, event.eventIdentifier, inviteDestination, "invite");
+			}
+
+			return;
+		}
+
 		for (const destination of destinations) {
 			if (!FederationOutbox.isDestinationAllowed(event.roomIdentifier, destination)) continue;
-
-			if (inviteDestination !== undefined && destination === inviteDestination) {
-				FederationOutbox.insert(event.roomIdentifier, event.eventIdentifier, destination, "invite");
-				continue;
-			}
 
 			FederationOutbox.insert(event.roomIdentifier, event.eventIdentifier, destination, "pdu");
 		}

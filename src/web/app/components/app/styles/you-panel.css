@@ -1,0 +1,411 @@
+/* YouBar profile panel + presence menu + account switcher (mockup v4). */
+
+.flow-app .you-panel {
+	position: absolute;
+	left: 0.5rem;
+	bottom: 4rem;
+	z-index: 20;
+	display: none;
+	width: 17.875rem;
+	overflow: clip;
+	border: 1px solid hsla(var(--text), 16%);
+	border-radius: 0.875rem;
+	background: #0c0d10;
+	color: hsl(var(--text));
+	box-shadow: 0 26px 70px rgba(0, 0, 0, 0.8);
+	transform-origin: bottom left;
+}
+
+.flow-app .you-panel.is-open {
+	display: block;
+	animation: flow-you-rise 0.18s ease both;
+}
+
+.flow-app .yp-head {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	padding: 1rem 0.875rem 0.75rem;
+}
+
+.flow-app .yp-head .avatar {
+	--dot-size: 12px;
+	border-radius: 50%;
+	--dot-hole: 7.5px;
+	position: relative;
+	flex: none;
+	width: 3.5rem;
+	height: 3.5rem;
+	font-size: 1.1875rem;
+	overflow: visible;
+	box-shadow: 0 10px 26px rgba(35, 50, 180, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.flow-app .yp-head .avatar-fallback {
+	border-radius: 50%;
+}
+
+.flow-app .yp-id {
+	min-width: 0;
+}
+
+.flow-app .yp-id b {
+	display: block;
+	font-size: 0.9375rem;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+	line-height: 1.2;
+}
+
+.flow-app .yp-id span {
+	display: block;
+	margin-top: 2px;
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	color: hsla(var(--text), 55%);
+	white-space: nowrap;
+	overflow: clip;
+	text-overflow: ellipsis;
+}
+
+.flow-app .yp-actions {
+	padding: 0 0.75rem 0.75rem;
+}
+
+.flow-app .yp-primary {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4375rem;
+	width: 100%;
+	height: 2.125rem;
+	border: 1px solid #fff;
+	border-radius: 0.5625rem;
+	background: #fff;
+	color: #000;
+	font-size: 0.71875rem;
+	font-weight: 700;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.flow-app .yp-primary:hover {
+	background: #dcdcdc;
+	border-color: #dcdcdc;
+}
+
+.flow-app .yp-primary .ic {
+	width: 0.875rem;
+	height: 0.875rem;
+}
+
+.flow-app .yp-bottom {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 0.3125rem 0.375rem 0.375rem;
+	border-top: 1px solid hsla(var(--text), 10%);
+}
+
+.flow-app .yp-row {
+	display: flex;
+	align-items: center;
+	gap: 0.5625rem;
+	width: 100%;
+	height: 2.125rem;
+	padding: 0 0.5rem;
+	border: 0;
+	border-radius: 0.4375rem;
+	background: transparent;
+	color: hsla(var(--text), 62%);
+	font-size: 0.6875rem;
+	font-weight: 600;
+	text-align: left;
+	transition: background 0.15s ease, color 0.15s ease;
+}
+
+.flow-app .yp-row:hover {
+	color: #fff;
+	background: hsla(var(--text), 5.5%);
+}
+
+.flow-app .yp-row .lead {
+	width: 0.9375rem;
+	height: 0.9375rem;
+	color: hsla(var(--text), 62%);
+}
+
+.flow-app .yp-row .chev {
+	width: 0.75rem;
+	height: 0.75rem;
+	margin-left: auto;
+	color: hsla(var(--text), 38%);
+}
+
+.flow-app .yp-status-dot {
+	width: 0.5rem;
+	height: 0.5rem;
+	flex: none;
+	border-radius: 50%;
+	background: #3fb950;
+	box-shadow: 0 0 0 3px rgba(85, 200, 120, 0.1);
+}
+
+.flow-app .yp-status-dot.idle { background: #f5b83d; box-shadow: 0 0 0 3px rgba(245, 184, 61, 0.1); }
+.flow-app .yp-status-dot.dnd { background: #e5484d; box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.1); }
+.flow-app .yp-status-dot.invisible { background: transparent; box-shadow: inset 0 0 0 2px hsla(var(--text), 42%); }
+.flow-app .yp-status-dot.offline { background: hsla(var(--text), 28%); box-shadow: none; }
+
+.flow-app .presence-menu {
+	position: absolute;
+	left: 18.875rem;
+	bottom: 4rem;
+	z-index: 21;
+	display: none;
+	width: 13rem;
+	padding: 0.3125rem;
+	overflow: clip;
+	border: 1px solid hsla(var(--text), 16%);
+	border-radius: 0.625rem;
+	background: #0c0d10;
+	color: hsl(var(--text));
+	box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+	transform-origin: bottom left;
+}
+
+.flow-app .presence-menu.is-open {
+	display: block;
+	animation: flow-you-rise 0.16s ease both;
+}
+
+.flow-app .pm-row {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	width: 100%;
+	height: 1.875rem;
+	padding: 0 0.5rem;
+	border: 0;
+	border-radius: 0.375rem;
+	background: transparent;
+	color: hsla(var(--text), 62%);
+	font-size: 0.65625rem;
+	font-weight: 500;
+	text-align: left;
+}
+
+.flow-app .pm-row:hover { color: #fff; background: hsla(var(--text), 5%); }
+.flow-app .pm-row.is-active { color: #fff; background: hsla(var(--text), 6.5%); }
+
+.flow-app .pm-view[hidden] {
+	display: none;
+}
+
+.flow-app .pm-back {
+	color: #fff;
+	font-weight: 700;
+}
+
+.flow-app .pm-hint {
+	margin-left: auto;
+	color: hsla(var(--text), 55%);
+	font-size: 0.625rem;
+	white-space: nowrap;
+}
+
+.flow-app .pm-view .pm-row[role="menuitemradio"].is-active:not(:has(.pm-dot))::after {
+	content: "✓";
+	margin-left: auto;
+}
+
+.flow-app .pm-dot {
+	width: 0.5rem;
+	height: 0.5rem;
+	flex: none;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.flow-app .pm-dot.online { background: #3fb950; }
+.flow-app .pm-dot.idle { background: #f5b83d; }
+.flow-app .pm-dot.dnd { background: #e5484d; }
+.flow-app .pm-dot.invisible { background: transparent; box-shadow: inset 0 0 0 2px hsla(var(--text), 40%); }
+.flow-app .pm-dot.offline { background: hsla(var(--text), 28%); }
+
+.flow-app .web-switcher {
+	position: absolute;
+	left: 18.875rem;
+	bottom: 4rem;
+	z-index: 20;
+	display: none;
+	width: 15.75rem;
+	padding: 0.4375rem;
+	overflow: clip;
+	border: 1px solid hsla(var(--text), 16%);
+	border-radius: 0.75rem;
+	background: #0c0d10;
+	color: hsl(var(--text));
+	box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8);
+	transform-origin: bottom left;
+}
+
+.flow-app .web-switcher.is-open {
+	display: block;
+	animation: flow-you-rise 0.18s ease both;
+}
+
+.flow-app .sw-head {
+	padding: 0.5625rem 0.5625rem 0.5rem;
+	margin-bottom: 0.3125rem;
+	border-bottom: 1px solid hsla(var(--text), 10%);
+}
+
+.flow-app .sw-head b {
+	display: block;
+	font-size: 0.71875rem;
+	font-weight: 600;
+}
+
+.flow-app .sw-row {
+	display: flex;
+	align-items: center;
+	gap: 0.5625rem;
+	width: 100%;
+	padding: 0.4375rem 0.5rem;
+	border: 0;
+	border-radius: 0.5rem;
+	background: transparent;
+	color: hsl(var(--text));
+	text-align: left;
+	transition: background 0.14s ease;
+}
+
+.flow-app .sw-row:hover { background: hsla(var(--text), 5%); }
+.flow-app .sw-row.is-active { background: hsla(var(--text), 6.5%); }
+
+.flow-app .sw-row .avatar {
+	border-radius: 50%;
+	position: relative;
+	flex: none;
+	width: 1.75rem;
+	height: 1.75rem;
+	font-size: 0.625rem;
+	overflow: visible;
+}
+
+.flow-app .sw-row .avatar-fallback {
+	border-radius: 50%;
+}
+
+.flow-app .sw-info {
+	flex: 1;
+	min-width: 0;
+}
+
+.flow-app .sw-name {
+	display: flex;
+	align-items: center;
+	gap: 0.375rem;
+	flex-wrap: wrap;
+	font-size: 0.6875rem;
+	font-weight: 600;
+	line-height: 1.25;
+}
+
+.flow-app .sw-host-tag {
+	display: inline-flex;
+	align-items: center;
+	height: 1.125rem;
+	padding: 0 0.3125rem;
+	border: 1px solid hsla(var(--text), 10%);
+	border-radius: 4px;
+	font-family: var(--font-mono);
+	font-size: 0.625rem;
+	font-weight: 500;
+	color: hsla(var(--text), 55%);
+	white-space: nowrap;
+}
+
+.flow-app .sw-mx {
+	margin-top: 2px;
+	font-family: var(--font-mono);
+	font-size: 0.625rem;
+	color: hsla(var(--text), 55%);
+	white-space: nowrap;
+	overflow: clip;
+	text-overflow: ellipsis;
+}
+
+.flow-app .sw-state {
+	display: grid;
+	place-items: center;
+	width: 1.0625rem;
+	height: 1.0625rem;
+	flex: none;
+	color: #fff;
+	opacity: 0;
+}
+
+.flow-app .sw-state svg {
+	width: 0.8125rem;
+	height: 0.8125rem;
+}
+
+.flow-app .sw-row.is-active .sw-state { opacity: 1; }
+
+.flow-app .sw-add {
+	margin-top: 0.3125rem;
+	padding-top: 0.3125rem;
+	border-top: 1px solid hsla(var(--text), 10%);
+}
+
+.flow-app .sw-manage {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	width: 100%;
+	height: 2.0625rem;
+	padding: 0 0.5rem;
+	border-radius: 0.4375rem;
+	color: hsla(var(--text), 62%);
+	font-size: 0.65625rem;
+	font-weight: 600;
+	text-align: left;
+	text-decoration: none;
+	transition: background 0.15s ease, color 0.15s ease;
+}
+
+.flow-app .sw-manage:hover {
+	color: #fff;
+	background: hsla(var(--text), 5.5%);
+}
+
+.flow-app .sw-manage .ic {
+	width: 0.875rem;
+	height: 0.875rem;
+}
+
+@keyframes flow-you-rise {
+	from { opacity: 0; transform: translateY(6px); }
+	to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 38rem) {
+	.flow-app .you-panel {
+		left: calc(var(--rail-width) + 0.5rem);
+	}
+	/* No room beside the panel: the submenus open over it. */
+	.flow-app .presence-menu,
+	.flow-app .web-switcher {
+		left: calc(var(--rail-width) + 0.5rem);
+		max-width: calc(100vw - var(--rail-width) - 1rem);
+		z-index: 22;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.flow-app .you-panel.is-open,
+	.flow-app .presence-menu.is-open,
+	.flow-app .web-switcher.is-open {
+		animation: none;
+	}
+}

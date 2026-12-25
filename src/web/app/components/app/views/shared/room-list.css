@@ -569,3 +569,11 @@
 		transform: translateX(0);
 	}
 }
+
+.flow-app .rooms .room>.room-icon.bridged {
+	color: rgba(255, 255, 255, 0.42);
+}
+
+.flow-app .rooms .room.selected>.room-icon.bridged {
+	color: rgba(255, 255, 255, 0.72);
+}

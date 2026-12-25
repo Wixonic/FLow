@@ -42,7 +42,8 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 		password.autocomplete = register ? "new-password" : "current-password";
 	};
 
-	toggle.addEventListener("click", () => setMode(mode === "login" ? "register" : "login"));
+	const onToggle = () => setMode(mode === "login" ? "register" : "login");
+	toggle.addEventListener("click", onToggle);
 
 	const selectedServer = () => form.querySelector('input[name="homeserver"]:checked')?.value;
 	const homeserverValue = () => (selectedServer() === "custom" ? customHomeserver.value.trim() : selectedServer() ?? "");
@@ -50,6 +51,9 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 	// Just the server name out of a typed/pasted value ("https://example.org/"
 	// still yields "example.org"), lower-cased like Matrix server names.
 	const serverNameOf = (value) => value.trim().replace(/^https?:\/\//i, "").split("/")[0].trim().toLowerCase();
+
+	// An address is not a server name: the homeserver then resolves a bare localpart itself.
+	const isAddress = () => /:\/\/|^(localhost|127\.0\.0\.1)\b/.test(homeserverValue());
 
 	// Split whatever was typed ("wixonic", "@wixonic", "@wixonic:matrix.org")
 	// into localpart + optional hand-typed server name.
@@ -67,6 +71,8 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 	// "wixonic" -> "@wixonic:<selected homeserver>"; a hand-typed server wins.
 	const fullUserId = () => {
 		const { localpart, serverName } = userIdParts(userId.value);
+		if (!serverName && isAddress()) return localpart;
+
 		const domain = serverNameOf(serverName) || serverNameOf(homeserverValue());
 		return localpart && domain ? `@${localpart}:${domain}` : "";
 	};
@@ -80,7 +86,7 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 	const syncUserIdAffixes = () => {
 		const parts = userIdParts(userId.value);
 		userIdPrefix.hidden = userId.value.trim().startsWith("@");
-		userIdSuffix.hidden = parts.hasSeparator;
+		userIdSuffix.hidden = parts.hasSeparator || isAddress();
 		userIdSuffix.textContent = `:${serverNameOf(parts.serverName) || serverNameOf(homeserverValue()) || "domain"}`;
 
 		// Size the input to its text so the suffix hugs the localpart
@@ -143,6 +149,8 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 			return;
 		}
 
+		window.removeEventListener("resize", syncUserIdAffixes);
+		toggle.removeEventListener("click", onToggle);
 		auth.remove();
 		onSuccess?.(result);
 	};
@@ -156,6 +164,7 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 		userId.removeEventListener("input", syncUserIdAffixes);
 		customHomeserver.removeEventListener("input", syncUserIdAffixes);
 		window.removeEventListener("resize", syncUserIdAffixes);
+		toggle.removeEventListener("click", onToggle);
 		form.removeEventListener("submit", handleSubmit);
 		auth.remove();
 	};

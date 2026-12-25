@@ -16,6 +16,7 @@ import {
 	shouldShowEncryptionPopup,
 	shouldShowQuotaPopup
 } from "./media-cache.js";
+import { element } from "./element.js";
 
 export const formatCacheBytes = (bytes) => {
 	if (!Number.isFinite(bytes) || bytes === null) return "—";
@@ -43,13 +44,6 @@ const QUOTA_OPTIONS = [
 ];
 
 let quotaPopupShownThisSession = false;
-
-const element = (tag, className, text) => {
-	const node = document.createElement(tag);
-	if (className) node.classList.add(...className.split(" "));
-	if (text !== undefined) node.textContent = text;
-	return node;
-};
 
 export const showDialog = (dialog) => {
 	document.querySelector("dialog.media-cache-dialog")?.remove();

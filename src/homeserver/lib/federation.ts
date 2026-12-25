@@ -426,7 +426,7 @@ export class Federation {
 		}
 	};
 
-	private static async verifyEventServerSignature(event: Record<string, unknown>, serverName: string, roomVersion?: string): Promise<boolean> {
+	static async verifyEventServerSignature(event: Record<string, unknown>, serverName: string, roomVersion?: string): Promise<boolean> {
 		const signatures = Signing.readSignatures(event);
 		const serverSignatures = signatures[serverName];
 
@@ -1081,17 +1081,53 @@ export class Federation {
 		throw lastError instanceof Error ? lastError : new Error("Federation EDU delivery failed.");
 	};
 
-	static async sendInvite(destination: string, roomVersion: string, event: Record<string, unknown>, inviteRoomState: readonly Record<string, unknown>[], explicitRoomIdentifier?: string): Promise<void> {
+	static async sendInvite(destination: string, roomVersion: string, event: Record<string, unknown>, inviteRoomState: readonly Record<string, unknown>[], explicitRoomIdentifier?: string): Promise<Record<string, unknown> | undefined> {
+		const normalizedDestination = Identifiers.normalizeServerName(destination);
 		const roomIdentifier = typeof event.room_id === "string" ? event.room_id : explicitRoomIdentifier;
 		const eventIdentifier = Event.computeReferenceHash(event, roomVersion);
 
 		if (typeof roomIdentifier !== "string") throw new Error("The invite event has no room identifier.");
 
-		await Federation.request(destination, "PUT", `/_matrix/federation/v2/invite/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(eventIdentifier)}`, {
+		const response = await Federation.request(normalizedDestination, "PUT", `/_matrix/federation/v2/invite/${encodeURIComponent(roomIdentifier)}/${encodeURIComponent(eventIdentifier)}`, {
 			room_version: roomVersion,
 			event,
 			invite_room_state: inviteRoomState
 		});
+
+		const rawEvent = response.event;
+
+		if (typeof rawEvent !== "object" || rawEvent === null || Array.isArray(rawEvent)) return undefined;
+
+		const signedEvent = rawEvent as Record<string, unknown>;
+		const remoteSignatures = Signing.readSignatures(signedEvent)[normalizedDestination];
+
+		if (!remoteSignatures || Object.keys(remoteSignatures).length === 0) return undefined;
+
+		// Verify the invitee server's signature against our own event bytes so a
+		// tampered response can never corrupt the stored event or its relay.
+		const candidate: Record<string, unknown> = {
+			...event,
+			signatures: {
+				...Signing.readSignatures(event),
+				[normalizedDestination]: remoteSignatures
+			}
+		};
+
+		let verified = false;
+
+		try {
+			verified = await Federation.verifyEventServerSignature(candidate, normalizedDestination, roomVersion);
+		} catch (error) {
+			federationLogger.debug(`Could not verify the invite counter-signature from "${normalizedDestination}" for "${eventIdentifier}":`, error);
+		}
+
+		if (!verified) {
+			federationLogger.warn(`Ignoring invalid invite counter-signature from "${normalizedDestination}" for "${eventIdentifier}".`);
+
+			return undefined;
+		}
+
+		return candidate;
 	};
 
 	static async broadcastEdu(roomIdentifier: string, eventType: string, content: Record<string, unknown>, excludedServers: readonly string[] = []): Promise<void> {
@@ -1745,6 +1781,9 @@ export class Federation {
 			signatures: {}
 		};
 
+		if (roomVersion === "11" || roomVersion === "12") delete event.origin;
+		else event.origin = configuration.server.name;
+
 		event.hashes = {
 			sha256: Event.computeContentHash(event)
 		};
@@ -1859,10 +1898,10 @@ export class Federation {
 		if (stateHasOtherMembers) return;
 
 		const joinEventIdentifier = Federation.eventIdentifierOf(joinEvent, roomVersion);
-		const response = await Federation.request(serverName, "GET", `/_matrix/federation/v1/state/${encodeURIComponent(roomIdentifier)}?eventId=${encodeURIComponent(joinEventIdentifier)}`);
+		const response = await Federation.request(serverName, "GET", `/_matrix/federation/v1/state/${encodeURIComponent(roomIdentifier)}?event_id=${encodeURIComponent(joinEventIdentifier)}`);
 
 		await ingestBatch(Federation.readPduArray(response.auth_chain));
-		await ingestBatch(Federation.readPduArray(response.state));
+		await ingestBatch(Federation.readPduArray(response.pdus));
 	};
 
 	private static async resolveTarget(serverName: string): Promise<CachedBaseUrl> {

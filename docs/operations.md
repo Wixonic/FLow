@@ -7,10 +7,10 @@ How to run, configure, back up, and debug FLow Core on a single machine.
 | Item | Detail |
 |---|---|
 | Node.js | **26.13.1 or newer** (uses `node:sqlite` and `import.meta.dirname`) |
-| ImageMagick | Version 7, binary `magick`. Resolution order in `src/homeserver/config.ts`: `FLOW_IMAGEMAGICK_BINARY`, then `/opt/homebrew/bin/magick` / `/usr/local/bin/magick` if they exist, then bare `magick` on `PATH`. Without it, media upload still works but image thumbnails, re-encoding, and EXIF stripping are skipped |
-| ffmpeg | Binary `ffmpeg`. Resolution order: `FLOW_FFMPEG_BINARY`, then `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg` (the Homebrew `ffmpeg-full` formula is keg-only), `/opt/homebrew/bin/ffmpeg`, `/usr/local/bin/ffmpeg` if they exist, then bare `ffmpeg` on `PATH`. Without it, video thumbnails are skipped. Under `launchd` the `PATH` is usually minimal (`/usr/bin:/bin:/usr/sbin:/sbin`), so prefer the env vars or the absolute fallbacks over relying on `PATH` |
+| ImageMagick | Version 7, binary `magick`. `src/homeserver/config.ts` checks `/opt/homebrew/bin/magick` and `/usr/local/bin/magick`, then `magick` on `PATH`. Without it, upload still works but image thumbnails, re-encoding, and EXIF stripping are skipped |
+| ffmpeg | `src/homeserver/config.ts` checks `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg`, `/opt/homebrew/bin/ffmpeg`, and `/usr/local/bin/ffmpeg`, then `ffmpeg` on `PATH`. Without it, video thumbnails are skipped. Set the `binary` field in the config file for another installation |
 | Network | One machine, one TLS terminator (`Server`), SQLite on local disk |
-| DNS | `flow.wixonic.fr` and `api.flow.wixonic.fr` (wildcard certificate) |
+| DNS | `flow.wixonic.fr`, `api.flow.wixonic.fr`, and `id.flow.wixonic.fr` (wildcard certificate) |
 
 No Docker, no Python, no external proxy, no Postgres.
 
@@ -22,12 +22,14 @@ npm install
 npm run dev:homeserver
 ```
 
-This starts the surrounding `Server` process in development mode:
+This starts the surrounding `Server` process in development mode, including FLow Core, FLow ID, and the bridge when configured. `npm run dev:start` is equivalent; `npm run dev` additionally uses Node's watch mode.
 
 | Port | Purpose |
 |---|---|
 | `3073` | Matrix homeserver, `/.well-known/matrix/client`, and `/.well-known/matrix/server` (`http://localhost:3073`) |
 | `1200` | `Server` host router |
+| `3074` | Loopback internal API for service provisioning and the Discord bridge (`http://127.0.0.1:3074`; disabled without `internal.secret`) |
+| `3075` | FLow ID service (`http://127.0.0.1:3075` in development) |
 
 To serve the website/client locally, from the same `src/` directory:
 
@@ -35,12 +37,65 @@ To serve the website/client locally, from the same `src/` directory:
 npm run website
 ```
 
-This delegates to the sibling `Website` repository (checked out next to FLow, with `firebase` on `PATH`): Eleventy builds every site and the Firebase Hosting emulator serves them. The FLow site (landing page and `/app` client) is the `flow` target on `http://127.0.0.1:2011`. A locally served page talks to the homeserver selected in the sign-in form — by default `flow.wixonic.fr`, resolved through `/.well-known/matrix/client` to the production API. Run `npm run dev:homeserver` alongside and pick Custom `localhost:3073` in the form for a fully local stack.
+This delegates to the sibling `Website` repository (checked out next to FLow, with `firebase` on `PATH`): Eleventy builds every site and the Firebase Hosting emulator serves them. The FLow site (landing page and `/app` client) is the `flow` target on `http://127.0.0.1:2011`; the static FLow ID site uses `http://127.0.0.1:2014`. A locally served page talks to the homeserver selected in the sign-in form — by default `flow.wixonic.fr`, resolved through `/.well-known/matrix/client` to the production API. Run `npm run dev:homeserver` alongside and pick Custom `localhost:3073` in the form for a fully local stack.
 
-In production the same process listens on `443` with the wildcard certificate and routes by `Host` header:
+The QR-login and authorization pages fall back to the production API when no web session is stored. To test them against the local homeserver, first sign in to `localhost:3073` in the same browser and website origin.
 
-- `api.flow.wixonic.fr` → homeserver (`/_matrix/*`)
-- `flow.wixonic.fr` → website, client, and `.well-known`
+### Web and desktop clients
+
+| Path | Content |
+|---|---|
+| `src/web/` | `flow.wixonic.fr`: landing page, app, public profiles and embeds |
+| `src/identity-web/` | `id.flow.wixonic.fr`: FLow ID sign-in and account pages |
+| `src/web/shared/` | Code used by both sites, including `configuration.js`, which picks local or production addresses from the page origin |
+| `src/app/` | Tauri shell around `src/web/app/` |
+
+`Website` reaches the two sites through the `websites/flow` and `websites/flow-id` symbolic links.
+
+| Command | Run from | Effect |
+|---|---|---|
+| `npm run testbuild` | `src/web/` | Builds every `Website` site without publishing |
+| `npm run publish` | `src/web/` | Builds, then deploys only the `flow` and `flow-id` hosting targets |
+| `npm run test:web` | `src/` | Tests the shared client code |
+| `npm run build` | `src/app/` | Assembles the desktop front end in `src/app/dist/` |
+
+The logo is `src/web/app/assets/logo.svg`. Replacing that file changes the favicons and sign-in marks of both sites and the desktop app. The native desktop icons are generated copies: run `npx tauri icon ../web/app/assets/logo.svg --output <temporary directory>` from `src/app/`, then copy the files listed in `tauri.conf.json` to `src/app/src-tauri/icons/`.
+
+Web assets are cached for two hours, so a browser can keep old files for that long after a publication.
+
+Public embeds only show real data in production: a public FLow ID profile and a Matrix link. The demonstration cards and contact form appear on local origins only.
+
+Opening the web app twice in the same browser can show the sign-in screen in one tab, because both instances use the same encryption database.
+
+### Discord bridge
+
+The bridge starts automatically when `discord.token` and `internal.secret` exist in `src/secrets.json`. Discord connection failures are retried in the background without stopping the homeserver. See [Discord Bridge](discord-bridge.md#setup) for configuration and pairing.
+
+Slash commands are registered at connection time. To refresh them manually:
+
+```sh
+npm run deploy:discord
+```
+
+The standalone `CLIENT=dev npm run discord` command is optional. First set `autoStartWithServer: false` in `src/discord/config.ts` and restart `Server`; do not run both bridge instances against the same database.
+
+### FLow ID
+
+FLow ID's API is mounted at `api.flow.wixonic.fr` (development `127.0.0.1:3075`) and uses `storage/flow-id.sqlite`. Its static website is at `id.flow.wixonic.fr` (development `127.0.0.1:2014`). Configure SMTP host, port, TLS mode, and sender in `src/id/config.ts`. Put optional SMTP credentials under `id.smtp.user` and `id.smtp.password` in `src/secrets.json`; configure Discord/GitHub OAuth under `id.oauth.discord` and `id.oauth.github`, each with `clientId` and `clientSecret`.
+
+An empty SMTP host disables delivery but leaves mail queued. TLS is required by default: `secure: true` uses implicit TLS, while `secure: false` requires STARTTLS. Only disable `requireTls` for an isolated, trusted test relay. Without `internal.secret`, local Matrix provisioning also remains queued. The worker retries pending mail and provisioning after startup and periodically thereafter, with backoff. Previously active local handles are queued when the provisioning migration runs. See [API reference](api.md) for endpoints. Matrix SSO / login tokens remain unimplemented.
+
+**Provisioning ownership.** A FLow ID handle is associated with the same local Matrix user ID before provisioning completes. The internal API refuses with `409` — before any rename — when the localpart belongs to a human account that already has a Matrix password (FLow ID accounts are passwordless), and FLow ID removes its link on that refusal. Passwordless accounts are treated as FLow ID-created, so provisioning retries and FLow ID profile-name sync still work; an administrator-created passwordless account remains indistinguishable from an FLow ID-created one. Do not treat the automatic association as proof of Matrix account ownership.
+
+Closing a FLow ID account removes provisioning that is still queued, but cannot recall a request already sent and does not deactivate an existing Matrix account. Such a request can create the Matrix user after closure; reconcile those accounts manually until deprovisioning is implemented.
+
+In production `Server` uses its configured TLS port and routes by `Host` header. The current `Server/src/config.ts` default is `1200`, while federation discovery advertises `api.flow.wixonic.fr:443`: configure the deployment so public port `443` reaches the TLS listener, or change the listener and discovery settings consistently.
+
+- `api.flow.wixonic.fr` → homeserver and FLow ID API (`/api/*`, `/oauth2/*`, and `/.well-known/openid-configuration`)
+- `flow.wixonic.fr` → static website/client and Matrix `.well-known` discovery
+- `id.flow.wixonic.fr` → static FLow ID website
+
+On the shared API host, `/.well-known/openid-configuration` serves FLow ID rather than Core. Core metadata remains available at `/_matrix/client/v1/auth_metadata` and `/.well-known/oauth-authorization-server`; a client requiring Core OpenID discovery at the conflicting URL needs separate issuers or hosts.
 
 To connect a client:
 
@@ -50,67 +105,39 @@ To connect a client:
 
 ## Configuration
 
-All homeserver settings live in `src/homeserver/config.ts` as a frozen TypeScript object. There is no environment file and no database of settings. Change the file, then restart.
+Configuration is kept in TypeScript files; credentials belong in `src/secrets.json`. Restart `Server` after changes.
 
-Settings you are likely to change:
-
-```ts
-server: { name: "flow.wixonic.fr" },
-
-registration: {
-  // Closed by default in production; open only with FLOW_REGISTRATION_ENABLED=true or CLIENT=dev.
-  enabled: process.env.FLOW_REGISTRATION_ENABLED === "true" || process.env.CLIENT === "dev",
-  sessionLifetimeMilliseconds: 10 * 60_000
-},
-
-storage: {
-  directory: "storage",
-  databaseFileName: "flow.sqlite"
-},
-
-federation: {
-  enabled: true,
-  port: 8448,
-  insecureHosts: ["localhost", "127.0.0.1", "::1"],
-  blockedServers: []
-},
-
-presence: {
-  enabled: true,
-  federate: true
-},
-
-rateLimiting: {
-  enabled: true,
-  trustClientAddressHeader: true
-}
-```
-
-Several environment variables override the frozen config without editing the file:
-
-| Variable | Effect |
+| File | Settings |
 |---|---|
-| `FLOW_SERVER_NAME` | Server name in identifiers and signatures. Defaults to `flow.wixonic.fr` |
-| `FLOW_STORAGE_DIRECTORY` | Storage directory, relative to the repository root. Defaults to `storage` |
-| `FLOW_REGISTRATION_ENABLED` | Set to `true` to open registration in production. Registration is closed by default |
-| `CLIENT` | `CLIENT=dev` also opens registration (development convenience) |
-| `FLOW_IMAGEMAGICK_BINARY` | Absolute path to the `magick` binary. Takes precedence over the built-in candidates and `PATH` |
-| `FLOW_FFMPEG_BINARY` | Absolute path to the `ffmpeg` binary. Takes precedence over the built-in candidates and `PATH` |
+| `src/config.ts` | Shared server name, domains and origins, storage directory, internal API address and kill switch, service order |
+| `src/homeserver/config.ts` | Registration, federation, request/media limits and binary paths, retention, rate limits |
+| `src/discord/config.ts` | Bridge enablement, automatic startup, Discord IDs, media limits, synchronization and pairing retries |
+| `src/id/config.ts` | Identity request limits, SMTP connection, and worker settings |
+| `Server/src/config.ts` | TLS mode, public router port, and required services (`FLow Core` by default) |
 
-Example, for a `launchd`/`supervisord` job whose `PATH` does not include Homebrew:
+`CLIENT=dev` is the only application environment selector. It changes development addresses and enables registration. Former `FLOW_*` environment overrides are no longer read: migrate any existing settings to the configuration files and secrets before restarting, especially the server name, storage path, registration, media binaries, OAuth, and SMTP. Changing the server name of an existing deployment is a migration, not a routine config edit.
 
-```sh
-FLOW_FFMPEG_BINARY=/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg
-FLOW_IMAGEMAGICK_BINARY=/opt/homebrew/bin/magick
-```
+### Secrets and bridge configuration
+
+`src/secrets.json` contains credentials that must not be committed or logged:
+
+| Setting | Effect |
+|---|---|
+| `discord.token` | Discord bot token required by the bridge |
+| `id.oauth.discord`, `id.oauth.github` | Optional OAuth `clientId` and `clientSecret` pairs |
+| `id.smtp.user`, `id.smtp.password` | Optional SMTP credentials; connection settings are in `src/id/config.ts` |
+| `internal.secret` | Enables the loopback internal API when present |
+| `flow.systemPassword` | Optional `@system` password; generated on first bridge startup when absent |
+
+For compatibility, old `discord.clientId`/`guildId`, `internal.port`/`killSwitch`, and `flow.homeserverUrl`/`internalUrl`/`serverName`/`storageDirectory` values are still read. Legacy URLs, server name, storage directory, and port override the shared defaults; either kill-switch setting enables the switch. If a legacy `flow.internalUrl` is present, update it when changing the port. Remove or update stale overrides before migrating to the config files. Protect `src/secrets.json` and include it only in encrypted backups.
 
 What the main settings do:
 
 | Setting | Effect |
 |---|---|
-| `server.name` | Server name in all identifiers. Changing it after accounts exist is a migration, not a config edit |
+| `serverName` | Shared server name in all identifiers. Changing it after accounts exist is a migration, not a config edit |
 | `server.versions` | Value returned by `/versions`. Add a version only when its endpoints exist |
-| `registration.enabled` | Derived from the environment (`FLOW_REGISTRATION_ENABLED=true` or `CLIENT=dev`); closed by default in production. Create users with the script below when it is closed |
+| `registration.enabled` | Defaults to `CLIENT=dev`; set it deliberately in `src/homeserver/config.ts` to open production registration |
 | `registration.sessionLifetimeMilliseconds` | How long a UIA session stays valid |
 | `storage.directory` | Resolved relative to the repository root, not the current directory |
 | `federation.enabled` | Turns the Server-Server API, outbox worker, and remote media proxy on or off |
@@ -119,10 +146,10 @@ What the main settings do:
 | `federation.blockedServers` | Servers ignored in both directions. `*` blocks all remote servers |
 | `presence.enabled` | Enables local presence storage and `/sync` events |
 | `presence.federate` | Sends presence to servers sharing a room |
-| `media.*` | Upload size, image limits, ImageMagick policy, media binary resolution (`media.imagemagick.binary`, `media.ffmpeg.binary` — see the env vars above), retention and orphan-cleanup intervals/ages |
+| `media.*` | Upload size, image limits, ImageMagick policy and binary paths, retention and orphan-cleanup intervals/ages |
 | `rateLimiting.trustClientAddressHeader` | Trust `x-client-ip`. Disable it if `Server` does not sanitise the header |
 
-The homeserver holds one secret: the Ed25519 federation signing key generated at first start and stored in `server_keys`. It is covered by the SQLite backup. There are no Discord credentials yet.
+The Ed25519 federation signing key is generated at first start and stored in `server_keys`; it is covered by the SQLite backup. The internal HMAC secret, optional `@system` password, and Discord bot token are stored in `src/secrets.json`. Protect that file and include it only in encrypted backups.
 
 ## Creating a user without registration
 
@@ -132,7 +159,7 @@ node scripts/create-user.ts alice --password 'a long password' --display-name 'A
 ```
 
 - `--kind` is `human` (default) or `bot`.
-- Ghosts (`@_discord_*`) are created only by the bridge, never by this script.
+- Ghosts (`@_discord_*`) are provisioned by the bridge through the internal API, not by this script.
 - The script validates the localpart and password with the same rules as the HTTP API.
 - `--password` is required.
 
@@ -141,15 +168,21 @@ node scripts/create-user.ts alice --password 'a long password' --display-name 'A
 ```text
 FLow/
 ├── storage/
-│   ├── flow.sqlite      # metadata, events, keys, tokens
-│   ├── flow.sqlite-wal  # WAL
-│   └── media/           # blobs, never inside SQLite
+│   ├── flow.sqlite         # homeserver metadata, events, keys, tokens
+│   ├── flow.sqlite-wal     # homeserver WAL
+│   ├── bridge.sqlite       # Discord bridge pairing and relay state
+│   ├── bridge.sqlite-wal   # bridge WAL
+│   ├── flow-id.sqlite      # FLow ID accounts and sessions
+│   ├── flow-id.sqlite-wal  # FLow ID WAL
+│   └── media/              # blobs, never inside SQLite
 └── src/homeserver/
 ```
 
 - SQLite runs in WAL mode with foreign keys enabled and a 5 s busy timeout.
 - The path is resolved from the repository root (`src/homeserver/lib/database.ts` → `path.resolve(import.meta.dirname, "../../..", …)`).
 - Media is content-addressed on disk and referenced from the `media` table.
+- The Discord bridge uses `storage/bridge.sqlite` for pairing, channel, message, ghost, queued-event, and processed-event state. It can contain pending message bodies and webhook tokens.
+- FLow ID uses `storage/flow-id.sqlite` for accounts, sessions, pending mail, and Matrix-provisioning work.
 
 ## Backups
 
@@ -159,18 +192,20 @@ Preferred:
 
 ```sh
 sqlite3 storage/flow.sqlite ".backup '/path/backup/flow-$(date +%F-%H%M).sqlite'"
+sqlite3 storage/bridge.sqlite ".backup '/path/backup/bridge-$(date +%F-%H%M).sqlite'"
+sqlite3 storage/flow-id.sqlite ".backup '/path/backup/flow-id-$(date +%F-%H%M).sqlite'"  # when FLow ID is in use
 ```
 
-That produces a consistent snapshot without stopping the server. Then copy `storage/media/` (media blobs are immutable, so a plain copy is safe).
+These commands produce individually consistent snapshots without stopping the server. Skip a database that does not exist because its service has never run. They are not an atomic snapshot across services; stop `Server` first if a coordinated cross-database point-in-time backup is required. Then copy `storage/media/` (media blobs are immutable, so a plain copy is safe). Encrypt database and secrets backups: they contain message bodies, webhook tokens, account data, and credentials.
 
-Schedule an hourly backup, and keep at least 24 hourly and 7 daily copies.
+Schedule an hourly backup of all databases in use, and keep at least 24 hourly and 7 daily copies.
 
 To restore:
 
-1. Stop the server.
-2. Replace `storage/flow.sqlite` with the backup.
-3. Restore `storage/media/`.
-4. Start the server and check `/versions` and `/sync`.
+1. Stop `Server` and any separately running bridge.
+2. Restore `storage/flow.sqlite`, `storage/bridge.sqlite`, and `storage/flow-id.sqlite` (when FLow ID is in use) from their respective backups.
+3. Restore `storage/media/` and the encrypted secrets backup.
+4. Start `Server`, which starts the configured services. Check `/versions`, `/sync`, and `http://127.0.0.1:3074/internal/health`.
 
 ## Migrations
 
@@ -243,7 +278,7 @@ Running it again is harmless: already-valid events are counted and left untouche
 `Server` reads the certificate and key **once at startup** (`Server/src/main.ts`). Renewing the certificate on disk is therefore not enough — the process must be restarted (or otherwise reloaded) afterwards, otherwise it keeps serving the old certificate until expiry.
 
 - Cron (Certbot): make sure `renew.sh` runs with a complete `PATH`, including `/usr/sbin:/sbin` (a minimal cron `PATH` causes `chown: command not found` style failures). Verify `renew.log` ends with `[✓]` after each run.
-- Check the SAN list covers the hosts actually terminated by `Server` (at minimum `api.flow.wixonic.fr`, plus `flow.wixonic.fr` if the same process serves the website/`.well-known`):
+- Check the SAN list covers the hosts actually terminated by `Server` (at minimum `api.flow.wixonic.fr`, plus any static-site domains terminated by the same server):
 
   ```sh
   openssl x509 -noout -ext subjectAltName -in <cert-path>
@@ -273,9 +308,11 @@ curl -s http://localhost:3073/.well-known/matrix/client
 curl -s http://localhost:3073/.well-known/matrix/server
 curl -s http://localhost:3073/_matrix/key/v2/server
 curl -s http://localhost:3073/_matrix/client/v3/login
+curl -s http://127.0.0.1:3074/internal/health
+curl -s http://127.0.0.1:3075/.well-known/openid-configuration
 ```
 
-Expected: valid JSON, HTTP 200, `m.homeserver.base_url` pointing at the right origin, and a signed key response whose `server_name` matches the configured server name.
+Expected: valid JSON, HTTP 200, `m.homeserver.base_url` pointing at the right origin, and a signed key response whose `server_name` matches the configured server name. When the internal API is enabled, the health response contains `ok` and `killSwitch`. When FLow ID is mounted, the OIDC discovery response should contain its issuer and endpoints.
 
 In production, the same checks against the public origin (also verify the advertised room versions):
 
@@ -284,6 +321,7 @@ curl -s https://flow.wixonic.fr/.well-known/matrix/client
 curl -s https://api.flow.wixonic.fr/_matrix/client/versions
 curl -s https://api.flow.wixonic.fr/_matrix/client/v3/capabilities
 curl -s https://api.flow.wixonic.fr/_matrix/key/v2/server
+curl -s https://api.flow.wixonic.fr/.well-known/openid-configuration
 ```
 
 ## Troubleshooting
@@ -294,7 +332,7 @@ curl -s https://api.flow.wixonic.fr/_matrix/key/v2/server
 | Element says `M_BAD_JSON` on registration | Old server build that validated fields before UIA | Update; the flow-discovery POST must return `401` with `flows` |
 | Login works, sync never returns | Process blocked, WAL lock, or a long transaction | Check logs, ensure one writer, restart |
 | Media previews missing | ImageMagick not installed or policy rejected the file | Install `magick`, check its logs |
-| `spawn magick ENOENT` / `spawn ffmpeg ENOENT` in the logs | The supervised process does not see the binary (minimal `launchd` `PATH`) | Set `FLOW_IMAGEMAGICK_BINARY` / `FLOW_FFMPEG_BINARY` to absolute paths in the service environment, then restart; or add Homebrew to the service `PATH` |
+| `spawn magick ENOENT` / `spawn ffmpeg ENOENT` in the logs | The supervised process does not see the binary (minimal `launchd` `PATH`) | Set `media.imagemagick.binary` / `media.ffmpeg.binary` to absolute paths in `src/homeserver/config.ts`, then restart |
 | Remote server rejects events with `BadSignatureError` | Events created before the redacted-signing fix still carry the old signature in the DB, and outbox retries resend it | Run the re-signing script ([Re-signing local events](#re-signing-local-events-after-the-signature-fix)), then re-test |
 | Remote server logs `Too many concurrent transactions` | Old build sending parallel transactions to one destination | Update; outbound transactions are now serialised per destination server |
 | TLS errors right after a certificate renewal | Certbot renewed the files but `Server` still serves the certificate loaded at startup | Restart `Server` after renewal (see [TLS certificate renewal](#tls-certificate-renewal)) |
@@ -307,9 +345,9 @@ curl -s https://api.flow.wixonic.fr/_matrix/key/v2/server
 ## Security checklist
 
 - [ ] TLS certificate covers `api.flow.wixonic.fr`, the SAN list matches the hosts `Server` terminates, and `Server` is restarted after every renewal.
-- [ ] `flow.wixonic.fr` and `api.flow.wixonic.fr` resolve to the same machine, or the apex proxies both.
-- [ ] No administrative endpoint is publicly reachable. There are none today; keep it that way, or bind the future internal API to `127.0.0.1`.
-- [ ] Backups are encrypted at rest. They include `server_keys`, so a restored server keeps its federation identity.
+- [ ] DNS routes the API and both static-site domains to their intended servers, and Matrix `.well-known` discovery is served at the apex.
+- [ ] No administrative endpoint is publicly reachable. The internal API must remain bound to `127.0.0.1` and require `internal.secret`.
+- [ ] Backups of all SQLite databases and `src/secrets.json` are encrypted at rest. The homeserver backup includes `server_keys`, so a restored server keeps its federation identity.
 - [ ] Federation is either enabled deliberately with a valid certificate, or disabled.
 - [ ] Rate limiting is on and the client IP header is trustworthy.
 - [ ] Logs never contain access tokens or passwords.
@@ -318,7 +356,7 @@ curl -s https://api.flow.wixonic.fr/_matrix/key/v2/server
 ## Not covered yet
 
 - Full federation parity (spec-exact state resolution v2 — a custom resolver exists — knock-restricted joins, richer cross-server device-list gossip). Sliding Sync is implemented in both its stable v4 and historical native unstable forms, sharing one engine.
-- Internal API for the bridge (HMAC, `127.0.0.1` binding).
+- Discord bridge gaps: reactions, threads, Matrix-to-Discord redactions, automatic backfill, durable Discord-to-Matrix delivery, account migration, general provisioning, and persistent audit.
 - TURN server.
 - Push gateway.
 - Metrics and alerting.

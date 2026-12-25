@@ -254,8 +254,10 @@ export class SlidingSync extends BaseComponent {
 	async synchronize(userIdentifier: string, deviceIdentifier: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
 		const parsed = SlidingSync.parseRequest(body);
 
+		// Only an explicit set_presence overrides presence. Defaulting an
+		// omitted field to "online" would wipe a chosen FLow status (DND,
+		// Idle, AFK or client-side Invisible) on every sliding sync poll.
 		if (parsed.setPresence !== undefined) Presence.setFromSync(userIdentifier, parsed.setPresence);
-		else Presence.setFromSync(userIdentifier, "online");
 
 		this.pruneConnections(userIdentifier, deviceIdentifier);
 
@@ -1726,7 +1728,7 @@ export class SlidingSync extends BaseComponent {
 		}
 
 		const rows = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE ${conditions.join(" AND ")}

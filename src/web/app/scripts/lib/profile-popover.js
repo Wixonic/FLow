@@ -8,15 +8,11 @@
 import { getIcon } from "./icon.js";
 import { getFlowProfiles, renderFlowAbout } from "./flow-profile.js";
 import { store } from "../matrix/store.js";
+import { mxcToHttp } from "../matrix/mapping.js";
+import { mediaCache } from "./media-cache.js";
 
 import { hueOf, userAvatar } from "../../components/app/views/shared/user.js";
-
-const element = (tag, className, text) => {
-	const node = document.createElement(tag);
-	if (className) node.classList.add(...className.split(" "));
-	if (text !== undefined) node.textContent = text;
-	return node;
-};
+import { element } from "./element.js";
 
 const linkify = (text) => text
 	.replaceAll("&", "&amp;")
@@ -156,7 +152,7 @@ export const openProfilePopover = async ({ anchor, userId, roomId }) => {
 		if (record?.bannerMxc) {
 			try {
 				const img = element("img", "profile-popover-banner-img");
-				img.src = client.mxcUrlToHttp(record.bannerMxc, 640, 170, "crop", false, false, true);
+				void mediaCache.bindImage(img, mxcToHttp(client, record.bannerMxc, 640, 170), { kind: "thumbnail" });
 				img.alt = "";
 				banner.replaceChildren(img);
 			} catch {

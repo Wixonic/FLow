@@ -1,20 +1,27 @@
 import { existsSync } from "node:fs";
 
+import { configuration as sharedConfiguration } from "../config.ts";
 import { Freezer } from "../shared/freezer.ts";
 
-const serverName = (process.env.FLOW_SERVER_NAME ?? "flow.wixonic.fr").trim().toLowerCase();
+const resolveBinary = (fallbackName: string, candidates: readonly string[]): string => candidates.find((candidate) => existsSync(candidate)) ?? fallbackName;
 
-const resolveBinary = (environmentVariable: string, fallbackName: string, candidates: readonly string[]): string => {
-	const override = process.env[environmentVariable]?.trim();
+export interface HomeserverConfigurationOverrides {
+	serverName?: string;
+	storageDirectory?: string;
+	registrationEnabled?: boolean;
+}
 
-	if (override) return override;
+const resolveServerName = (overrides: HomeserverConfigurationOverrides): string => (overrides.serverName ?? sharedConfiguration.serverName).trim().toLowerCase();
 
-	return candidates.find((candidate) => existsSync(candidate)) ?? fallbackName;
+const resolveApiBaseUrl = (overrides: HomeserverConfigurationOverrides): string => {
+	const serverName = (overrides.serverName ?? sharedConfiguration.serverName).trim().toLowerCase();
+	if (sharedConfiguration.development && overrides.serverName === undefined) return sharedConfiguration.homeserver.baseUrl;
+	return serverName.includes("localhost") || serverName.startsWith("127.") ? `http://${serverName}` : `https://api.${serverName}`;
 };
 
-export const configuration = Freezer.deepFreeze({
+export const createConfiguration = (overrides: HomeserverConfigurationOverrides = {}) => Freezer.deepFreeze({
 	server: {
-		name: serverName,
+		name: resolveServerName(overrides),
 		versions: [
 			"v1.1",
 			"v1.2",
@@ -50,7 +57,7 @@ export const configuration = Freezer.deepFreeze({
 	},
 
 	registration: {
-		enabled: process.env.FLOW_REGISTRATION_ENABLED === "true" || process.env.CLIENT === "dev",
+		enabled: overrides.registrationEnabled ?? sharedConfiguration.development,
 		sessionLifetimeMilliseconds: 10 * 60_000
 	},
 
@@ -58,14 +65,13 @@ export const configuration = Freezer.deepFreeze({
 		// Base URL of the web interface hosting the QR-login and OAuth
 		// consent pages (verification_uri / authorization_endpoint). The
 		// core itself serves no HTML.
-		webBaseUrl: (process.env.FLOW_OAUTH_WEB_BASE_URL ?? "https://flow.wixonic.fr").replace(/\/+$/, ""),
+		webBaseUrl: sharedConfiguration.client.webOrigin.replace(/\/+$/, ""),
 		// Base URL of this API (the issuer): token, registration, device
 		// authorization and revocation endpoints live here, unlike the
 		// consent pages above. The server name is the MXID domain, whose
 		// well-known delegation points at the api.* host, so the default
-		// prefixes it; override with FLOW_OAUTH_API_BASE_URL when the API
-		// host differs.
-		apiBaseUrl: (process.env.FLOW_OAUTH_API_BASE_URL ?? (serverName.includes("localhost") || serverName.startsWith("127.") ? `http://${serverName}` : `https://api.${serverName}`)).replace(/\/+$/, ""),
+		// prefixes it when no development endpoint is selected.
+		apiBaseUrl: resolveApiBaseUrl(overrides).replace(/\/+$/, ""),
 		rendezvousTtlMilliseconds: 10 * 60_000,
 		rendezvousMaximumPayloadBytes: 64 * 1024,
 		deviceAuthorizationTtlMilliseconds: 10 * 60_000,
@@ -88,7 +94,7 @@ export const configuration = Freezer.deepFreeze({
 			maximumHeight: 1024
 		},
 		imagemagick: {
-			binary: resolveBinary("FLOW_IMAGEMAGICK_BINARY", "magick", [
+			binary: resolveBinary("magick", [
 				"/opt/homebrew/bin/magick",
 				"/usr/local/bin/magick"
 			]),
@@ -102,7 +108,7 @@ export const configuration = Freezer.deepFreeze({
 			diskLimit: "6GiB"
 		},
 		ffmpeg: {
-			binary: resolveBinary("FLOW_FFMPEG_BINARY", "ffmpeg", [
+			binary: resolveBinary("ffmpeg", [
 				"/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg",
 				"/opt/homebrew/bin/ffmpeg",
 				"/usr/local/bin/ffmpeg"
@@ -191,8 +197,9 @@ export const configuration = Freezer.deepFreeze({
 	},
 
 	internal: {
-		host: "127.0.0.1",
-		port: 3074
+		host: sharedConfiguration.internal.host,
+		port: sharedConfiguration.internal.port,
+		killSwitch: sharedConfiguration.internal.killSwitch
 	},
 
 	profile: {
@@ -200,7 +207,7 @@ export const configuration = Freezer.deepFreeze({
 	},
 
 	storage: {
-		directory: process.env.FLOW_STORAGE_DIRECTORY ?? "storage",
+		directory: overrides.storageDirectory ?? sharedConfiguration.storageDirectory,
 		databaseFileName: "flow.sqlite"
 	},
 
@@ -222,6 +229,12 @@ export const configuration = Freezer.deepFreeze({
 	messages: {
 		defaultLimit: 10,
 		maximumLimit: 100
+	},
+
+	moderation: {
+		maximumReasonLength: 256,
+		maximumNoteLength: 2000,
+		maximumPageSize: 100
 	},
 
 	directory: {
@@ -288,3 +301,9 @@ export const configuration = Freezer.deepFreeze({
 		port: 8448
 	}
 } as const);
+
+export let configuration = createConfiguration();
+
+export const configureHomeserver = (overrides: HomeserverConfigurationOverrides): void => {
+	configuration = createConfiguration(overrides);
+};

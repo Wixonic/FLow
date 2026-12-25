@@ -1,0 +1,2167 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FLow — Presence picker · maquettes</title>
+<style>
+:root {
+	--page: #050506;
+	--surface-1: rgba(255, 255, 255, 0.03);
+	--surface-2: rgba(255, 255, 255, 0.06);
+	--surface-3: rgba(255, 255, 255, 0.10);
+	--line: rgba(255, 255, 255, 0.10);
+	--line-strong: rgba(255, 255, 255, 0.18);
+	--text: #ffffff;
+	--text-dim: rgba(255, 255, 255, 0.60);
+	--text-faint: rgba(255, 255, 255, 0.42);
+	--green: #3fb950;
+	--red: #e5484d;
+	--yellow: #f5b83d;
+	--gray: #6b7280;
+	--mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+	--sans: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+	margin: 0;
+	background: var(--page);
+	color: var(--text);
+	font: 14px/1.45 var(--sans);
+	-webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+::selection { background: rgba(255, 255, 255, 0.2); }
+a { color: inherit; }
+
+/* ------------------------------------------------------------------ */
+/* Page chrome                                                         */
+/* ------------------------------------------------------------------ */
+
+.mock-topbar {
+	position: sticky;
+	top: 0;
+	z-index: 100;
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	padding: 10px 24px;
+	background: rgba(0, 0, 0, 0.88);
+	backdrop-filter: blur(14px);
+	border-bottom: 1px solid var(--line);
+}
+.mock-brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 9px;
+	font-size: 13px;
+	font-weight: 800;
+	letter-spacing: 0.02em;
+	white-space: nowrap;
+}
+.brand-glyph {
+	display: grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 6px;
+	background: #fff;
+	color: #000;
+	font-size: 12px;
+	font-weight: 900;
+}
+.brand-tag {
+	font-family: var(--mono);
+	font-size: 9px;
+	font-weight: 600;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	color: var(--text-faint);
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	padding: 2px 6px;
+}
+.mock-nav {
+	margin-left: auto;
+	display: flex;
+	gap: 4px;
+	flex-wrap: wrap;
+}
+.mock-nav a {
+	font-size: 11.5px;
+	color: var(--text-dim);
+	text-decoration: none;
+	padding: 4px 10px;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.mock-nav a:hover {
+	color: #fff;
+	border-color: var(--line);
+	background: var(--surface-1);
+}
+
+.page {
+	max-width: 1180px;
+	margin: 0 auto;
+	padding: 34px 20px 90px;
+}
+
+.hero { margin-bottom: 8px; }
+.eyebrow {
+	font-family: var(--mono);
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.16em;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+.hero h1 {
+	margin: 8px 0 10px;
+	font-size: 34px;
+	line-height: 1.1;
+	letter-spacing: -0.025em;
+}
+.hero .lead {
+	margin: 0;
+	max-width: 80ch;
+	color: var(--text-dim);
+	font-size: 14px;
+	line-height: 1.55;
+}
+.hero .lead b { color: #fff; font-weight: 600; }
+.constraint-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 18px;
+}
+.constraint-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	border: 1px solid var(--line);
+	background: var(--surface-1);
+	border-radius: 999px;
+	padding: 4px 10px;
+	font-size: 11.5px;
+	color: rgba(255, 255, 255, 0.78);
+}
+.constraint-chip code {
+	font-family: var(--mono);
+	font-size: 10px;
+	color: rgba(255, 255, 255, 0.55);
+}
+
+.section {
+	margin-top: 52px;
+	scroll-margin-top: 74px;
+}
+.section-head {
+	display: flex;
+	align-items: flex-end;
+	gap: 12px;
+	border-bottom: 1px solid var(--line);
+	padding-bottom: 10px;
+	margin-bottom: 18px;
+}
+.section-head h2 {
+	margin: 0;
+	font-size: 19px;
+	letter-spacing: -0.01em;
+}
+.section-head .hint {
+	margin-left: auto;
+	color: var(--text-faint);
+	font-size: 11.5px;
+}
+.sec-badge {
+	font-family: var(--mono);
+	font-size: 11px;
+	font-weight: 800;
+	background: #fff;
+	color: #000;
+	border-radius: 5px;
+	padding: 3px 7px;
+	line-height: 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Rules                                                               */
+/* ------------------------------------------------------------------ */
+
+.rules-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 10px;
+}
+.rule-card {
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.015));
+	padding: 14px;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.rule-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+.rule-head h3 {
+	margin: 0;
+	font-size: 12.5px;
+	font-weight: 700;
+}
+.rule-card p {
+	margin: 0;
+	font-size: 11.5px;
+	line-height: 1.5;
+	color: var(--text-dim);
+}
+.rule-card code {
+	font-family: var(--mono);
+	font-size: 10px;
+	color: rgba(255, 255, 255, 0.72);
+	background: rgba(255, 255, 255, 0.06);
+	border-radius: 4px;
+	padding: 1px 4px;
+}
+.rule-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-top: 10px;
+}
+.rule-tag {
+	font-family: var(--mono);
+	font-size: 9px;
+	color: rgba(255, 255, 255, 0.62);
+	border: 1px solid var(--line);
+	border-radius: 5px;
+	padding: 2px 6px;
+	white-space: nowrap;
+}
+.rule-tag.active {
+	background: #fff;
+	color: #000;
+	border-color: #fff;
+	font-weight: 700;
+}
+.scope-note {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	margin-top: 10px;
+	padding: 11px 13px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--surface-1);
+	font-size: 11.5px;
+	line-height: 1.5;
+	color: var(--text-dim);
+}
+.scope-note b { color: #fff; font-weight: 600; }
+.scope-note .pp-kicker { flex: none; margin-top: 3px; color: rgba(255, 255, 255, 0.55); }
+.reco-grid {
+	display: grid;
+	grid-template-columns: 1.2fr 1fr 1fr;
+	gap: 10px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Variant headings + toolbar                                          */
+/* ------------------------------------------------------------------ */
+
+.variant-head {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 360px;
+	gap: 24px;
+	align-items: end;
+	margin-bottom: 14px;
+}
+.variant-title {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+.variant-title h2 {
+	margin: 0;
+	font-size: 22px;
+	letter-spacing: -0.015em;
+}
+.variant-sub {
+	font-family: var(--mono);
+	font-size: 10px;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--text-faint);
+	border: 1px solid var(--line);
+	border-radius: 5px;
+	padding: 3px 7px;
+}
+.variant-desc {
+	margin: 6px 0 0;
+	max-width: 70ch;
+	color: var(--text-dim);
+	font-size: 13px;
+	line-height: 1.5;
+}
+.proscons {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 14px;
+	font-size: 11px;
+	line-height: 1.4;
+}
+.proscons h4 {
+	margin: 0 0 5px;
+	font-family: var(--mono);
+	font-size: 9px;
+	font-weight: 600;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+.proscons ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	display: grid;
+	gap: 4px;
+	color: rgba(255, 255, 255, 0.72);
+}
+.proscons li { display: flex; gap: 6px; }
+.proscons li::before { flex: none; font-weight: 700; }
+.proscons .pros li::before { content: "+"; color: var(--green); }
+.proscons .cons li::before { content: "−"; color: var(--yellow); }
+
+.mock-card {
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	overflow: hidden;
+	background: #030304;
+}
+.stage-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding: 10px 12px;
+	background: #000;
+	border-bottom: 1px solid var(--line);
+}
+.toolbar-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.toolbar-label {
+	font-family: var(--mono);
+	font-size: 9px;
+	font-weight: 600;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+.seg {
+	display: inline-flex;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	overflow: hidden;
+	background: var(--surface-1);
+}
+.seg button {
+	border: 0;
+	background: transparent;
+	padding: 5px 10px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text-dim);
+	transition: background 0.15s ease, color 0.15s ease;
+}
+.seg button:hover { color: #fff; background: var(--surface-2); }
+.seg button.active { background: #fff; color: #000; }
+.toggle-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	border: 1px solid var(--line);
+	background: transparent;
+	border-radius: 7px;
+	padding: 5px 10px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text-dim);
+	transition: all 0.15s ease;
+}
+.toggle-btn:hover { color: #fff; border-color: var(--line-strong); }
+.toggle-btn.active {
+	background: rgba(245, 184, 61, 0.12);
+	border-color: rgba(245, 184, 61, 0.5);
+	color: #f5c96b;
+}
+.toggle-btn .pres { width: 12px; height: 12px; }
+.ghost-btn {
+	border: 1px solid transparent;
+	background: transparent;
+	border-radius: 7px;
+	padding: 5px 9px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text-faint);
+	transition: all 0.15s ease;
+}
+.ghost-btn:hover { color: #fff; border-color: var(--line); background: var(--surface-1); }
+.toolbar-hint {
+	margin-left: auto;
+	font-size: 11px;
+	color: var(--text-faint);
+}
+.stage-area {
+	padding: 22px;
+	background:
+		radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.055), transparent 55%),
+		#050506;
+	overflow-x: auto;
+}
+.stage-mount { min-width: 0; }
+
+/* ------------------------------------------------------------------ */
+/* App shell backdrop                                                  */
+/* ------------------------------------------------------------------ */
+
+.app-shell {
+	position: relative;
+	width: min(100%, 980px);
+	height: 600px;
+	margin: 0 auto;
+	background: #000;
+	border: 1px solid rgba(255, 255, 255, 0.2);
+	border-radius: 12px;
+	overflow: hidden;
+	box-shadow: 0 30px 70px rgba(0, 0, 0, 0.85);
+	transition: width 0.25s ease, height 0.25s ease;
+	font-size: 13px;
+	color: #fff;
+}
+.app-shell.mobile {
+	width: 390px;
+	max-width: 100%;
+	height: 690px;
+}
+
+.shell-tb {
+	height: 34px;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0 12px;
+	border-bottom: 1px solid var(--line);
+	position: relative;
+}
+.tb-logo { font-size: 12px; font-weight: 900; letter-spacing: 0.04em; opacity: 0.85; }
+.tb-title {
+	position: absolute;
+	left: 50%;
+	transform: translateX(-50%);
+	font-size: 11.5px;
+	font-weight: 600;
+	color: rgba(255, 255, 255, 0.85);
+}
+.tb-server {
+	margin-left: auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-family: var(--mono);
+	font-size: 9.5px;
+	color: var(--text-faint);
+}
+.tb-server::before {
+	content: "";
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: var(--green);
+}
+
+.shell-main {
+	position: absolute;
+	top: 34px;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	display: grid;
+	grid-template-columns: 50px 218px minmax(0, 1fr) 176px;
+	min-height: 0;
+}
+.shell-rail {
+	border-right: 1px solid var(--line);
+	padding: 10px 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+}
+.rail-btn {
+	display: grid;
+	place-items: center;
+	width: 30px;
+	height: 30px;
+	border-radius: 8px;
+	background: rgba(255, 255, 255, 0.06);
+	font-size: 11px;
+	font-weight: 700;
+	color: rgba(255, 255, 255, 0.72);
+}
+.rail-btn.active { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5); background: rgba(255, 255, 255, 0.1); color: #fff; }
+.rail-btn.ghost { background: transparent; border: 1px dashed rgba(255, 255, 255, 0.14); color: var(--text-faint); font-size: 15px; font-weight: 400; }
+.rail-sep { width: 18px; height: 1px; background: var(--line); margin: 2px 0; }
+
+.shell-rooms { border-right: 1px solid var(--line); padding: 10px 8px; min-width: 0; }
+.rooms-h {
+	padding: 4px 6px 6px;
+	font-family: var(--mono);
+	font-size: 9px;
+	letter-spacing: 0.13em;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+.rooms-h + .rooms-h { margin-top: 8px; }
+.room-row {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	height: 28px;
+	padding: 0 7px;
+	border-radius: 6px;
+	color: rgba(255, 255, 255, 0.65);
+	font-size: 12px;
+}
+.room-row.active { background: rgba(255, 255, 255, 0.1); color: #fff; font-weight: 600; }
+.room-row .hash { font-family: var(--mono); font-size: 11px; color: rgba(255, 255, 255, 0.4); }
+.room-row .badge {
+	margin-left: auto;
+	padding: 1px 5px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.12);
+	color: rgba(255, 255, 255, 0.7);
+	font-family: var(--mono);
+	font-size: 8.5px;
+	font-weight: 700;
+}
+.room-row .badge.unread { background: #fff; color: #000; }
+.room-row .badge.mention { background: var(--red); color: #fff; }
+
+.shell-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.chat-head {
+	flex: none;
+	height: 38px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 14px;
+	border-bottom: 1px solid var(--line);
+	font-size: 12.5px;
+	font-weight: 600;
+}
+.chat-head .topic {
+	font-size: 11px;
+	font-weight: 400;
+	color: var(--text-faint);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.chat-msgs {
+	flex: 1;
+	min-height: 0;
+	padding: 14px 14px 10px;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	overflow: hidden;
+}
+.msg { display: flex; gap: 10px; }
+.msg-av {
+	flex: none;
+	width: 32px;
+	height: 32px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	font-size: 11px;
+	font-weight: 700;
+}
+.msg-body { min-width: 0; padding-top: 1px; }
+.msg-meta { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 700; }
+.msg-meta time { font-family: var(--mono); font-size: 9px; font-weight: 400; color: var(--text-faint); }
+.msg-text { margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: rgba(255, 255, 255, 0.78); }
+.chat-composer {
+	flex: none;
+	margin: 0 14px 14px;
+	height: 38px;
+	display: flex;
+	align-items: center;
+	padding: 0 12px;
+	border: 1px solid rgba(255, 255, 255, 0.16);
+	border-radius: 8px;
+	background: rgba(255, 255, 255, 0.04);
+	font-size: 12px;
+	color: var(--text-faint);
+}
+
+.shell-members { border-left: 1px solid var(--line); padding: 10px 8px; min-width: 0; }
+.member-h {
+	padding: 4px 6px 8px;
+	font-family: var(--mono);
+	font-size: 9px;
+	letter-spacing: 0.13em;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+.member-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 6px;
+	border-radius: 6px;
+	font-size: 12px;
+	color: rgba(255, 255, 255, 0.8);
+}
+.member-row.offline { opacity: 0.45; }
+
+/* ------------------------------------------------------------------ */
+/* Avatars + presence dots                                             */
+/* ------------------------------------------------------------------ */
+
+.avatar-wrap {
+	position: relative;
+	width: 36px;
+	height: 36px;
+	flex: none;
+	border-radius: 50%;
+	--dot-size: 11px;
+	--dot-hole: 7px;
+}
+.avatar-wrap.sm {
+	width: 26px;
+	height: 26px;
+	--dot-size: 8px;
+	--dot-hole: 5px;
+	font-size: 10px;
+}
+.avatar-fallback {
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	overflow: hidden;
+	font-weight: 700;
+	color: #fff;
+}
+.avatar-wrap.has-dot .avatar-fallback {
+	-webkit-mask-image: radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%), transparent 0 var(--dot-hole), #000 calc(var(--dot-hole) + 1px));
+	mask-image: radial-gradient(circle at calc(100% - 14.6%) calc(100% - 14.6%), transparent 0 var(--dot-hole), #000 calc(var(--dot-hole) + 1px));
+}
+
+.pres {
+	position: relative;
+	display: inline-block;
+	width: 14px;
+	height: 14px;
+	flex: none;
+	border-radius: 50%;
+}
+.pres.online::before,
+.pres.live::before,
+.pres.dnd::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	background: var(--green);
+}
+.pres.live::before { background: var(--red); animation: livePulse 1.5s ease-out infinite; }
+.pres.online.self-pulse::before { animation: calmPulse 3.2s ease-out infinite; }
+.pres.dnd::before { background: var(--red); }
+.pres.dnd::after {
+	content: "";
+	position: absolute;
+	left: 23%;
+	right: 23%;
+	top: 43%;
+	height: 14%;
+	border-radius: 1px;
+	background: #000;
+}
+.pres.idle { color: var(--yellow); }
+.pres.idle svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.pres.invisible {
+	background: transparent;
+	box-shadow: inset 0 0 0 2.5px var(--gray);
+}
+.avatar-wrap > .pres {
+	position: absolute;
+	right: calc(14.6% - var(--dot-size) / 2);
+	bottom: calc(14.6% - var(--dot-size) / 2);
+	width: var(--dot-size);
+	height: var(--dot-size);
+}
+
+@keyframes calmPulse {
+	0% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0.35); }
+	70% { box-shadow: 0 0 0 6px rgba(63, 185, 80, 0); }
+	100% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0); }
+}
+@keyframes livePulse {
+	0% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.45); }
+	70% { box-shadow: 0 0 0 7px rgba(229, 72, 77, 0); }
+	100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0); }
+}
+@keyframes popIn {
+	from { opacity: 0; transform: translateY(6px) scale(0.98); }
+	to { opacity: 1; transform: none; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Overlay: you-bar                                                    */
+/* ------------------------------------------------------------------ */
+
+.overlay-layer {
+	position: absolute;
+	inset: 0;
+	z-index: 10;
+	pointer-events: none;
+}
+.youbar-slot,
+.picker-slot {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+.mobile-dim {
+	display: none;
+	position: absolute;
+	inset: 0;
+	z-index: 15;
+	background: rgba(0, 0, 0, 0.45);
+	pointer-events: auto;
+}
+.app-shell.mobile .mobile-dim.open { display: block; }
+
+.youbar {
+	position: absolute;
+	left: 8px;
+	bottom: 8px;
+	z-index: 6;
+	width: 264px;
+	height: 52px;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0 8px;
+	background: hsla(225, 6%, 5%, 0.88);
+	backdrop-filter: blur(10px);
+	border: 1px solid rgba(255, 255, 255, 0.18);
+	border-radius: 999px;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85);
+	pointer-events: auto;
+	transition: border-color 0.15s ease, background 0.15s ease;
+}
+.youbar:hover { border-color: rgba(255, 255, 255, 0.3); }
+.you-trigger {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	display: grid;
+	grid-template-columns: 36px minmax(0, 1fr);
+	align-items: center;
+	column-gap: 10px;
+	border: 0;
+	background: transparent;
+	padding: 0;
+	text-align: left;
+	color: inherit;
+	border-radius: 999px;
+}
+.you-trigger:focus-visible,
+.yb-settings:focus-visible,
+.picker button:focus-visible {
+	outline: 2px solid rgba(255, 255, 255, 0.65);
+	outline-offset: 2px;
+}
+.you-trigger:hover .yb-name { color: #fff; }
+.yb-meta {
+	min-width: 0;
+	display: grid;
+	row-gap: 1px;
+}
+.yb-name {
+	font-size: 13px;
+	font-weight: 700;
+	line-height: 1.2;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.yb-status {
+	font-family: var(--mono);
+	font-size: 10px;
+	line-height: 1.25;
+	color: rgba(255, 255, 255, 0.6);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.yb-settings {
+	flex: none;
+	width: 36px;
+	height: 36px;
+	display: grid;
+	place-items: center;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 50%;
+	background: transparent;
+	color: rgba(255, 255, 255, 0.85);
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+.yb-settings:hover {
+	background: rgba(255, 255, 255, 0.08);
+	border-color: rgba(255, 255, 255, 0.12);
+}
+.yb-settings svg { width: 17px; height: 17px; }
+</style>
+<style>
+.pp-kicker {
+	font-family: var(--mono);
+	font-size: 9px;
+	font-weight: 700;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: rgba(255, 255, 255, 0.45);
+}
+.check-ico {
+	flex: none;
+	width: 14px;
+	height: 14px;
+}
+.soon {
+	flex: none;
+	padding: 2px 5px;
+	border: 1px solid rgba(255, 255, 255, 0.22);
+	border-radius: 4px;
+	font-family: var(--mono);
+	font-size: 8.5px;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: rgba(255, 255, 255, 0.6);
+}
+.chev {
+	flex: none;
+	width: 12px;
+	height: 12px;
+	color: rgba(255, 255, 255, 0.4);
+}
+
+.picker {
+	position: absolute;
+	left: 8px;
+	bottom: 68px;
+	z-index: 20;
+	background: #000;
+	border: 1px solid rgba(255, 255, 255, 0.18);
+	border-radius: 10px;
+	box-shadow: 0 20px 55px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(0, 0, 0, 0.4);
+	color: #fff;
+	pointer-events: auto;
+	overflow: hidden;
+	animation: popIn 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.05) both;
+}
+.picker.no-anim { animation: none; }
+
+/* ---- Variant A: anchored compact menu ---- */
+
+.picker-a {
+	width: 300px;
+	max-width: calc(100% - 16px);
+}
+.pa-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 11px 12px 5px;
+}
+.pa-hint {
+	font-size: 10px;
+	color: var(--text-faint);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.pa-list {
+	display: grid;
+	gap: 1px;
+	padding: 3px 6px 6px;
+}
+.pa-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 46px;
+	padding: 7px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: #fff;
+	text-align: left;
+	transition: background 0.12s ease;
+}
+.pa-row:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
+.pa-row.selected { background: rgba(255, 255, 255, 0.08); }
+.pa-row:disabled { opacity: 0.45; }
+.pa-row-text {
+	flex: 1;
+	min-width: 0;
+	display: grid;
+	gap: 1px;
+}
+.pa-row-label { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.pa-row-sub {
+	font-size: 10.5px;
+	line-height: 1.3;
+	color: rgba(255, 255, 255, 0.5);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.pa-divider { height: 1px; margin: 0 12px; background: var(--line); }
+.pa-duration { padding: 10px 12px 11px; }
+.pa-duration-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 8px;
+}
+.duration-chip {
+	height: 30px;
+	padding: 0 10px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: rgba(255, 255, 255, 0.035);
+	color: rgba(255, 255, 255, 0.72);
+	font-size: 11.5px;
+	font-weight: 600;
+	white-space: nowrap;
+	transition: all 0.12s ease;
+}
+.duration-chip:hover {
+	border-color: rgba(255, 255, 255, 0.3);
+	background: rgba(255, 255, 255, 0.07);
+	color: #fff;
+}
+.duration-chip.active {
+	background: #fff;
+	border-color: #fff;
+	color: #000;
+}
+.pa-foot {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	padding: 8px 12px 10px;
+	border-top: 1px solid var(--line);
+	background: rgba(255, 255, 255, 0.02);
+	font-size: 10.5px;
+	line-height: 1.35;
+	color: rgba(255, 255, 255, 0.45);
+}
+.pa-foot .pres { width: 11px; height: 11px; }
+
+/* ---- Variant B: two-column card ---- */
+
+.picker-b {
+	display: grid;
+	grid-template-columns: 204px minmax(0, 1fr);
+	width: 500px;
+	max-width: calc(100% - 16px);
+}
+.pb-left {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	padding: 12px 8px 10px;
+	background: rgba(255, 255, 255, 0.015);
+}
+.pb-left > .pp-kicker { padding: 0 7px 8px; }
+.pb-list { display: grid; gap: 1px; }
+.pb-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	width: 100%;
+	min-height: 43px;
+	padding: 7px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: rgba(255, 255, 255, 0.82);
+	font-size: 13px;
+	font-weight: 600;
+	text-align: left;
+	transition: background 0.12s ease, color 0.12s ease;
+}
+.pb-row:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.pb-row.selected {
+	background: rgba(255, 255, 255, 0.1);
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+	color: #fff;
+}
+.pb-row:disabled { opacity: 0.42; }
+.pb-row-label {
+	flex: 1;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.pb-tip {
+	display: flex;
+	align-items: flex-start;
+	gap: 7px;
+	margin-top: auto;
+	padding: 10px 7px 2px;
+	border-top: 1px solid var(--line);
+	font-size: 10.5px;
+	line-height: 1.4;
+	color: rgba(255, 255, 255, 0.42);
+}
+.pb-tip .pres { width: 11px; height: 11px; margin-top: 2px; }
+.pb-right {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	padding: 16px 16px 14px;
+	border-left: 1px solid var(--line);
+}
+.pb-detail-top {
+	display: flex;
+	align-items: center;
+	gap: 11px;
+}
+.pb-detail-icon {
+	flex: none;
+	width: 36px;
+	height: 36px;
+	display: grid;
+	place-items: center;
+	border: 1px solid var(--line);
+	border-radius: 9px;
+	background: rgba(255, 255, 255, 0.04);
+}
+.pb-detail-icon .pres { width: 18px; height: 18px; }
+.pb-detail-icon .pres.dnd::after { background: #000; }
+.pb-detail-kicker {
+	font-family: var(--mono);
+	font-size: 9px;
+	font-weight: 700;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: rgba(255, 255, 255, 0.45);
+}
+.pb-detail-title {
+	margin-top: 2px;
+	font-size: 15px;
+	font-weight: 700;
+	line-height: 1.2;
+	letter-spacing: -0.01em;
+}
+.pb-detail-desc {
+	margin: 12px 0 0;
+	font-size: 12px;
+	line-height: 1.5;
+	color: rgba(255, 255, 255, 0.65);
+}
+.pb-section { margin-top: 16px; }
+.pb-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+.pb-section-hint {
+	font-family: var(--mono);
+	font-size: 8.5px;
+	color: var(--text-faint);
+	white-space: nowrap;
+}
+.pb-duration-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 6px;
+}
+.pb-duration-btn {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	height: 34px;
+	padding: 0 9px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: rgba(255, 255, 255, 0.035);
+	color: rgba(255, 255, 255, 0.72);
+	font-size: 11.5px;
+	font-weight: 600;
+	white-space: nowrap;
+	transition: all 0.12s ease;
+}
+.pb-duration-btn:hover {
+	border-color: rgba(255, 255, 255, 0.3);
+	background: rgba(255, 255, 255, 0.07);
+	color: #fff;
+}
+.pb-duration-btn.active {
+	background: #fff;
+	border-color: #fff;
+	color: #000;
+}
+.pb-duration-btn .check-ico { width: 12px; height: 12px; }
+.pb-detail-note {
+	margin: 10px 0 0;
+	font-size: 10.5px;
+	line-height: 1.4;
+	color: rgba(255, 255, 255, 0.42);
+}
+.pb-detail-note-bottom {
+	margin-top: auto;
+	padding-top: 16px;
+}
+
+/* ---- Variant C: two-step flow ---- */
+
+.picker-c {
+	width: 286px;
+	max-width: calc(100% - 16px);
+}
+.pc-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 11px 12px 7px;
+}
+.pc-head-step { padding-bottom: 9px; }
+.pc-back {
+	flex: none;
+	width: 26px;
+	height: 26px;
+	display: grid;
+	place-items: center;
+	margin-left: -4px;
+	padding: 0;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: transparent;
+	color: rgba(255, 255, 255, 0.75);
+}
+.pc-back:hover {
+	border-color: rgba(255, 255, 255, 0.3);
+	background: rgba(255, 255, 255, 0.06);
+	color: #fff;
+}
+.pc-back svg { width: 13px; height: 13px; }
+.pc-step-heading { min-width: 0; }
+.pc-title {
+	margin-top: 1px;
+	font-size: 14px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+.pc-list {
+	display: grid;
+	gap: 1px;
+	padding: 0 6px 6px;
+}
+.pc-row {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	width: 100%;
+	min-height: 44px;
+	padding: 7px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: rgba(255, 255, 255, 0.82);
+	font-size: 13px;
+	font-weight: 600;
+	text-align: left;
+	transition: background 0.12s ease, color 0.12s ease;
+}
+.pc-row:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.pc-row.selected { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.pc-row:disabled { opacity: 0.42; }
+.pc-label {
+	flex: 1;
+	min-width: 0;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.pc-duration {
+	flex: none;
+	padding: 2px 5px;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	font-family: var(--mono);
+	font-size: 9px;
+	font-weight: 500;
+	color: rgba(255, 255, 255, 0.55);
+	white-space: nowrap;
+}
+.pc-foot {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	padding: 8px 12px 10px;
+	border-top: 1px solid var(--line);
+	background: rgba(255, 255, 255, 0.02);
+	font-size: 10.5px;
+	line-height: 1.35;
+	color: rgba(255, 255, 255, 0.45);
+}
+.pc-foot .pres { width: 11px; height: 11px; }
+.pc-durations {
+	display: grid;
+	gap: 1px;
+	padding: 0 6px 8px;
+}
+.pc-duration-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 46px;
+	padding: 7px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: rgba(255, 255, 255, 0.82);
+	text-align: left;
+	transition: background 0.12s ease, color 0.12s ease;
+}
+.pc-duration-row:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.pc-duration-row.selected { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.pc-dur-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pc-dur-label { font-size: 12.5px; font-weight: 600; line-height: 1.2; }
+.pc-dur-sub { font-size: 10.5px; line-height: 1.3; color: rgba(255, 255, 255, 0.48); }
+.pc-radio {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	display: grid;
+	place-items: center;
+	border: 1.5px solid rgba(255, 255, 255, 0.28);
+	border-radius: 50%;
+}
+.pc-duration-row.selected .pc-radio {
+	background: #fff;
+	border-color: #fff;
+}
+.pc-duration-row.selected .pc-radio::after {
+	content: "";
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: #000;
+}
+
+/* ------------------------------------------------------------------ */
+/* Mobile stage overrides                                              */
+/* ------------------------------------------------------------------ */
+
+.app-shell.mobile .shell-main { grid-template-columns: minmax(0, 1fr); }
+.app-shell.mobile .shell-rail,
+.app-shell.mobile .shell-rooms,
+.app-shell.mobile .shell-members { display: none; }
+.app-shell.mobile .youbar { left: 8px; right: 8px; width: auto; }
+.app-shell.mobile .picker {
+	left: 8px;
+	right: 8px;
+	width: auto;
+	max-width: none;
+}
+.app-shell.mobile .picker-b {
+	grid-template-columns: 1fr;
+	max-height: calc(100% - 80px);
+	overflow-y: auto;
+}
+.app-shell.mobile .pb-right {
+	border-top: 1px solid var(--line);
+	border-left: 0;
+	padding: 14px;
+}
+.app-shell.mobile .pb-tip { margin-top: 10px; }
+.app-shell.mobile .picker-c { max-height: calc(100% - 80px); overflow-y: auto; }
+
+/* ------------------------------------------------------------------ */
+/* Page responsive                                                     */
+/* ------------------------------------------------------------------ */
+
+@media (max-width: 1000px) {
+	.brand-tag { display: none; }
+	.mock-nav { gap: 2px; }
+	.mock-nav a { padding: 4px 8px; }
+	.rules-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.reco-grid { grid-template-columns: 1fr 1fr; }
+	.variant-head { grid-template-columns: 1fr; gap: 14px; }
+	.proscons { max-width: 520px; }
+}
+
+@media (max-width: 680px) {
+	.mock-topbar { padding: 9px 14px; }
+	.brand-tag { display: none; }
+	.page { padding: 24px 14px 70px; }
+	.hero h1 { font-size: 28px; }
+	.rules-grid,
+	.reco-grid { grid-template-columns: 1fr; }
+	.stage-area { padding: 12px; }
+	.toolbar-hint { width: 100%; margin-left: 0; }
+	.variant-title h2 { font-size: 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.001ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.001ms !important;
+		scroll-behavior: auto !important;
+	}
+}
+</style>
+</head>
+<body>
+<header class="mock-topbar">
+	<div class="mock-brand">
+		<span class="brand-glyph">F</span>
+		FLow
+		<span class="brand-tag">Presence picker · maquettes</span>
+	</div>
+	<nav class="mock-nav" aria-label="Sections">
+		<a href="#rules">Règles</a>
+		<a href="#variant-a">A · Menu ancré</a>
+		<a href="#variant-b">B · Deux colonnes</a>
+		<a href="#variant-c">C · Deux temps</a>
+		<a href="#reco">Recommandation</a>
+	</nav>
+</header>
+
+<main class="page">
+
+	<section class="hero">
+		<div class="eyebrow">FLow · Design exploration</div>
+		<h1>Presence picker</h1>
+		<p class="lead">
+			Trois directions interactives pour choisir son statut depuis la you-bar.
+			<b>Pas de statut personnalisé en v1</b> : la deuxième ligne de la you-bar affiche le statut choisi.
+			<b>Live</b> reste verrouillé tant qu'aucune plateforme de streaming n'est connectée, et <b>AFK</b> ne change que le point.
+		</p>
+		<div class="constraint-chips">
+			<span class="constraint-chip">Statuts : Online · Idle · Do Not Disturb · Invisible · Live <code>(soon)</code></span>
+			<span class="constraint-chip">DND : 1h · 2h · 4h · 24h · End of session · Until changed <code>(défaut)</code></span>
+			<span class="constraint-chip">Invisible → les autres voient Offline</span>
+			<span class="constraint-chip">AFK 20 min → point Idle, statut conservé</span>
+		</div>
+	</section>
+
+	<section class="section" id="rules">
+		<div class="section-head">
+			<span class="sec-badge">00</span>
+			<h2>Règles &amp; comportements</h2>
+			<span class="hint">Ce que les maquettes respectent</span>
+		</div>
+
+		<div class="rules-grid">
+			<article class="rule-card">
+				<div class="rule-head">
+					<span class="pres idle" aria-hidden="true"><svg viewBox="3.2 3.4 17.4 17.4"><path fill="currentColor" d="M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z"/></svg></span>
+					<h3>AFK automatique</h3>
+				</div>
+				<p>
+					Après 20 min sans activité, le point passe en Idle. Sur Matrix, la présence devient <code>unavailable</code>.
+					Sur FLow, le statut choisi reste le même et un champ <code>fr.wixonic.flow.afk: true</code> est ajouté.
+				</p>
+				<div class="rule-tags">
+					<span class="rule-tag">dot = Idle</span>
+					<span class="rule-tag">2e ligne inchangée</span>
+					<span class="rule-tag">20 min</span>
+				</div>
+			</article>
+
+			<article class="rule-card">
+				<div class="rule-head">
+					<span class="pres dnd" aria-hidden="true"></span>
+					<h3>Do Not Disturb</h3>
+				</div>
+				<p>Coupe les notifications. La durée se choisit parmi six options ; <b>Until changed</b> est sélectionné par défaut.</p>
+				<div class="rule-tags">
+					<span class="rule-tag">1h</span>
+					<span class="rule-tag">2h</span>
+					<span class="rule-tag">4h</span>
+					<span class="rule-tag">24h</span>
+					<span class="rule-tag">End of session</span>
+					<span class="rule-tag active">Until changed</span>
+				</div>
+			</article>
+
+			<article class="rule-card">
+				<div class="rule-head">
+					<span class="pres invisible" aria-hidden="true"></span>
+					<h3>Invisible</h3>
+				</div>
+				<p>
+					Les autres vous voient <b>Offline</b>. Invisible reste client-side : seul votre client sait que vous êtes connecté,
+					et affiche l'anneau gris sur votre propre you-bar.
+				</p>
+				<div class="rule-tags">
+					<span class="rule-tag">autres = Offline</span>
+					<span class="rule-tag">soi = anneau</span>
+				</div>
+			</article>
+
+			<article class="rule-card">
+				<div class="rule-head">
+					<span class="pres live" aria-hidden="true"></span>
+					<h3>Live</h3>
+				</div>
+				<p>
+					La you-bar sait afficher Live, mais le statut n'est pas sélectionnable pour l'instant :
+					il faudra d'abord connecter une plateforme de streaming.
+				</p>
+				<div class="rule-tags">
+					<span class="rule-tag">verrouillé</span>
+					<span class="rule-tag">streaming à connecter</span>
+				</div>
+			</article>
+		</div>
+
+		<div class="scope-note">
+			<span class="pp-kicker">You-bar · 2e ligne</span>
+			<span>
+				Affiche <b>Online</b>, <b>Idle</b>, <b>Do Not Disturb</b>, <b>Invisible</b> ou <b>Live</b>, sans tenir compte de l'AFK.
+				En v1, il n'y a pas de statut personnalisé : cette deuxième ligne est donc toujours le statut choisi.
+			</span>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- VARIANT A                                                    -->
+	<!-- ============================================================ -->
+	<section class="section" id="variant-a">
+		<div class="variant-head">
+			<div>
+				<div class="variant-title">
+					<span class="sec-badge">A</span>
+					<h2>Menu ancré</h2>
+					<span class="variant-sub">Compact · proche des popovers existants</span>
+				</div>
+				<p class="variant-desc">
+					Un popover compact au-dessus de la you-bar : les cinq états, puis les durées DND inline dès que
+					Do Not Disturb est sélectionné. Live reste visible mais verrouillé.
+				</p>
+			</div>
+			<div class="proscons">
+				<div class="pros">
+					<h4>Points forts</h4>
+					<ul>
+						<li>Familier (popover profil / emoji)</li>
+						<li>Durées visibles sans changer de panneau</li>
+						<li>Tient facilement sur mobile</li>
+					</ul>
+				</div>
+				<div class="cons">
+					<h4>À surveiller</h4>
+					<ul>
+						<li>Plus haut quand DND est actif</li>
+						<li>La ligne Live prend de la place</li>
+					</ul>
+				</div>
+			</div>
+		</div>
+
+		<div class="mock-card" data-variant="a">
+			<div class="stage-toolbar">
+				<div class="toolbar-group">
+					<span class="toolbar-label">Viewport</span>
+					<div class="seg">
+						<button type="button" data-vp="desktop" class="active">Desktop</button>
+						<button type="button" data-vp="mobile">Mobile</button>
+					</div>
+				</div>
+				<button class="toggle-btn" type="button" data-control="afk" aria-pressed="false">
+					<span class="pres idle" aria-hidden="true"><svg viewBox="3.2 3.4 17.4 17.4"><path fill="currentColor" d="M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z"/></svg></span>
+					<span class="toggle-text">Simuler AFK (20 min)</span>
+				</button>
+				<button class="ghost-btn" type="button" data-control="reset">Reset</button>
+				<span class="toolbar-hint" data-control="hint">Clique la you-bar pour ouvrir / fermer</span>
+			</div>
+			<div class="stage-area">
+				<div class="stage-mount" data-mount="a"></div>
+			</div>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- VARIANT B                                                    -->
+	<!-- ============================================================ -->
+	<section class="section" id="variant-b">
+		<div class="variant-head">
+			<div>
+				<div class="variant-title">
+					<span class="sec-badge">B</span>
+					<h2>Carte deux colonnes</h2>
+					<span class="variant-sub">Didactique · prête pour la suite</span>
+				</div>
+				<p class="variant-desc">
+					Panneau plus large : la liste des états à gauche, le détail de l'état sélectionné à droite
+					(conséquence, description, durée DND). Plus explicite, et prêt à accueillir un statut personnalisé plus tard.
+				</p>
+			</div>
+			<div class="proscons">
+				<div class="pros">
+					<h4>Points forts</h4>
+					<ul>
+						<li>Explique Invisible, DND et AFK clairement</li>
+						<li>Beaucoup d'espace pour évoluer</li>
+						<li>Durée et conséquence toujours lisibles</li>
+					</ul>
+				</div>
+				<div class="cons">
+					<h4>À surveiller</h4>
+					<ul>
+						<li>500 px de large sur desktop</li>
+						<li>Se replie en une colonne sur mobile</li>
+					</ul>
+				</div>
+			</div>
+		</div>
+
+		<div class="mock-card" data-variant="b">
+			<div class="stage-toolbar">
+				<div class="toolbar-group">
+					<span class="toolbar-label">Viewport</span>
+					<div class="seg">
+						<button type="button" data-vp="desktop" class="active">Desktop</button>
+						<button type="button" data-vp="mobile">Mobile</button>
+					</div>
+				</div>
+				<button class="toggle-btn" type="button" data-control="afk" aria-pressed="false">
+					<span class="pres idle" aria-hidden="true"><svg viewBox="3.2 3.4 17.4 17.4"><path fill="currentColor" d="M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z"/></svg></span>
+					<span class="toggle-text">Simuler AFK (20 min)</span>
+				</button>
+				<button class="ghost-btn" type="button" data-control="reset">Reset</button>
+				<span class="toolbar-hint" data-control="hint">Clique la you-bar pour ouvrir / fermer</span>
+			</div>
+			<div class="stage-area">
+				<div class="stage-mount" data-mount="b"></div>
+			</div>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- VARIANT C                                                    -->
+	<!-- ============================================================ -->
+	<section class="section" id="variant-c">
+		<div class="variant-head">
+			<div>
+				<div class="variant-title">
+					<span class="sec-badge">C</span>
+					<h2>Deux temps</h2>
+					<span class="variant-sub">Sélection → durée</span>
+				</div>
+				<p class="variant-desc">
+					Popover minimal : Do Not Disturb ouvre un second écran dédié à la durée, avec une description par choix.
+					La durée sélectionnée revient en résumé sur la ligne DND. Idéal quand la place manque.
+				</p>
+			</div>
+			<div class="proscons">
+				<div class="pros">
+					<h4>Points forts</h4>
+					<ul>
+						<li>Empreinte minimale</li>
+						<li>Chaque durée est expliquée</li>
+						<li>Très lisible sur mobile</li>
+					</ul>
+				</div>
+				<div class="cons">
+					<h4>À surveiller</h4>
+					<ul>
+						<li>Un clic de plus pour DND</li>
+						<li>Les durées ne sont pas visibles d'emblée</li>
+					</ul>
+				</div>
+			</div>
+		</div>
+
+		<div class="mock-card" data-variant="c">
+			<div class="stage-toolbar">
+				<div class="toolbar-group">
+					<span class="toolbar-label">Viewport</span>
+					<div class="seg">
+						<button type="button" data-vp="desktop" class="active">Desktop</button>
+						<button type="button" data-vp="mobile">Mobile</button>
+					</div>
+				</div>
+				<button class="toggle-btn" type="button" data-control="afk" aria-pressed="false">
+					<span class="pres idle" aria-hidden="true"><svg viewBox="3.2 3.4 17.4 17.4"><path fill="currentColor" d="M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z"/></svg></span>
+					<span class="toggle-text">Simuler AFK (20 min)</span>
+				</button>
+				<button class="ghost-btn" type="button" data-control="reset">Reset</button>
+				<span class="toolbar-hint" data-control="hint">Clique la you-bar pour ouvrir / fermer</span>
+			</div>
+			<div class="stage-area">
+				<div class="stage-mount" data-mount="c"></div>
+			</div>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- RECOMMANDATION                                               -->
+	<!-- ============================================================ -->
+	<section class="section" id="reco">
+		<div class="section-head">
+			<span class="sec-badge">→</span>
+			<h2>Lecture &amp; recommandation</h2>
+			<span class="hint">À valider avant l'implémentation</span>
+		</div>
+
+		<div class="reco-grid">
+			<article class="rule-card" style="border-color: rgba(255,255,255,.28);">
+				<div class="rule-head">
+					<span class="sec-badge">A</span>
+					<h3>Recommandé pour la v1 — Menu ancré</h3>
+				</div>
+				<p>
+					C'est la direction la plus proche du langage visuel actuel (popovers profil / emoji), sans écran
+					supplémentaire ni largeur excessive. Les durées DND restent à un clic et le picker tient sur mobile.
+				</p>
+				<div class="rule-tags">
+					<span class="rule-tag active">direction recommandée</span>
+					<span class="rule-tag">desktop + mobile</span>
+				</div>
+			</article>
+			<article class="rule-card">
+				<div class="rule-head"><h3>À reprendre de B</h3></div>
+				<p>
+					Les micro-copies de conséquence : « Mute notifications », « Others see you as Offline »,
+					et la note AFK. Utiles dans les sous-titres des lignes ou en tooltip.
+				</p>
+			</article>
+			<article class="rule-card">
+				<div class="rule-head"><h3>Quand préférer C</h3></div>
+				<p>
+					Si la priorité est un picker très petit ou une expérience mobile-first, quitte à cacher les durées
+					derrière un second écran dédié.
+				</p>
+			</article>
+		</div>
+	</section>
+
+</main>
+
+<script>
+(() => {
+	"use strict";
+
+	const ICON = {
+		check: `<svg class="check-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`,
+		chevron: `<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>`,
+		back: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>`,
+		crescent: `<svg viewBox="3.2 3.4 17.4 17.4" aria-hidden="true"><path fill="currentColor" d="M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z"/></svg>`,
+		gear: `<svg viewBox="0 0 256 256" aria-hidden="true"><path fill="currentColor" d="M216,130.16q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.6,107.6,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.29,107.29,0,0,0-26.25-10.86,8,8,0,0,0-7.06,1.48L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.6,107.6,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z"/></svg>`
+	};
+
+	const STATUS_ORDER = ["online", "idle", "dnd", "invisible", "live"];
+	const STATUSES = {
+		online: { label: "Online", sub: "Available to chat" },
+		idle: { label: "Idle", sub: "Away from keyboard" },
+		dnd: { label: "Do Not Disturb", sub: "Mute notifications" },
+		invisible: { label: "Invisible", sub: "Appears offline to others" },
+		live: { label: "Live", sub: "Connect a streaming platform", disabled: true }
+	};
+	const DURATIONS = [
+		{ id: "1h", label: "1h", sub: "Expires after 1 hour" },
+		{ id: "2h", label: "2h", sub: "Expires after 2 hours" },
+		{ id: "4h", label: "4h", sub: "Expires after 4 hours" },
+		{ id: "24h", label: "24h", sub: "Expires after 24 hours" },
+		{ id: "session", label: "End of session", sub: "Until the app or browser closes" },
+		{ id: "until-changed", label: "Until changed", sub: "Stays until you change it" }
+	];
+	const DURATION_BY_ID = Object.fromEntries(DURATIONS.map((duration) => [duration.id, duration]));
+
+	const DETAIL = {
+		online: {
+			title: "Available",
+			desc: "You are visible to others and available to chat. Notifications stay on.",
+			note: "AFK after 20 min switches the dot to Idle — your status line stays Online."
+		},
+		idle: {
+			title: "Away from keyboard",
+			desc: "Set manually, or automatically after 20 minutes without activity.",
+			note: "The dot shows the yellow crescent. Your status line stays Idle."
+		},
+		dnd: {
+			title: "Mute notifications",
+			desc: "You won't receive notification sounds or desktop alerts while this is on."
+		},
+		invisible: {
+			title: "Appear offline",
+			desc: "Others see you as Offline. Only this client knows you're connected, so your own grey ring stays visible.",
+			note: "Client-side only: others see you as Offline."
+		}
+	};
+
+	const presHtml = (status, extra = "") => {
+		if (status === "idle") {
+			return `<span class="pres idle ${extra}" aria-hidden="true">${ICON.crescent}</span>`;
+		}
+		return `<span class="pres ${status} ${extra}" aria-hidden="true"></span>`;
+	};
+	const statusLabel = (status) => STATUSES[status]?.label ?? status;
+	const durationLabel = (id) => DURATION_BY_ID[id]?.label ?? id;
+	const durationChips = (active) => DURATIONS.map((duration) => `
+		<button type="button" class="duration-chip ${duration.id === active ? "active" : ""}" data-duration="${duration.id}" title="${duration.sub}">
+			${duration.label}
+		</button>`).join("");
+
+	const shellChrome = () => `
+		<header class="shell-tb">
+			<span class="tb-logo">FLow</span>
+			<span class="tb-title"># design</span>
+			<span class="tb-server">flow.wixonic.fr</span>
+		</header>
+		<div class="shell-main">
+			<aside class="shell-rail" aria-hidden="true">
+				<span class="rail-btn active">W</span>
+				<span class="rail-btn">K</span>
+				<span class="rail-btn">M</span>
+				<span class="rail-sep"></span>
+				<span class="rail-btn ghost">+</span>
+			</aside>
+			<aside class="shell-rooms" aria-hidden="true">
+				<div class="rooms-h">Rooms</div>
+				<div class="room-row active"><span class="hash">#</span>design<span class="badge mention">3</span></div>
+				<div class="room-row"><span class="hash">#</span>general<span class="badge unread">12</span></div>
+				<div class="room-row"><span class="hash">#</span>dev</div>
+				<div class="room-row"><span class="hash">#</span>random</div>
+				<div class="rooms-h">Direct messages</div>
+				<div class="room-row"><span class="hash">@</span>Maya</div>
+				<div class="room-row"><span class="hash">@</span>Karim<span class="badge">1</span></div>
+			</aside>
+			<section class="shell-chat" aria-hidden="true">
+				<div class="chat-head"><span>#</span> design <span class="topic">Presence picker explorations</span></div>
+				<div class="chat-msgs">
+					<div class="msg">
+						<span class="msg-av" style="background:hsl(150 40% 30%)">M</span>
+						<div class="msg-body">
+							<div class="msg-meta" style="color:#f0abfc">Maya <time>12:14</time></div>
+							<div class="msg-text">A feels closest to our current popovers.</div>
+						</div>
+					</div>
+					<div class="msg">
+						<span class="msg-av" style="background:hsl(280 40% 34%)">K</span>
+						<div class="msg-body">
+							<div class="msg-meta" style="color:#c4b5fd">Karim <time>12:15</time></div>
+							<div class="msg-text">For DND I still want the duration one click away.</div>
+						</div>
+					</div>
+					<div class="msg">
+						<span class="msg-av" style="background:hsl(210 45% 38%)">W</span>
+						<div class="msg-body">
+							<div class="msg-meta" style="color:#7dd3fc">Wixonic <time>12:16</time></div>
+							<div class="msg-text">Live stays locked until streaming is connected.</div>
+						</div>
+					</div>
+					<div class="msg">
+						<span class="msg-av" style="background:hsl(20 40% 34%)">T</span>
+						<div class="msg-body">
+							<div class="msg-meta">Theo <time>12:17</time></div>
+							<div class="msg-text">And Invisible should read Offline for everyone else.</div>
+						</div>
+					</div>
+				</div>
+				<div class="chat-composer">Message #design</div>
+			</section>
+			<aside class="shell-members" aria-hidden="true">
+				<div class="member-h">Members · 4</div>
+				<div class="member-row">
+					<span class="avatar-wrap sm has-dot">
+						<span class="avatar-fallback" style="background:hsl(150 40% 30%)">M</span>
+						${presHtml("idle")}
+					</span>
+					Maya
+				</div>
+				<div class="member-row">
+					<span class="avatar-wrap sm has-dot">
+						<span class="avatar-fallback" style="background:hsl(280 40% 34%)">K</span>
+						${presHtml("live")}
+					</span>
+					Karim
+				</div>
+				<div class="member-row">
+					<span class="avatar-wrap sm has-dot">
+						<span class="avatar-fallback" style="background:hsl(20 40% 34%)">T</span>
+						${presHtml("online")}
+					</span>
+					Theo
+				</div>
+				<div class="member-row offline">
+					<span class="avatar-wrap sm">
+						<span class="avatar-fallback" style="background:hsl(240 28% 34%)">S</span>
+					</span>
+					Sora
+				</div>
+			</aside>
+		</div>`;
+
+	const youbarHtml = (state) => {
+		const visual = state.afk ? "idle" : state.status;
+		const pulse = visual === "online" && !state.afk ? "self-pulse" : "";
+		return `
+		<div class="youbar">
+			<button class="you-trigger" type="button" data-action="toggle-picker" aria-haspopup="dialog" aria-expanded="${state.open}" aria-label="Presence: ${statusLabel(state.status)}. Open presence picker">
+				<span class="avatar-wrap has-dot">
+					<span class="avatar-fallback" style="background:hsl(210 45% 38%)">W</span>
+					${presHtml(visual, `avatar-dot ${pulse}`)}
+				</span>
+				<span class="yb-meta">
+					<span class="yb-name">Wixonic</span>
+					<span class="yb-status">${statusLabel(state.status)}</span>
+				</span>
+			</button>
+			<button class="yb-settings" type="button" aria-label="Settings" title="Settings">
+				${ICON.gear}
+			</button>
+		</div>`;
+	};
+
+	const pickerA = (state) => {
+		const rows = STATUS_ORDER.map((id) => {
+			const status = STATUSES[id];
+			const selected = state.status === id;
+			return `
+			<button type="button" class="pa-row ${selected ? "selected" : ""}" data-status="${id}" role="radio" aria-checked="${selected}" ${status.disabled ? 'disabled aria-disabled="true"' : ""}>
+				${presHtml(id)}
+				<span class="pa-row-text">
+					<span class="pa-row-label">${status.label}</span>
+					<span class="pa-row-sub">${status.sub}</span>
+				</span>
+				${selected ? ICON.check : ""}
+				${status.disabled ? '<span class="soon">Soon</span>' : ""}
+			</button>`;
+		}).join("");
+
+		const dnd = state.status === "dnd";
+		return `
+		<div class="picker picker-a" role="dialog" aria-label="Presence picker">
+			<div class="pa-head">
+				<span class="pp-kicker">Presence</span>
+				<span class="pa-hint">${STATUSES[state.status].sub}</span>
+			</div>
+			<div class="pa-list" role="radiogroup" aria-label="Presence status">${rows}</div>
+			${dnd ? `
+			<div class="pa-divider"></div>
+			<div class="pa-duration">
+				<span class="pp-kicker">Do Not Disturb for</span>
+				<div class="pa-duration-grid">${durationChips(state.duration)}</div>
+			</div>` : ""}
+			<div class="pa-foot">
+				${presHtml("idle")}
+				<span>After 20 min AFK, only the dot switches to Idle. Your status stays the same.</span>
+			</div>
+		</div>`;
+	};
+
+	const detailB = (state) => {
+		const status = state.status;
+		const detail = DETAIL[status];
+		let extra;
+
+		if (status === "dnd") {
+			const buttons = DURATIONS.map((duration) => {
+				const active = duration.id === state.duration;
+				return `
+				<button type="button" class="pb-duration-btn ${active ? "active" : ""}" data-duration="${duration.id}" title="${duration.sub}">
+					<span>${duration.label}</span>
+					${active ? ICON.check : ""}
+				</button>`;
+			}).join("");
+			extra = `
+			<div class="pb-section">
+				<div class="pb-section-head">
+					<span class="pp-kicker">Duration</span>
+					<span class="pb-section-hint">Default: Until changed</span>
+				</div>
+				<div class="pb-duration-grid">${buttons}</div>
+				<p class="pb-detail-note">${DURATION_BY_ID[state.duration].sub}.</p>
+			</div>`;
+		} else {
+			extra = `<p class="pb-detail-note pb-detail-note-bottom">${detail.note}</p>`;
+		}
+
+		return `
+		<div class="pb-detail-top">
+			<span class="pb-detail-icon">${presHtml(status)}</span>
+			<div class="pb-detail-head">
+				<div class="pb-detail-kicker">${statusLabel(status)}</div>
+				<div class="pb-detail-title">${detail.title}</div>
+			</div>
+		</div>
+		<p class="pb-detail-desc">${detail.desc}</p>
+		${extra}`;
+	};
+
+	const pickerB = (state) => {
+		const rows = STATUS_ORDER.map((id) => {
+			const status = STATUSES[id];
+			const selected = state.status === id;
+			return `
+			<button type="button" class="pb-row ${selected ? "selected" : ""}" data-status="${id}" role="radio" aria-checked="${selected}" ${status.disabled ? 'disabled aria-disabled="true"' : ""}>
+				${presHtml(id)}
+				<span class="pb-row-label">${status.label}</span>
+				${selected ? ICON.check : ""}
+				${status.disabled ? '<span class="soon">Soon</span>' : ""}
+			</button>`;
+		}).join("");
+
+		return `
+		<div class="picker picker-b" role="dialog" aria-label="Presence picker">
+			<div class="pb-left">
+				<span class="pp-kicker">Presence</span>
+				<div class="pb-list" role="radiogroup" aria-label="Presence status">${rows}</div>
+				<div class="pb-tip">
+					${presHtml("idle")}
+					<span>AFK after 20 min switches the dot to Idle without changing your status.</span>
+				</div>
+			</div>
+			<div class="pb-right">${detailB(state)}</div>
+		</div>`;
+	};
+
+	const pickerC = (state) => {
+		if (state.step === "duration") {
+			const rows = DURATIONS.map((duration) => {
+				const selected = duration.id === state.duration;
+				return `
+				<button type="button" class="pc-duration-row ${selected ? "selected" : ""}" data-duration="${duration.id}" role="radio" aria-checked="${selected}">
+					<span class="pc-dur-text">
+						<span class="pc-dur-label">${duration.label}</span>
+						<span class="pc-dur-sub">${duration.sub}</span>
+					</span>
+					<span class="pc-radio" aria-hidden="true"></span>
+				</button>`;
+			}).join("");
+
+			return `
+			<div class="picker picker-c" role="dialog" aria-label="Do Not Disturb duration">
+				<div class="pc-head pc-head-step">
+					<button type="button" class="pc-back" data-action="back" aria-label="Back to statuses">${ICON.back}</button>
+					<div class="pc-step-heading">
+						<div class="pp-kicker">Do Not Disturb</div>
+						<div class="pc-title">How long?</div>
+					</div>
+				</div>
+				<div class="pc-durations" role="radiogroup" aria-label="Do Not Disturb duration">${rows}</div>
+			</div>`;
+		}
+
+		const rows = STATUS_ORDER.map((id) => {
+			const status = STATUSES[id];
+			const selected = state.status === id;
+			let right = "";
+			if (id === "live") {
+				right = '<span class="soon">Soon</span>';
+			} else if (id === "dnd") {
+				right = `${selected ? `<span class="pc-duration">${durationLabel(state.duration)}</span>` : ""}${ICON.chevron}`;
+			} else if (selected) {
+				right = ICON.check;
+			}
+			return `
+			<button type="button" class="pc-row ${selected ? "selected" : ""}" data-status="${id}" role="radio" aria-checked="${selected}" ${status.disabled ? 'disabled aria-disabled="true"' : ""}>
+				${presHtml(id)}
+				<span class="pc-label">${status.label}</span>
+				${right}
+			</button>`;
+		}).join("");
+
+		return `
+		<div class="picker picker-c" role="dialog" aria-label="Presence picker">
+			<div class="pc-head"><span class="pp-kicker">Presence</span></div>
+			<div class="pc-list" role="radiogroup" aria-label="Presence status">${rows}</div>
+		</div>`;
+	};
+
+	const pickerHtml = (key, state) => {
+		if (key === "a") return pickerA(state);
+		if (key === "b") return pickerB(state);
+		return pickerC(state);
+	};
+
+	const defaults = (key) => ({
+		status: "dnd",
+		duration: "until-changed",
+		afk: false,
+		open: true,
+		mobile: false,
+		step: key === "c" ? "duration" : "list"
+	});
+	const states = { a: defaults("a"), b: defaults("b"), c: defaults("c") };
+
+	const updateToolbar = (key) => {
+		const card = document.querySelector(`.mock-card[data-variant="${key}"]`);
+		if (!card) return;
+		const state = states[key];
+		card.querySelectorAll("[data-vp]").forEach((button) => {
+			button.classList.toggle("active", (button.dataset.vp === "mobile") === state.mobile);
+		});
+		const afkButton = card.querySelector('[data-control="afk"]');
+		afkButton.classList.toggle("active", state.afk);
+		afkButton.setAttribute("aria-pressed", String(state.afk));
+		afkButton.querySelector(".toggle-text").textContent = state.afk ? "AFK actif · point Idle" : "Simuler AFK (20 min)";
+		const hint = card.querySelector('[data-control="hint"]');
+		hint.textContent = state.afk
+			? "AFK actif : le point devient Idle, le statut reste identique"
+			: "Clique la you-bar pour ouvrir / fermer";
+	};
+
+	const updateStage = (key) => {
+		const mount = document.querySelector(`.stage-mount[data-mount="${key}"]`);
+		const shell = mount.querySelector(".app-shell");
+		const state = states[key];
+		shell.classList.toggle("mobile", state.mobile);
+		mount.querySelector(".mobile-dim").classList.toggle("open", state.mobile && state.open);
+		const wasOpen = Boolean(mount.querySelector(".picker"));
+		mount.querySelector(".youbar-slot").innerHTML = youbarHtml(state);
+		mount.querySelector(".picker-slot").innerHTML = state.open ? pickerHtml(key, state) : "";
+		if (state.open && wasOpen) {
+			mount.querySelector(".picker")?.classList.add("no-anim");
+		}
+		updateToolbar(key);
+	};
+
+	const initMount = (key) => {
+		const mount = document.querySelector(`.stage-mount[data-mount="${key}"]`);
+		mount.innerHTML = `
+		<div class="app-shell" data-variant="${key}">
+			${shellChrome()}
+			<div class="overlay-layer">
+				<div class="mobile-dim"></div>
+				<div class="youbar-slot"></div>
+				<div class="picker-slot"></div>
+			</div>
+		</div>`;
+		updateStage(key);
+
+		mount.addEventListener("click", (event) => {
+			const state = states[key];
+			const trigger = event.target.closest(".you-trigger");
+			if (trigger) {
+				state.open = !state.open;
+				updateStage(key);
+				return;
+			}
+
+			const picker = event.target.closest(".picker");
+			if (picker) {
+				const statusButton = event.target.closest("[data-status]");
+				const durationButton = event.target.closest("[data-duration]");
+				const backButton = event.target.closest('[data-action="back"]');
+
+				if (statusButton) {
+					if (statusButton.disabled) return;
+					const status = statusButton.dataset.status;
+					state.status = status;
+					if (key === "c") state.step = status === "dnd" ? "duration" : "list";
+					updateStage(key);
+					return;
+				}
+				if (durationButton) {
+					state.duration = durationButton.dataset.duration;
+					if (key === "c") state.step = "list";
+					updateStage(key);
+					return;
+				}
+				if (backButton) {
+					state.step = "list";
+					updateStage(key);
+				}
+				return;
+			}
+
+			if (event.target.closest(".youbar")) return;
+			if (state.open) {
+				state.open = false;
+				updateStage(key);
+			}
+		});
+
+		mount.addEventListener("keydown", (event) => {
+			if (event.key === "Escape" && states[key].open) {
+				event.stopPropagation();
+				states[key].open = false;
+				updateStage(key);
+				mount.querySelector(".you-trigger")?.focus();
+			}
+		});
+	};
+
+	document.querySelectorAll(".mock-card").forEach((card) => {
+		const key = card.dataset.variant;
+		const toolbar = card.querySelector(".stage-toolbar");
+		toolbar.addEventListener("click", (event) => {
+			const state = states[key];
+
+			const viewportButton = event.target.closest("[data-vp]");
+			if (viewportButton) {
+				state.mobile = viewportButton.dataset.vp === "mobile";
+				updateStage(key);
+				return;
+			}
+
+			const afkButton = event.target.closest('[data-control="afk"]');
+			if (afkButton) {
+				state.afk = !state.afk;
+				updateStage(key);
+				return;
+			}
+
+			const resetButton = event.target.closest('[data-control="reset"]');
+			if (resetButton) {
+				Object.assign(state, defaults(key));
+				updateStage(key);
+			}
+		});
+	});
+
+	["a", "b", "c"].forEach(initMount);
+})();
+</script>
+</body>
+</html>

@@ -1,10 +1,10 @@
-<header class="titlebar">
+<header class="titlebar" data-tauri-drag-region>
 
 	<button class="rooms-toggle" id="rooms-toggle" type="button" tooltip="Rooms" aria-label="Rooms" aria-expanded="false" data-icon="list"></button>
 
-	<h1 class="location">FLow</h1>
+	<h1 class="location" data-tauri-drag-region>FLow</h1>
 
-	<aside class="state" id="connection-state">
+	<aside class="state" id="connection-state" data-tauri-drag-region>
 		<span class="server-logo unknown" id="server-logo" tooltip-orientation="bottom">
 			<span class="mark" aria-hidden="true">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 4h14M5 12h10M5 4v16" /></svg>
@@ -44,18 +44,22 @@
 
 <div class="you-bar">
 
-	<div class="avatar">
-		<span class="avatar-fallback" id="self-avatar"></span>
-		<span class="presence offline" id="self-presence"></span>
-	</div>
+	<button class="you-trigger" id="you-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Profile">
 
-	<div class="state">
+		<span class="avatar">
+			<span class="avatar-fallback" id="self-avatar"></span>
+			<span class="presence offline" id="self-presence"></span>
+		</span>
 
-		<div class="name" id="self-name"></div>
+		<span class="state">
 
-		<div class="status" id="self-status"></div>
+			<span class="name" id="self-name"></span>
 
-	</div>
+			<span class="status" id="self-status"></span>
+
+		</span>
+
+	</button>
 
 	<div class="toolbar">
 
@@ -63,6 +67,43 @@
 
 	</div>
 
+</div>
+
+<div class="you-panel" id="you-panel" role="dialog" aria-label="Profile" aria-hidden="true">
+	<div class="yp-head">
+		<span class="avatar"><span class="avatar-fallback" id="you-panel-avatar"></span></span>
+		<div class="yp-id"><b id="you-panel-name"></b><span id="you-panel-mxid"></span></div>
+	</div>
+	<div class="yp-actions">
+		<button type="button" class="yp-primary" id="you-send-dm">
+			<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v9z"/></svg>
+			Send a DM
+		</button>
+	</div>
+	<div class="yp-bottom">
+		<button type="button" class="yp-row" id="you-presence-btn" aria-expanded="false">
+			<span class="yp-status-dot online" id="you-presence-dot"></span><span id="you-presence-label">Online</span>
+			<svg class="ic chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+		</button>
+		<button type="button" class="yp-row" id="you-switch-account-btn" aria-expanded="false">
+			<svg class="ic lead" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4 4-4-4 4-4"/></svg>
+			<span>Switch account</span>
+			<svg class="ic chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+		</button>
+	</div>
+</div>
+
+<div class="presence-menu" id="you-presence-menu" role="menu" aria-label="Presence"></div>
+
+<div class="web-switcher" id="you-switcher" role="menu" aria-label="Switch account">
+	<div class="sw-head"><b>Switch account</b></div>
+	<div id="you-switcher-accounts"></div>
+	<div class="sw-add">
+		<a class="sw-manage" id="you-manage-accounts" target="_blank" rel="noopener noreferrer">
+			<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.07 14H3v-4h.08A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.07V3h4v.08A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 1 19.37 9v.01A1.7 1.7 0 0 0 20.93 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15z"/></svg>
+			<span>Manage accounts</span>
+		</a>
+	</div>
 </div>
 
 <main>

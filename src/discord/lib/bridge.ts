@@ -2,26 +2,23 @@ import { createHash } from "node:crypto";
 
 import { ActivityType, AttachmentBuilder, PermissionFlagsBits, WebhookClient, type Attachment, type GuildMember, type Message, type Presence, type TextChannel } from "discord.js";
 
+import { bridgeConfiguration } from "../config.ts";
 import type { BridgeContext } from "./context.ts";
+import type { MatrixMessageDelivery } from "./database.ts";
 import type { InternalRoomInfo, MatrixPresenceState } from "./internal.ts";
 import { ghostUserId, hashShort } from "./pairing.ts";
+import { RemoteMedia } from "./remote-media.ts";
 
 const ORIGIN_MARKER = "fr.wixonic.bridge.origin";
-const maximumAttachmentBytes = 256 * 1024 * 1024;
-const discordMessageLimit = 2000;
 
 const escapeHtml = (value: string): string => value
 	.replaceAll("&", "&amp;")
 	.replaceAll("<", "&lt;")
-	.replaceAll(">", "&gt;");
+	.replaceAll(">", "&gt;")
+	.replaceAll('"', "&quot;")
+	.replaceAll("'", "&#39;");
 
 const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
-
-const downloadBytes = async (url: string): Promise<Buffer> => {
-	const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-	if (!response.ok) throw new Error(`Discord download failed (${response.status}).`);
-	return Buffer.from(await response.arrayBuffer());
-};
 
 // Discord's declared content type can be missing or inaccurate; the real
 // type matters because the homeserver stores (and serves) the sniffed
@@ -82,7 +79,7 @@ export const ensureDiscordGhost = async (
 
 	if (avatarUrl) {
 		try {
-			const bytes = await downloadBytes(avatarUrl);
+			const bytes = await RemoteMedia.download(avatarUrl, bridgeConfiguration.maximumDiscordAvatarBytes);
 			const hash = sha256(bytes);
 
 			if (!cached || cached.avatar_hash !== hash) {
@@ -181,7 +178,7 @@ const discordMarkdownToHtml = (html: string): string => {
 	let work = html
 		.replace(/```(\w*)\n?([\s\S]*?)```/g, (_whole, language: string, code: string) => stash(`<pre><code class="language-${escapeHtml(language)}">${code.replace(/^\n/, "").replace(/\n$/, "")}</code></pre>`))
 		.replace(/`([^`\n]+)`/g, (_whole, code: string) => stash(`<code>${code}</code>`))
-		.replace(/\[([^\]]+)\]\((<?)(https?:\/\/[^\s)>]+)\1\)/g, (_whole, label: string, _angle: string, url: string) => stash(`<a href="${url}">${label}</a>`))
+		.replace(/\[([^\]]+)\]\((<?)(https?:\/\/[^\s)>]+)\1\)/g, (_whole, label: string, _angle: string, url: string) => stash(`<a href="${escapeHtml(url)}">${label}</a>`))
 		.replace(/\*\*\*([^*]+)\*\*\*/g, "<strong><em>$1</em></strong>")
 		.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
 		.replace(/__([^_]+)__/g, "<u>$1</u>")
@@ -388,21 +385,16 @@ const mediaEventContent = async (
 	ghostId: string,
 	source: RemoteMediaSource
 ): Promise<Record<string, unknown> | undefined> => {
-	if (source.size !== undefined && source.size > maximumAttachmentBytes) {
+	if (source.size !== undefined && source.size > bridgeConfiguration.maximumAttachmentBytes) {
 		ctx.logger.warn(`Media ${source.name} is too large (${source.size} bytes), skipping.`);
 		return undefined;
 	}
 
 	let bytes: Buffer;
 	try {
-		bytes = await downloadBytes(source.url);
+		bytes = await RemoteMedia.download(source.url, bridgeConfiguration.maximumAttachmentBytes);
 	} catch (error) {
 		ctx.logger.warn(`Could not download ${source.name}:`, error);
-		return undefined;
-	}
-
-	if (bytes.length > maximumAttachmentBytes) {
-		ctx.logger.warn(`Media ${source.name} is too large (${bytes.length} bytes), skipping.`);
 		return undefined;
 	}
 
@@ -587,25 +579,33 @@ export const discordMessageToMatrix = async (ctx: BridgeContext, message: Messag
 	}
 
 	for (const attachment of message.attachments.values()) {
-		const content = await attachmentEventContent(ctx, ghostId, attachment);
-		if (!content) continue;
-		content[ORIGIN_MARKER] = "discord";
-		if (relatesTo && !primaryEventId) content["m.relates_to"] = relatesTo;
+		try {
+			const content = await attachmentEventContent(ctx, ghostId, attachment);
+			if (!content) continue;
+			content[ORIGIN_MARKER] = "discord";
+			if (relatesTo && !primaryEventId) content["m.relates_to"] = relatesTo;
 
-		const eventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_att_${hashShort(`${message.id}:${attachment.id}`)}`);
-		lastEventId = eventId;
-		rememberPrimary(eventId);
+			const eventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_att_${hashShort(`${message.id}:${attachment.id}`)}`);
+			lastEventId = eventId;
+			rememberPrimary(eventId);
+		} catch (error) {
+			ctx.logger.warn(`Could not relay attachment ${attachment.id} of Discord message ${message.id}:`, error);
+		}
 	}
 
 	for (const media of embedMedia.media) {
-		const content = await embedMediaEventContent(ctx, ghostId, media);
-		if (!content) continue;
-		content[ORIGIN_MARKER] = "discord";
-		if (relatesTo && !primaryEventId) content["m.relates_to"] = relatesTo;
+		try {
+			const content = await embedMediaEventContent(ctx, ghostId, media);
+			if (!content) continue;
+			content[ORIGIN_MARKER] = "discord";
+			if (relatesTo && !primaryEventId) content["m.relates_to"] = relatesTo;
 
-		const eventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_emb_${hashShort(`${message.id}:${media.url}`)}`);
-		lastEventId = eventId;
-		rememberPrimary(eventId);
+			const eventId = await ctx.internal.sendMessage(link.matrix_room_id, ghostId, content, `dc_emb_${hashShort(`${message.id}:${media.url}`)}`);
+			lastEventId = eventId;
+			rememberPrimary(eventId);
+		} catch (error) {
+			ctx.logger.warn(`Could not relay embed media of Discord message ${message.id}:`, error);
+		}
 	}
 
 	if (!primaryEventId && fallbackTextBody !== "") await sendTextEvent(fallbackTextBody, fallbackTextHtml);
@@ -669,8 +669,12 @@ export const discordDeleteToMatrix = async (ctx: BridgeContext, messageId: strin
 	const original = ctx.db.getByDiscordMessage(messageId);
 	if (!original || original.discord_channel_id !== channelId) return;
 
-	await ctx.internal.redact(original.matrix_room_id, original.matrix_event_id, ctx.config.systemUserId, `dc_del_${messageId}`, "Deleted on Discord")
-		.catch((error) => ctx.logger.warn(`Could not redact message ${messageId}:`, error));
+	try {
+		await ctx.internal.redact(original.matrix_room_id, original.matrix_event_id, ctx.config.systemUserId, `dc_del_${messageId}`, "Deleted on Discord");
+	} catch (error) {
+		ctx.logger.warn(`Could not redact message ${messageId}:`, error);
+		return;
+	}
 	ctx.db.deleteMessage(messageId);
 };
 
@@ -713,13 +717,17 @@ export const backfillChannel = async (ctx: BridgeContext, channel: TextChannel, 
 	collected.sort((left, right) => Number(BigInt(left.id) - BigInt(right.id)));
 
 	let mirrored = 0;
+	let failed = false;
 	for (const message of collected) {
 		if (ctx.db.getByDiscordMessage(message.id)) continue;
-		await discordMessageToMatrix(ctx, message, { syncReadState: false }).catch((error) => ctx.logger.warn(`Backfill of message ${message.id} failed:`, error));
+		await discordMessageToMatrix(ctx, message, { syncReadState: false }).catch((error) => {
+			failed = true;
+			ctx.logger.warn(`Backfill of message ${message.id} failed:`, error);
+		});
 		if (ctx.db.getByDiscordMessage(message.id)) mirrored++;
 	}
 
-	if (collected.length > 0) ctx.db.setBackfillCursor(channel.id, collected[0]?.id ?? null);
+	if (!failed && collected.length > 0) ctx.db.setBackfillCursor(channel.id, collected[0]?.id ?? null);
 	return mirrored;
 };
 
@@ -733,7 +741,7 @@ const getRoomInfo = async (ctx: BridgeContext, roomId: string): Promise<Internal
 	if (cached && cached.expiresAt > Date.now()) return cached.info;
 
 	const info = await ctx.internal.roomInfo(roomId);
-	roomInfoCache.set(roomId, { info, expiresAt: Date.now() + 60_000 });
+	roomInfoCache.set(roomId, { info, expiresAt: Date.now() + bridgeConfiguration.roomInfoCacheMilliseconds });
 	return info;
 };
 
@@ -759,30 +767,32 @@ const getSenderProfile = async (ctx: BridgeContext, userId: string): Promise<{ d
 			if (match && !isLocalHomeserver) {
 				avatarUrl = `${ctx.config.homeserverUrl}/_matrix/media/v3/download/${encodeURIComponent(match[1] ?? "")}/${encodeURIComponent(match[2] ?? "")}`;
 			} else {
-				const { bytes, contentType } = await ctx.matrix.downloadMedia(profile.avatar_url);
-				if (bytes.length <= 256 * 1024) avatarUrl = `data:${contentType};base64,${bytes.toString("base64")}`;
+				const { bytes, contentType } = await ctx.matrix.downloadMedia(profile.avatar_url, bridgeConfiguration.maximumMatrixAvatarBytes);
+				avatarUrl = `data:${contentType};base64,${bytes.toString("base64")}`;
 			}
 		}
 	} catch {
 		// Fall back to the raw user id as display name.
 	}
 
-	const value = { displayName, avatarUrl, expiresAt: Date.now() + 5 * 60_000 };
+	const value = { displayName, avatarUrl, expiresAt: Date.now() + bridgeConfiguration.profileCacheMilliseconds };
 	profileCache.set(userId, value);
 	return value;
 };
 
-const chunkText = (text: string): string[] => {
-	if (text.length <= discordMessageLimit) return [text];
+const chunkText = (text: string, maximumCharacters: number = bridgeConfiguration.maximumDiscordMessageCharacters): string[] => {
+	if (!Number.isSafeInteger(maximumCharacters) || maximumCharacters < 2) throw new Error("The Discord message limit is too small.");
+	if (text.length <= maximumCharacters) return [text];
 
 	const chunks: string[] = [];
 	let rest = text;
-	while (rest.length > discordMessageLimit) {
-		let cut = rest.lastIndexOf("\n", discordMessageLimit);
-		if (cut < discordMessageLimit / 2) cut = rest.lastIndexOf(" ", discordMessageLimit);
-		if (cut < 1) cut = discordMessageLimit;
+	while (rest.length > maximumCharacters) {
+		let cut = rest.lastIndexOf("\n", maximumCharacters - 1);
+		if (cut < maximumCharacters / 2) cut = rest.lastIndexOf(" ", maximumCharacters - 1);
+		cut = cut < 1 ? maximumCharacters : cut + 1;
+		if (cut < rest.length && /[\uD800-\uDBFF]/.test(rest[cut - 1] ?? "") && /[\uDC00-\uDFFF]/.test(rest[cut] ?? "")) cut--;
 		chunks.push(rest.slice(0, cut));
-		rest = rest.slice(cut).trimStart();
+		rest = rest.slice(cut);
 	}
 	if (rest !== "") chunks.push(rest);
 	return chunks;
@@ -829,7 +839,7 @@ const matrixFileAttachment = async (ctx: BridgeContext, content: Record<string, 
 		return { bytes, name, contentType: resolvedType };
 	} catch (error) {
 		ctx.logger.warn("Matrix media download failed:", error);
-		return undefined;
+		throw error;
 	}
 };
 
@@ -841,9 +851,13 @@ const matrixFileAttachment = async (ctx: BridgeContext, content: Record<string, 
 // mentions, other MXIDs lose their server part, and linked room ids /
 // aliases become <#channel> mentions.
 
+const decodeCodePoint = (code: number): string => Number.isSafeInteger(code) && code >= 0 && code <= 0x10FFFF && !(code >= 0xD800 && code <= 0xDFFF)
+	? String.fromCodePoint(code)
+	: "�";
+
 const decodeHtmlEntities = (value: string): string => value
-	.replace(/&#x([0-9a-fA-F]+);/g, (_whole, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
-	.replace(/&#(\d+);/g, (_whole, code: string) => String.fromCodePoint(Number(code)))
+	.replace(/&#x([0-9a-fA-F]+);/g, (_whole, code: string) => decodeCodePoint(Number.parseInt(code, 16)))
+	.replace(/&#(\d+);/g, (_whole, code: string) => decodeCodePoint(Number(code)))
 	.replaceAll("&nbsp;", " ")
 	.replaceAll("&quot;", '"')
 	.replaceAll("&apos;", "'")
@@ -1019,31 +1033,53 @@ export const matrixMessageToDiscord = async (
 	event: { event_id: string; sender: string; content: Record<string, any> }
 ): Promise<void> => {
 	const link = ctx.db.getByMatrixRoom(roomId);
-	if (!link || !ctx.discord.client) return;
+	if (!link) return;
+	if (!ctx.discord.client) throw new Error("Discord client is not available.");
 
 	// Already relayed (e.g. replayed by an initial /sync after a token
 	// reset): never send the same Matrix event to Discord twice.
 	if (ctx.db.getByMatrixEvent(event.event_id)) return;
 
-	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id).catch(() => undefined);
-	if (!channel || !channel.isTextBased()) return;
+	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id);
+	if (!channel || !channel.isTextBased()) throw new Error(`Discord channel ${link.discord_channel_id} is not available.`);
 
 	const textChannel = channel as TextChannel;
 	const content = event.content;
 	const senderId = event.sender;
 	const profile = await getSenderProfile(ctx, senderId);
+	const deliveryKind = link.webhook_id && link.webhook_token ? "webhook" : "bot";
+	const savedFirstPart = ctx.db.getMatrixMessagePart(event.event_id, 0);
+	let delivery = ctx.db.getMatrixMessageDelivery(event.event_id);
+	if ((savedFirstPart && (savedFirstPart.discord_channel_id !== link.discord_channel_id || savedFirstPart.delivery_kind !== deliveryKind)) ||
+		(delivery && (delivery.discordChannelId !== link.discord_channel_id || delivery.deliveryKind !== deliveryKind))) {
+		throw new Error("The Discord channel or delivery mode changed during a partially sent message.");
+	}
 
-	const replyReference = typeof content["m.relates_to"]?.["m.in_reply_to"]?.event_id === "string"
-		? ctx.db.getByMatrixEvent(content["m.relates_to"]["m.in_reply_to"].event_id)
-		: undefined;
+	const file = (!savedFirstPart || !delivery) && ["m.file", "m.image", "m.video", "m.audio"].includes(content.msgtype) ? await matrixFileAttachment(ctx, content) : undefined;
+	if (!delivery) {
+		const replyReference = typeof content["m.relates_to"]?.["m.in_reply_to"]?.event_id === "string"
+			? ctx.db.getByMatrixEvent(content["m.relates_to"]["m.in_reply_to"].event_id)
+			: undefined;
+		const rawBody = await matrixContentToDiscordText(ctx, content);
+		const baseText = file && rawBody === file.name ? "" : rawBody;
+		if (baseText === "" && !file && !savedFirstPart) return;
 
-	const file = ["m.file", "m.image", "m.video", "m.audio"].includes(content.msgtype) ? await matrixFileAttachment(ctx, content) : undefined;
-	const rawBody = await matrixContentToDiscordText(ctx, content);
-	// For media events the body is the filename, not a caption: only send
-	// it as text when it differs from the attachment name.
-	const caption = file && rawBody === file.name ? "" : rawBody;
-	const baseText = caption === "" && file ? "" : caption;
-	const botBodies = chunkText(baseText);
+		const username = profile.displayName.slice(0, 80);
+		const botPrefix = `**${username}** : `;
+		const replyQuote = deliveryKind === "webhook" && replyReference ? await buildDiscordReplyQuote(ctx, textChannel, link, replyReference.discord_message_id) : "";
+		const text = replyQuote === "" ? baseText : baseText === "" ? replyQuote : `${replyQuote}\n${baseText}`;
+		delivery = {
+			discordChannelId: link.discord_channel_id,
+			deliveryKind,
+			username,
+			botPrefix,
+			bodies: chunkText(text, bridgeConfiguration.maximumDiscordMessageCharacters - botPrefix.length),
+			replyQuote,
+			replyMessageId: replyReference?.discord_message_id,
+			containsRoomPing: rawBody.includes("@room")
+		} satisfies MatrixMessageDelivery;
+		ctx.db.saveMatrixMessageDelivery(event.event_id, delivery);
+	}
 
 	// Fresh AttachmentBuilder per attempt: builders carry the explicit
 	// name + content type Discord needs to render images inline, and a
@@ -1052,53 +1088,54 @@ export const matrixMessageToDiscord = async (
 
 	const sendViaBot = async (text: string, withFile: boolean) => {
 		return textChannel.send({
-			content: text === "" ? undefined : `**${profile.displayName}** : ${text}`,
+			content: text === "" ? undefined : `${delivery.botPrefix}${text}`,
 			files: withFile ? [makeFile()].filter((entry): entry is AttachmentBuilder => entry !== undefined) : undefined,
-			...(replyReference ? { reply: { messageReference: replyReference.discord_message_id } } : {}),
+			...(delivery.replyMessageId ? { reply: { messageReference: delivery.replyMessageId } } : {}),
 			allowedMentions: { parse: ["users"] }
 		});
 	};
 
-	let sentId: string | undefined;
+	let sentId = savedFirstPart?.discord_message_id;
 
-	if (link.webhook_id && link.webhook_token) {
-		const replyQuote = replyReference
-			? await buildDiscordReplyQuote(ctx, textChannel, link, replyReference.discord_message_id)
-			: "";
-		const webhookText = replyQuote === "" ? baseText : baseText === "" ? replyQuote : `${replyQuote}\n${baseText}`;
-		const webhookBodies = chunkText(webhookText);
+	if (deliveryKind === "webhook" && link.webhook_id && link.webhook_token) {
 		const webhook = new WebhookClient({ id: link.webhook_id, token: link.webhook_token });
-		const allowRoomPing = rawBody.includes("@room") && await canPingRoom(ctx, roomId, senderId);
+		const allowRoomPing = delivery.containsRoomPing && await canPingRoom(ctx, roomId, senderId);
 
-		for (let index = 0; index < webhookBodies.length; index++) {
-			const text = webhookBodies[index] ?? "";
+		for (let index = 0; index < delivery.bodies.length; index++) {
+			if (ctx.db.getMatrixMessagePart(event.event_id, index)) continue;
+			const text = delivery.bodies[index] ?? "";
+			let partId: string;
 			try {
 				const sent = await webhook.send({
 					content: text === "" ? undefined : text,
-					username: profile.displayName.slice(0, 80),
+					username: delivery.username,
 					avatarURL: profile.avatarUrl,
 					files: index === 0 ? [makeFile()].filter((entry): entry is AttachmentBuilder => entry !== undefined) : undefined,
 					allowedMentions: { parse: allowRoomPing ? ["users", "roles"] : ["users"] }
 				});
-				if (!sentId) sentId = sent.id;
+				partId = sent.id;
 			} catch (error) {
 				ctx.logger.warn("Webhook send failed, falling back to the bot:", error);
-				const fallbackText = index === 0 && replyQuote !== "" && text.startsWith(replyQuote)
-					? text.slice(replyQuote.length).replace(/^\n/, "")
+				const fallbackText = index === 0 && delivery.replyQuote !== "" && text.startsWith(delivery.replyQuote)
+					? text.slice(delivery.replyQuote.length).replace(/^\n/, "")
 					: text;
 				const sent = await sendViaBot(fallbackText, index === 0);
-				if (!sentId) sentId = sent.id;
+				partId = sent.id;
 			}
+			ctx.db.rememberMatrixMessagePart(event.event_id, index, partId, link.discord_channel_id, deliveryKind);
+			if (!sentId) sentId = partId;
 		}
 	} else {
-		for (let index = 0; index < botBodies.length; index++) {
-			const sent = await sendViaBot(botBodies[index] ?? "", index === 0);
+		for (let index = 0; index < delivery.bodies.length; index++) {
+			if (ctx.db.getMatrixMessagePart(event.event_id, index)) continue;
+			const sent = await sendViaBot(delivery.bodies[index] ?? "", index === 0);
+			ctx.db.rememberMatrixMessagePart(event.event_id, index, sent.id, link.discord_channel_id, deliveryKind);
 			if (!sentId) sentId = sent.id;
 		}
 	}
 
 	if (sentId) {
-		ctx.db.rememberMessage({
+		ctx.db.completeMatrixMessage({
 			discord_message_id: sentId,
 			matrix_event_id: event.event_id,
 			discord_channel_id: link.discord_channel_id,
@@ -1114,7 +1151,8 @@ export const matrixEditToDiscord = async (
 	event: { event_id: string; sender: string; content: Record<string, any> }
 ): Promise<void> => {
 	const link = ctx.db.getByMatrixRoom(roomId);
-	if (!link || !ctx.discord.client) return;
+	if (!link) return;
+	if (!ctx.discord.client) throw new Error("Discord client is not available.");
 
 	const originalEventId = event.content["m.relates_to"]?.event_id;
 	if (typeof originalEventId !== "string") return;
@@ -1124,10 +1162,10 @@ export const matrixEditToDiscord = async (
 
 	const newContent = (typeof event.content["m.new_content"] === "object" && event.content["m.new_content"] !== null ? event.content["m.new_content"] : {}) as Record<string, any>;
 	const newBody = chunkText(await matrixContentToDiscordText(ctx, newContent)).join("\n");
-	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id).catch(() => undefined);
-	if (!channel || !channel.isTextBased()) return;
+	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id);
+	if (!channel || !channel.isTextBased()) throw new Error(`Discord channel ${link.discord_channel_id} is not available.`);
 
-	const text = newBody.slice(0, discordMessageLimit);
+	const text = newBody.slice(0, bridgeConfiguration.maximumDiscordMessageCharacters);
 
 	try {
 		if (link.webhook_id && link.webhook_token && mapped.origin === "matrix") {
@@ -1145,19 +1183,22 @@ export const matrixEditToDiscord = async (
 		const message = await (channel as TextChannel).messages.fetch(mapped.discord_message_id);
 		if (message.author.id === ctx.discord.user?.id) {
 			const profile = await getSenderProfile(ctx, event.sender);
-			await message.edit(`**${profile.displayName}** : ${text}`);
+			const prefix = `**${profile.displayName.slice(0, 80)}** : `;
+			await message.edit(`${prefix}${text.slice(0, bridgeConfiguration.maximumDiscordMessageCharacters - prefix.length)}`);
 		}
 	} catch (error) {
 		ctx.logger.warn(`Matrix -> Discord edit failed for ${mapped.discord_message_id}:`, error);
+		throw error;
 	}
 };
 
 export const matrixPinsToDiscord = async (ctx: BridgeContext, roomId: string, pinnedEventIds: string[]): Promise<void> => {
 	const link = ctx.db.getByMatrixRoom(roomId);
-	if (!link || !ctx.discord.client) return;
+	if (!link) return;
+	if (!ctx.discord.client) throw new Error("Discord client is not available.");
 
-	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id).catch(() => undefined);
-	if (!channel || !channel.isTextBased()) return;
+	const channel = await ctx.discord.client.channels.fetch(link.discord_channel_id);
+	if (!channel || !channel.isTextBased()) throw new Error(`Discord channel ${link.discord_channel_id} is not available.`);
 
 	for (const eventId of pinnedEventIds) {
 		const mapped = ctx.db.getByMatrixEvent(eventId);
@@ -1165,9 +1206,10 @@ export const matrixPinsToDiscord = async (ctx: BridgeContext, roomId: string, pi
 
 		try {
 			const message = await (channel as TextChannel).messages.fetch(mapped.discord_message_id);
-			await message.pin().catch(() => undefined);
-		} catch {
-			// Message may have been deleted on Discord; nothing to pin.
+			await message.pin();
+		} catch (error) {
+			if (typeof error === "object" && error !== null && ("code" in error && error.code === 10008 || "status" in error && error.status === 404)) continue;
+			throw error;
 		}
 	}
 };

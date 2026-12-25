@@ -6,6 +6,7 @@ import { database } from "../lib/database.ts";
 import { Federation } from "../lib/federation.ts";
 import { FederationOutbox, type FederationOutboxRow } from "../lib/federation-outbox.ts";
 import { Identifiers } from "../lib/identifiers.ts";
+import { readLimitedText } from "../lib/json.ts";
 import { ErrorResponse, type RouteParameters } from "../lib/route.ts";
 import { Signing } from "../lib/signing.ts";
 import { stream } from "../lib/stream.ts";
@@ -57,7 +58,7 @@ export class FederationHandlers {
 	};
 
 	static async handleKeyQuery(logger: Logger, server: unknown, request: HomeserverRequest): Promise<Response> {
-		const text = await request.text();
+		const text = await readLimitedText(request, configuration.request.maximumBodyBytes);
 		let body: Record<string, unknown> = {};
 
 		if (text.trim() !== "") {
@@ -557,6 +558,18 @@ export class FederationHandlers {
 
 		await Federation.verifyEvent(body, parameters.eventIdentifier ?? undefined, room.roomVersion, room.roomIdentifier);
 
+		// Per spec, the resident server counter-signs the accepted join event.
+		if (typeof authorisingUser !== "string") body.signatures = Event.sign(body, configuration.server.name, room.roomVersion);
+
+		// Matrix requires send_join's `state` to be the room state before the
+		// join event itself, and `auth_chain` to cover both that state and the
+		// join event's own auth_events.
+		const stateBefore = Event.currentState(room.roomIdentifier);
+		const authChain = FederationHandlers.authChain(
+			room.roomIdentifier,
+			[...stateBefore.flatMap((stateEvent) => stateEvent.authEvents), ...Federation.readStringArray(body.auth_events)]
+		);
+
 		const event = Event.ingest(body, {
 			eventIdentifier: parameters.eventIdentifier,
 			roomIdentifier: room.roomIdentifier,
@@ -567,8 +580,8 @@ export class FederationHandlers {
 		});
 
 		return Response.json({
-			state: Event.currentState(room.roomIdentifier).map((stateEvent) => stateEvent.toFederationEvent()),
-			auth_chain: FederationHandlers.authChain(room.roomIdentifier),
+			state: stateBefore.map((stateEvent) => stateEvent.toFederationEvent()),
+			auth_chain: authChain,
 			event: event.toFederationEvent({
 				includeEventIdentifier: true
 			})
@@ -638,13 +651,23 @@ export class FederationHandlers {
 		};
 
 		const hasRoomCreate = Event.state(roomIdentifier).has(Event.stateIdentifier("m.room.create", ""));
+		const hasMissingAuthEvents = () => Federation.readStringArray(signedInvite.auth_events).some((identifier) => !Event.find(roomIdentifier, identifier));
+
+		if (hasRoomCreate && hasMissingAuthEvents()) {
+			await Federation.repairMissingEvents(origin, roomIdentifier, signedInvite, roomVersion);
+		}
+
+		// Out-of-band invites lack the full DAG and peers may refuse to serve
+		// missing auth_events once we have no joined member (e.g. a re-invite
+		// after leaving), so defer auth checks in that case.
+		const skipAuth = !hasRoomCreate || hasMissingAuthEvents();
 
 		Event.ingest(signedInvite, {
 			eventIdentifier,
 			roomIdentifier,
 			roomVersion,
-			skipAuth: !hasRoomCreate,
-			useAuthEvents: hasRoomCreate,
+			skipAuth,
+			useAuthEvents: !skipAuth,
 			relay: false,
 			origin
 		});
@@ -726,11 +749,7 @@ export class FederationHandlers {
 	};
 
 	private static async authenticate(request: HomeserverRequest): Promise<AuthenticatedRequest> {
-		const text = request.method === "GET" || request.method === "HEAD" ? undefined : await request.text();
-
-		if (text !== undefined && Buffer.byteLength(text, "utf8") > configuration.request.maximumBodyBytes * 4) throw new ErrorResponse("Federation request body is too large.", {
-			errcode: ErrorCode.TooLarge
-		});
+		const text = request.method === "GET" || request.method === "HEAD" ? undefined : await readLimitedText(request, configuration.request.maximumBodyBytes * 4, "Federation request body is too large.");
 
 		const origin = await Federation.verifyRequest(request, text);
 
@@ -1016,10 +1035,12 @@ export class FederationHandlers {
 		});
 	};
 
-	private static authChain(roomIdentifier: string): Array<Record<string, unknown>> {
+	private static authChain(roomIdentifier: string, initialEventIdentifiers?: readonly string[]): Array<Record<string, unknown>> {
 		const seen = new Set<string>();
 		const events: Array<Record<string, unknown>> = [];
-		const queue = Event.currentState(roomIdentifier).flatMap((event) => event.authEvents);
+		const queue = initialEventIdentifiers === undefined
+			? Event.currentState(roomIdentifier).flatMap((event) => event.authEvents)
+			: [...initialEventIdentifiers];
 
 		while (queue.length > 0) {
 			const identifier = queue.shift();
@@ -1028,7 +1049,7 @@ export class FederationHandlers {
 
 			seen.add(identifier);
 
-			const event = Event.findAny(identifier);
+			const event = Event.find(roomIdentifier, identifier);
 
 			if (!event) continue;
 
@@ -1077,15 +1098,32 @@ export class FederationHandlers {
 
 export class FederationOutboxWorker {
 	private static running = false;
+	private static timer: NodeJS.Timeout | undefined;
+	private static task: Promise<void> | undefined;
+	private static pendingTask: Promise<void> | undefined;
 
 	static start(): void {
-		const timer = setInterval(() => {
-			void FederationOutboxWorker.run();
-		}, configuration.federation.outboxIntervalMilliseconds);
+		if (FederationOutboxWorker.timer) return;
 
-		timer.unref();
+		const run = (): void => {
+			if (FederationOutboxWorker.task) return;
+			const task = FederationOutboxWorker.run();
+			FederationOutboxWorker.task = task;
+			void task.finally(() => {
+				if (FederationOutboxWorker.task === task) FederationOutboxWorker.task = undefined;
+			}).catch((error) => federationLogger.error("Federation outbox failed:", error));
+		};
 
-		void FederationOutboxWorker.run();
+		FederationOutboxWorker.timer = setInterval(run, configuration.federation.outboxIntervalMilliseconds);
+		FederationOutboxWorker.timer.unref();
+		run();
+	};
+
+	static async stop(): Promise<void> {
+		if (FederationOutboxWorker.timer) clearInterval(FederationOutboxWorker.timer);
+		FederationOutboxWorker.timer = undefined;
+		await FederationOutboxWorker.task;
+		await FederationOutboxWorker.pendingTask;
 	};
 
 	static async run(): Promise<void> {
@@ -1122,9 +1160,13 @@ export class FederationOutboxWorker {
 		// Pending inbound events are processed outside this lock (guarded by
 		// Federation.pendingProcessing): a room stuck on missing ancestors
 		// must not freeze outbound delivery for every other destination.
-		void Federation.processPendingEvents().catch((error: unknown) => {
-			federationLogger.error("Processing pending federation events failed:", error);
-		});
+		if (!FederationOutboxWorker.pendingTask) {
+			const task = Federation.processPendingEvents().then(() => undefined).catch((error: unknown) => federationLogger.error("Processing pending federation events failed:", error));
+			FederationOutboxWorker.pendingTask = task;
+			void task.finally(() => {
+				if (FederationOutboxWorker.pendingTask === task) FederationOutboxWorker.pendingTask = undefined;
+			});
+		}
 	};
 
 	private static async deliver(destination: string, group: readonly FederationOutboxRow[]): Promise<void> {
@@ -1187,7 +1229,28 @@ export class FederationOutboxWorker {
 
 		await Promise.allSettled(invites.map(async (invite) => {
 			try {
-				await Federation.sendInvite(destination, invite.roomVersion, invite.event.toFederationEvent(), Federation.inviteRoomState(invite.event.roomIdentifier), invite.event.roomIdentifier);
+				const normalizedDestination = Identifiers.normalizeServerName(destination);
+				const signedInvite = await Federation.sendInvite(normalizedDestination, invite.roomVersion, invite.event.toFederationEvent(), Federation.inviteRoomState(invite.event.roomIdentifier), invite.event.roomIdentifier);
+
+				if (signedInvite !== undefined) {
+					const remoteSignatures = Signing.readSignatures(signedInvite)[normalizedDestination];
+
+					if (remoteSignatures !== undefined) {
+						const mergedSignatures = {
+							...Signing.readSignatures(invite.event.toFederationEvent()),
+							[normalizedDestination]: remoteSignatures
+						};
+
+						database.connection.prepare("UPDATE events SET signatures = ? WHERE event_identifier = ?")
+							.run(JSON.stringify(mergedSignatures), invite.event.eventIdentifier);
+					}
+
+					FederationOutbox.enqueueRelay({
+						roomIdentifier: invite.event.roomIdentifier,
+						eventIdentifier: invite.event.eventIdentifier
+					}, [configuration.server.name, normalizedDestination]);
+				}
+
 				FederationOutbox.markSent([invite.row.outbox_identifier]);
 			} catch (error) {
 				FederationOutbox.markFailed(invite.row, error, Date.now());

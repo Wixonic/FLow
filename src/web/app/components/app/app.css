@@ -3,6 +3,7 @@
 @import url("./styles/titlebar.css");
 @import url("./styles/sidebar.css");
 @import url("./styles/you-bar.css");
+@import url("./styles/you-panel.css");
 
 @import url("./views/shared/room-container.css");
 @import url("./views/shared/room-list.css");

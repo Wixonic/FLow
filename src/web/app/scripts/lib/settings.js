@@ -6,30 +6,29 @@ import { showDialog, storageSettingsSection } from "./media-cache-ui.js";
 import { devicesSettingsSection } from "./devices-ui.js";
 import { emptyFlowProfile, fetchOwnFlowProfile, saveFlowProfile } from "./flow-profile.js";
 import { store } from "../matrix/store.js";
-
-const element = (tag, className, text) => {
-	const node = document.createElement(tag);
-	if (className) node.classList.add(...className.split(" "));
-	if (text !== undefined) node.textContent = text;
-	return node;
-};
+import { element } from "./element.js";
+import { mediaCache } from "./media-cache.js";
+import { mxcToHttp } from "../matrix/mapping.js";
 
 const CLOSE_ICON = '<svg width="13" height="13" viewBox="0 0 256 256" aria-hidden="true"><line x1="200" y1="56" x2="56" y2="200" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="200" y1="200" x2="56" y2="56" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/></svg>';
 
-const mxcHttp = (client, mxc, width, height) => {
-	if (!mxc || !client?.mxcUrlToHttp) return null;
+// Media is authenticated: it goes through the media cache, which sends the token.
+const loadMediaUrl = async (client, mxc, width, height) => {
+	const url = mxcToHttp(client, mxc, width, height);
+	if (!url) return null;
 	try {
-		return client.mxcUrlToHttp(mxc, width, height, "crop", false, false, true);
+		return await mediaCache.getObjectUrl({ url, fetchUrl: url, kind: "thumbnail", context: "thumbnail-render" });
 	} catch {
 		return null;
 	}
 };
 
-const buildProfileSection = async (client, status) => {
+const buildProfileSection = async (client, status, save) => {
 	const section = element("div", "settings-profile");
 	const userId = client?.getUserId?.() ?? store.selfId ?? "";
 	const self = store.getUserView(null, userId);
-	const record = client ? await fetchOwnFlowProfile(client) : emptyFlowProfile();
+	const flowRecord = await fetchOwnFlowProfile(client);
+	const record = flowRecord ?? emptyFlowProfile();
 	const localpart = userId.replace(/^@/, "").split(":")[0];
 	const initial = (self?.name ?? localpart ?? "?").trim()[0]?.toUpperCase() ?? "?";
 
@@ -80,10 +79,11 @@ const buildProfileSection = async (client, status) => {
 	let bannerFile = null;
 	let bannerPreviewUrl = null;
 	let bannerRemoved = false;
-	let bannerHttp = mxcHttp(client, currentBannerMxc, 640, 170);
+	let bannerUrl = null;
+	let avatarUrl = null;
 
 	const renderAvatar = () => {
-		const url = avatarPreviewUrl ?? mxcHttp(client, currentAvatarMxc, 96, 96);
+		const url = avatarPreviewUrl ?? avatarUrl;
 		if (url) {
 			avatarPreview.style.backgroundImage = `url("${url}")`;
 			avatarPreview.textContent = "";
@@ -94,7 +94,7 @@ const buildProfileSection = async (client, status) => {
 	};
 
 	const renderBanner = () => {
-		const url = bannerPreviewUrl ?? (bannerRemoved ? null : bannerHttp);
+		const url = bannerPreviewUrl ?? (bannerRemoved ? null : bannerUrl);
 		if (url) {
 			previewBanner.style.background = "#000";
 			previewBanner.style.backgroundImage = `url("${url}")`;
@@ -134,7 +134,7 @@ const buildProfileSection = async (client, status) => {
 		if (bannerPreviewUrl) URL.revokeObjectURL(bannerPreviewUrl);
 		bannerPreviewUrl = null;
 		bannerFile = null;
-		bannerHttp = null;
+		bannerUrl = null;
 		bannerInput.value = "";
 		bannerRemoved = true;
 		renderBanner();
@@ -217,8 +217,6 @@ const buildProfileSection = async (client, status) => {
 	const publicRow = element("div", "s-row s-toggle-row");
 	publicRow.append(element("span", null, "Public page (anyone with the link can view it)"), publicToggle);
 
-	const save = element("button", "button s-btn prim", "Save profile");
-	save.type = "button";
 	save.addEventListener("click", async () => {
 		status.textContent = "Saving…";
 		save.disabled = true;
@@ -254,8 +252,7 @@ const buildProfileSection = async (client, status) => {
 				failed.push(`Matrix profile: ${error?.message ?? error}`);
 			}
 
-			// FLow profile record (custom endpoint, may not exist yet).
-			try {
+			if (flowRecord) try {
 				let bannerMxc = bannerRemoved ? null : currentBannerMxc;
 				if (bannerFile) {
 					({ content_uri: bannerMxc } = await client.uploadContent(bannerFile));
@@ -300,28 +297,34 @@ const buildProfileSection = async (client, status) => {
 	const avatarField = sfield("Avatar", avatarInput);
 	const bannerField = sfield("Banner", bannerRow);
 
-	section.append(
-		preview,
-		sfield("Display name", nameInput),
-		colourField,
-		gradientField,
-		avatarField,
-		bannerField,
-		bioField,
-		sfield("Website (quick link)", websiteInput),
-		sfield("About me", aboutInput),
-		publicRow,
-		element("p", "media-cache-note", "Your public page shows your banner, avatar, name colour, bio and About, with your status dot. Detailed presence is not shown.")
-	);
+	const flowFields = [colourField, gradientField, bannerField, bioField, sfield("Website (quick link)", websiteInput), sfield("About me", aboutInput), publicRow];
+	section.append(preview, sfield("Display name", nameInput), avatarField);
+	if (flowRecord) {
+		section.append(...flowFields, element("p", "media-cache-note", "Your public page shows your banner, avatar, name colour, bio and About, with your status dot. Detailed presence is not shown."));
+	} else {
+		previewBanner.hidden = true;
+		section.append(element("p", "media-cache-note", "The extended FLow profile (banner, colours, bio, public page) is not available on this server yet."));
+	}
 
 	renderBanner();
 	syncBio();
 	syncName();
+	save.disabled = !client;
 
-	return { section, save };
+	void Promise.all([
+		loadMediaUrl(client, currentAvatarMxc, 96, 96),
+		loadMediaUrl(client, currentBannerMxc, 640, 170)
+	]).then(([avatar, banner]) => {
+		avatarUrl = avatar;
+		bannerUrl = banner;
+		renderBanner();
+		renderAvatar();
+	});
+
+	return section;
 };
 
-export const openSettings = async (cache, { client, onLogout, initialTab = "profile" } = {}) => {
+export const openSettings = (cache, { client, onLogout, initialTab = "profile" } = {}) => {
 	if (typeof document === "undefined") return null;
 
 	const dialog = element("dialog", "media-cache-dialog settings-dialog");
@@ -331,7 +334,6 @@ export const openSettings = async (cache, { client, onLogout, initialTab = "prof
 	const closeIcon = element("button", "hicon-btn");
 	closeIcon.type = "button";
 	closeIcon.setAttribute("aria-label", "Close");
-	closeIcon.setAttribute("tooltip", "Close");
 	closeIcon.innerHTML = CLOSE_ICON;
 	closeIcon.addEventListener("click", () => dialog.close());
 	top.append(closeIcon);
@@ -341,7 +343,7 @@ export const openSettings = async (cache, { client, onLogout, initialTab = "prof
 	tabs.setAttribute("role", "tablist");
 	const tabButtons = new Map();
 	const panels = new Map();
-	for (const [id, label] of [["profile", "Profile"], ["devices", "Appareils"], ["storage", "Storage"]]) {
+	for (const [id, label] of [["profile", "Profile"], ["devices", "Devices"], ["storage", "Storage"]]) {
 		const button = element("button", "stab settings-tab", label);
 		button.type = "button";
 		button.id = `settings-tab-${id}`;
@@ -357,24 +359,19 @@ export const openSettings = async (cache, { client, onLogout, initialTab = "prof
 		panel.setAttribute("aria-labelledby", button.id);
 		panels.set(id, panel);
 	}
-	dialog.append(tabs);
+	dialog.append(tabs, ...panels.values());
 
 	const status = element("span", "settings-foot-status mono", "Ready");
-
-	const { section: profileSection, save: saveButton } = await buildProfileSection(client, status);
-	panels.get("profile").append(profileSection);
-	dialog.append(panels.get("profile"));
-	panels.get("devices").append(await devicesSettingsSection(client, status));
-	dialog.append(panels.get("devices"));
-	panels.get("storage").append(await storageSettingsSection(cache, { onLogout }));
-	dialog.append(panels.get("storage"));
+	const save = element("button", "button s-btn prim", "Save profile");
+	save.type = "button";
+	save.disabled = true;
 
 	const foot = element("div", "settings-foot");
 	const footActions = element("div", "s-row s-foot-actions");
 	const cancel = element("button", "button s-btn", "Cancel");
 	cancel.type = "button";
 	cancel.addEventListener("click", () => dialog.close());
-	footActions.append(cancel, saveButton);
+	footActions.append(cancel, save);
 	foot.append(status, footActions);
 	dialog.append(foot);
 
@@ -385,9 +382,24 @@ export const openSettings = async (cache, { client, onLogout, initialTab = "prof
 			button.setAttribute("aria-selected", String(tabId === id));
 		}
 		for (const [tabId, panel] of panels) panel.hidden = tabId !== id;
-		saveButton.hidden = id !== "profile";
+		save.hidden = id !== "profile";
 	};
-	selectTab(["profile", "devices", "storage"].includes(initialTab) ? initialTab : "profile");
+	selectTab(panels.has(initialTab) ? initialTab : "profile");
 	showDialog(dialog);
+
+	// The dialog opens at once; each section fills in when its data arrives.
+	const load = async (id, build) => {
+		const panel = panels.get(id);
+		panel.replaceChildren(element("p", "media-cache-note", "Loading…"));
+		try {
+			panel.replaceChildren(await build());
+		} catch (error) {
+			panel.replaceChildren(element("p", "media-cache-error", `Could not load this section: ${error?.message ?? error}`));
+		}
+	};
+	void load("profile", () => buildProfileSection(client, status, save));
+	void load("devices", () => devicesSettingsSection(client, status));
+	void load("storage", () => storageSettingsSection(cache, { onLogout }));
+
 	return dialog;
 };

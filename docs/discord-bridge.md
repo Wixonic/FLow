@@ -1,173 +1,189 @@
 # Discord Bridge
 
-Status: **implemented (v1)** in `src/discord/` (Node.js + `discord.js`), with the homeserver loopback internal API in `src/homeserver/lib/internal-api.ts`. Pairing uses one-shot codes exchanged between the two rooms (the Matrix reply is delivered by DM from `@system:flow.wixonic.fr`); mirror rooms must stay unencrypted. Reactions and threads are intentionally not mirrored yet.
+Status: **implemented in source, with a partial v1 feature set**. `Server` starts the bridge from `src/discord/` in the same Node.js process as FLow Core and FLow ID. It uses `discord.js`, the Matrix Client-Server API, and the homeserver's loopback internal API; a standalone entry point is also available.
 
-The bridge mirrors Discord channels into Matrix rooms, represents Discord users as local ghosts, and supports migrating a Discord identity to a FLow account.
+The current bridge pairs Discord channels with Matrix rooms and mirrors text, media, edits, deletions, pins, and selected presence/ephemeral events. Mirror rooms must be unencrypted. Reactions, threads, Matrix-to-Discord redactions, and account migration are not implemented.
 
-## Scope
+## Current capabilities
 
-What it is:
-
-- A Discord gateway/REST consumer that keeps Matrix mirror rooms in sync.
-- A ghost-user provisioner, so Discord messages appear with their original authors.
-- An account migration tool from Discord identities to FLow accounts.
-
-What it is not:
-
-- A Discord client replacement. Discord stays the source of truth for its own channels.
-- A bridge for encrypted Matrix rooms. See [E2EE constraint](#e2ee-constraint).
-- A federated service. Every ghost and every room is local to `flow.wixonic.fr`.
-
-## Identity mapping
-
-| Discord | Matrix |
+| Area | Implemented behavior |
 |---|---|
-| User `123456789` | `@_discord_123456789:flow.wixonic.fr` (ghost) |
-| Guild | Space (`m.space`) |
-| Text channel | Room, one per channel |
-| Thread | Room with a parent relation, or a thread in the parent room |
-| Webhook | Local bot user that writes the mirrored message |
+| Pairing | One-shot Discord/Matrix channel pairing, unlink and status commands, admin/power-level checks, and optional webhook creation |
+| Discord → Matrix | Text and Markdown/HTML, attachments and embed media, mapped user mentions, replies, edits, deletions as redactions, pins, and manual backfill |
+| Matrix → Discord | Text and media through a channel webhook or bot fallback, limited edit propagation, pin propagation, and opt-in name/topic synchronization |
+| Ephemeral events | Discord presence, typing indicators, and read receipts are synchronized to Matrix |
+| Reliability | Matrix-to-Discord timeline messages and pins are queued in SQLite with per-room ordering and retries; origin markers prevent relay loops |
 
-Ghosts are `kind: "ghost"` users: no password, no devices, no tokens, no E2EE keys, cannot log in, cannot register, cannot join encrypted rooms. **Only the bridge may send events as a ghost**, enforced by the internal API.
+The following remain unimplemented:
 
-## E2EE constraint
-
-A Matrix room is either readable by the server or not.
-
-| Room state | Bridge can read | Bridge can write | Notes |
-|---|---|---|---|
-| Unencrypted | Yes | Yes | Only workable option for a live mirror |
-| Encrypted | No | No | The server and bridge see ciphertext only |
-
-Options:
-
-1. **Mirror rooms are unencrypted (recommended).** Discord history is already stored by Discord; E2EE would only protect the Matrix copy. Mark mirror rooms clearly.
-2. **Encrypted rooms are never mirrored.** Users get a private room and a separate read-only mirror room.
-3. **Client-side decryption bot.** The bridge runs a Matrix client with device keys, joins the room, and decrypts. Complex, needs verification, and the keys live on the server, which defeats the threat model.
-
-This decision must be made before writing bridge code. It shapes the schema, the permissions, and the user-facing warnings.
+- Reactions in either direction and Discord threads.
+- Matrix-to-Discord redactions and removal of pins.
+- Automatic backfill, a durable Discord-to-Matrix outbox, and a dead-letter queue.
+- Discord account migration, OAuth/self-bot modes, guild Spaces, and bridge-managed room creation.
+- Persistent bridge audit records.
 
 ## Architecture
 
 ```text
 Discord Gateway / REST
-        |
-        v
-FLow Bridge (Node process)
-  - Discord client + event queue
-  - mapping tables (guild/channel/message/webhook)
-  - outbox with retries
-        |
-        v  internal HMAC API on 127.0.0.1
+         |
+         v
+FLow Bridge (src/discord/)
+  - Discord client and slash commands
+  - Pairing and channel mapping
+  - bridge.sqlite storage
+         |
+         |--> Matrix Client-Server API (@system login, sync, join, and media)
+         |
+         |--> Loopback internal HMAC API
+         |    (system/ghost and FLow ID local provisioning, plus mirror writes)
+         v
 FLow Core (homeserver)
-  - provisioning: create ghost/bot users
-  - impersonation: send events as a ghost
-  - room creation and membership
+  - SQLite metadata and events
+  - Media on disk
 ```
 
-The bridge is a separate process. It never touches `flow.sqlite` directly; all writes go through the internal API so auth, power levels, and audit stay in one place.
+The bridge never opens `flow.sqlite` directly. It stores its own state in `storage/bridge.sqlite` by default and uses the public Matrix API for `@system` plus the internal API for ghost/system provisioning and mirror writes.
 
-## Internal API requirements
+## Setup
 
-These endpoints do not exist yet. They belong to the homeserver work, not the bridge.
+### Prerequisites
 
-| Endpoint | Purpose |
+- A running FLow homeserver.
+- A Discord bot token in `src/secrets.json` under `discord.token`.
+- An HMAC secret in `src/secrets.json` under `internal.secret` to enable the internal API.
+- Shared domains, storage, and internal API settings in `src/config.ts`; bridge options in `src/discord/config.ts`.
+
+Example configuration with placeholders:
+
+```json
+{
+  "discord": {
+    "token": "<discord-bot-token>"
+  },
+  "internal": {
+    "secret": "<hmac-secret>"
+  }
+}
+```
+
+The shared configuration supplies the bridge's Matrix URL, internal API address, server name, and storage directory. The previous `flow.homeserverUrl`, `flow.internalUrl`, `flow.serverName`, `flow.storageDirectory`, `internal.port`, and `internal.killSwitch` secrets-file settings are still read for compatibility and can override shared settings. Remove or update stale values when migrating; the legacy kill switch remains effective. Restart `Server` after changing settings.
+
+If `flow.systemPassword` is absent, the bridge generates one and writes it to the secrets file on first startup.
+
+### Run locally
+
+From `src/`:
+
+```sh
+npm run dev:homeserver
+```
+
+This starts all three services. The bridge skips startup if its token or the internal secret is missing, and retries in the background when Discord or the homeserver is unavailable. It registers its slash commands on connection. To register them separately:
+
+```sh
+npm run deploy:discord
+```
+
+For a separate bridge process, set `autoStartWithServer: false` in `src/discord/config.ts`, restart `Server`, then run `CLIENT=dev npm run discord`. Leave `enabled: true`. Never run the standalone and integrated bridge against the same database at once.
+
+Shutdown stops accepting new Discord events and waits for handlers already running before closing the database. There is no global shutdown deadline, so a stuck third-party operation can delay exit. Connection-cancellation and handler-draining tests use simulated Discord connections.
+
+## Delivery and privacy
+
+For joined rooms, timeline messages and pin events are written to `pending_matrix_events` in the same transaction as the Matrix sync cursor. Events in rooms listed in `@system`'s global `m.direct` account data are not queued or relayed. A failed delivery is retried with backoff and blocks later events in that room, not other rooms. The prepared text and boundaries are kept stable across retries, and successfully sent parts are recorded before the next part is attempted.
+
+Delivery is **not exactly once**: a lost Discord response or a crash between a send and its SQLite write can still cause duplicates. For a message already partially sent by an older version without a delivery plan, the remaining split is reconstructed once after migration and may differ if its profile or links changed. A permanently failing event remains queued and can block its room; there is no automatic dead-letter queue. Discord-to-Matrix events and initial state/metadata updates do not have this persistent retry guarantee, and backfill remains manual.
+
+Pairing codes and message excerpts are not deliberately written to logs. Pending events can contain message bodies and pairing commands, while the database also holds webhook tokens. Treat `bridge.sqlite`, its WAL, and backups as sensitive. Discord-origin media downloads require HTTPS, check each redirect and resolved address, and enforce configured byte and time limits.
+
+## Pairing flow
+
+1. In Discord, run `/bridge link` to create a one-shot code.
+2. The target Matrix room must be unencrypted. The sender must be joined with power level `100`, and `@system` must already be joined.
+3. In the Matrix room, send `!bridge link <code>`.
+4. `@system` posts the second code in the same Matrix room.
+5. In Discord, run `/bridge confirm code:<code>` to complete the link and optionally create a webhook.
+
+## Identity and room mapping
+
+| Discord | Matrix |
 |---|---|
-| `POST /internal/users` | Create or update a ghost or bot with `kind`, `displayname`, `avatar_url` |
-| `POST /internal/rooms` | Create a mirror room with a fixed set of state events |
-| `POST /internal/rooms/{id}/join` | Add a ghost to a room without a token |
-| `PUT /internal/rooms/{id}/send/{type}/{txnId}` | Send an event as a ghost, idempotent |
-| `PUT /internal/users/{id}/profile` | Update a ghost profile |
-| `POST /internal/deactivate` | Deactivate a user during migration |
+| User `123456789` | `@_discord_123456789:flow.wixonic.fr` (ghost) |
+| Guild | Stored as metadata; no Matrix Space is created |
+| Text channel | Matrix mirror room |
+| Thread | Not mirrored; linking a thread is rejected |
+| Webhook | Used for Matrix-to-Discord messages when available, with bot fallback |
 
-Rules:
+Ghosts have no password, login access tokens, or E2EE keys and cannot authenticate. The internal API may create a synthetic `__bridge__` device row for transaction idempotency. Discord webhook messages are ignored by the Discord-to-Matrix relay.
 
-- Bind to `127.0.0.1` only.
-- Authenticate with an HMAC over method, path, body hash, timestamp, and nonce. Reject clock skew over 60 s and replay.
-- Ghost writes are restricted to the `@_discord_*` namespace.
-- Every call is logged with the actor, target, and outcome.
-- A global kill switch stops all ghost writes immediately.
+## E2EE constraint
 
-## Discord → Matrix
+The server and bridge cannot read the contents of an encrypted Matrix room. Mirror rooms must therefore be unencrypted. Both channel pairing and internal mirror writes reject encrypted rooms.
 
-Conversions:
+## Internal API
 
-- [ ] Text and Markdown → `m.room.message` with `format: org.matrix.custom.html`.
-- [ ] Attachments: download, re-upload to Matrix media, rewrite the URL. Discord CDN URLs expire, so never store them long-term.
-- [ ] Replies → `m.in_reply_to`.
-- [ ] Mentions → resolved to ghost Matrix IDs, with a fallback to plain text.
-- [ ] Edits → new event with `m.replace` relation.
-- [ ] Deletions → `m.room.redaction`.
-- [ ] Reactions → `m.reaction`.
-- [ ] Threads and pins.
-- [ ] Per-channel backfill with a cursor, respecting Discord rate limits.
-- [ ] Idempotency by Discord message ID; a retry never duplicates a Matrix event.
-- [ ] Outbox table with exponential backoff and a dead-letter queue.
+The internal API is a separate HTTP listener bound to `127.0.0.1`, with default port `3074`. It is not mounted on the public router. Without `internal.secret`, it remains disabled. With `internal.killSwitch: true` in `src/config.ts` or the legacy secrets setting, signed non-health requests are rejected with `503`, while the health endpoint remains available.
 
-## Matrix → Discord
-
-- [ ] One Discord webhook per channel, name and avatar taken from the Matrix sender.
-- [ ] Attachments re-uploaded to Discord (size limits apply).
-- [ ] Edits and redactions propagated.
-- [ ] Reactions propagated.
-- [ ] **Loop prevention:** every mirrored Matrix event carries `fr.wixonic.bridge.origin`; events with that marker are never sent back.
-- [ ] Only messages from allow-listed senders (humans and the bridge's own bot) are forwarded.
-
-## Account migration
-
-Matrix forbids changing the sender of past events, so a migrated user keeps their ghost in history.
-
-- [ ] Ghost stays active and continues to mirror the Discord user.
-- [ ] DM auto-reply: "This user migrated their account: `@new:flow.wixonic.fr`."
-- [ ] On invite, reply once, then decline.
-- [ ] Ghost profile gains a suffix, a status message, and `fr.wixonic.flow.migrated_to`.
-- [ ] The real account is invited to shared rooms and receives the ghost's power level.
-- [ ] Choose per user: keep mirroring as a ghost, or puppet the real account.
-
-## Discord account integration
-
-Two tiers, with explicit risk:
-
-| Tier | Mechanism | Risk |
-|---|---|---|
-| **Simple** | User-installable Discord app + OAuth. The user keeps using Discord normally | Low, ToS-compliant |
-| **Advanced** | Isolated self-bot token, encrypted at rest, explicit consent | High, against Discord ToS |
-
-Advanced mode requirements:
-
-- Token encrypted at rest with a key outside the repository.
-- Explicit consent screen naming the risk and the exact scopes.
-- Revocation endpoint and audit log.
-- Kill switch.
-- **Never** shipped in a mobile build.
-
-## Planned data model
-
-| Table | Purpose |
+| Method and path | Purpose |
 |---|---|
-| `bridge_users` | Discord ID ↔ Matrix ghost ID, migration state, tokens |
-| `bridge_guilds` | Discord guild ↔ Matrix space |
-| `bridge_channels` | Discord channel ↔ Matrix room, webhook, backfill cursor |
-| `bridge_messages` | Discord message ID ↔ Matrix event ID, hashes, timestamps |
-| `bridge_webhooks` | Webhook ID ↔ channel and token reference |
-| `bridge_outbox` | Pending operations, attempts, next retry, dead-letter flag |
-| `bridge_audit` | Who did what, when, result |
+| `GET /internal/health` | Returns health and kill-switch state; no HMAC required |
+| `POST /internal/users` | Provision or update the `system` bot or numeric Discord ghosts |
+| `POST /internal/id/users` | Provision or update a FLow ID local human by handle |
+| `PUT /internal/users/{userId}/presence` | Set presence/status for a ghost or the system bot |
+| `POST /internal/media?filename=&content_type=&uploader=` | Stream a media upload for a ghost or the system bot |
+| `GET /internal/rooms/{roomId}/info?user_id=` | Read room encryption, name, membership, and power-level information |
+| `POST /internal/rooms/{roomId}/join` | Join a ghost/system user to an existing unencrypted room |
+| `PUT /internal/rooms/{roomId}/typing/{userId}` | Set typing state in an unencrypted room |
+| `POST /internal/rooms/{roomId}/receipt/{receiptType}/{eventId}` | Set an `m.read` receipt |
+| `PUT /internal/rooms/{roomId}/send/{type}/{txnId}` | Send an idempotent `m.room.message` |
+| `PUT /internal/rooms/{roomId}/redact/{eventId}/{txnId}` | Create an idempotent redaction |
+| `PUT /internal/rooms/{roomId}/state/{type}/{stateKey}` | Set `m.room.pinned_events`, `m.room.name`, or `m.room.topic` |
 
-Store raw Discord IDs as text. Never reuse a Matrix event ID as a primary key for a Discord message; keep both sides explicit.
+The API does **not** provide arbitrary human provisioning through `/internal/users`, bridge-managed room creation, profile updates through a separate endpoint, or migration deactivation. FLow ID local humans are provisioned through the dedicated `/internal/id/users` endpoint.
 
-## Exit criteria
+### Authentication and security
 
-- A Discord channel and its Matrix room stay consistent for 72 hours.
-- No echo loop, including edits, deletions, and reactions.
-- A migration produces the expected message, profile, and room invitations.
-- The kill switch stops all writes within one second.
+Except for the health endpoint, requests use HMAC-SHA256 over:
 
-## Open questions
+```text
+method + "\n" + pathname + "\n" +
+timestamp + "\n" + nonce + "\n" +
+SHA256(body)
+```
 
-| Question | Impact |
-|---|---|
-| E2EE vs mirror (above) | Blocks the schema and permissions |
-| Threads as rooms or as Matrix threads | Affects room count and notifications |
-| Backfill depth and retention | Disk, rate limits, and legal exposure |
-| Ghost profile sync frequency | API quota vs freshness |
-| Advanced mode at all | Legal/ToS risk vs features |
+The required headers are `x-flow-timestamp` (Unix milliseconds), `x-flow-nonce`, and `x-flow-signature` (hexadecimal HMAC). Timestamps outside a 60-second window are rejected.
+
+Security details and exceptions:
+
+- Media uploads sign an empty body hash because the payload is streamed.
+- Query parameters are not included in the signed pathname.
+- Replay protection uses an in-memory nonce map and is cleared when the process stops or restarts.
+- Operational logs are written, but there is no persistent per-call audit table.
+- The kill switch rejects signed internal API requests other than health; it does not stop public Matrix API calls or Discord sends.
+
+## Bridge storage
+
+The bridge uses a separate SQLite database, `storage/bridge.sqlite` by default, with tables including:
+
+- `pairing_codes`
+- `channels`
+- `messages`
+- `ghosts`
+- `bridge_direct_rooms` (`direct_rooms` is retained for migration from the old schema)
+- `bridge_state`
+- `processed_events`
+- `pending_matrix_events`
+- `matrix_message_parts`
+- `bridge_migrations`
+
+Back up `bridge.sqlite` together with `flow.sqlite`, `flow-id.sqlite` when FLow ID is in use, the media directory, and the secrets file. See [Operations](operations.md#backups).
+
+## Planned work
+
+- Add reactions and thread handling.
+- Add Matrix-to-Discord redactions and pin removal.
+- Add automatic backfill, durable Discord-to-Matrix delivery, and a dead-letter queue.
+- Design account migration, including the required internal deactivation/provisioning endpoints.
+- Evaluate guild Spaces, bridge-managed rooms, OAuth, and isolated self-bot modes. OAuth/self-bot modes remain future design and carry explicit terms-of-service risks.
+- Add persistent audit records and expand end-to-end Discord coverage.

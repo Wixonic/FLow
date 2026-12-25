@@ -1,127 +1,207 @@
+import { bridgeConfiguration } from "../config.ts";
+import { matrixEditToDiscord, matrixMessageToDiscord, matrixPinsToDiscord, syncMatrixMetadataToDiscord } from "./bridge.ts";
 import type { BridgeContext } from "./context.ts";
-import {
-	matrixEditToDiscord,
-	matrixMessageToDiscord,
-	matrixPinsToDiscord,
-	syncMatrixMetadataToDiscord
-} from "./bridge.ts";
+import type { MatrixSync } from "./matrix.ts";
 import { handleMatrixLink, matrixLinkStatus, sendRoomMessage, unlinkByMatrix } from "./pairing.ts";
 
-const isBridgeCommand = (body: string): boolean => body.startsWith("!bridge");
+interface MatrixTimelineEvent {
+	event_id: string;
+	type: string;
+	sender: string;
+	content: Record<string, unknown>;
+}
 
-const handleBridgeCommand = async (ctx: BridgeContext, roomId: string, senderId: string, body: string): Promise<void> => {
-	ctx.logger.info(`!bridge command received from ${senderId} in ${roomId}: ${body}`);
+const objectValue = (value: unknown): Record<string, unknown> | undefined => {
+	return typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+};
 
-	const [command, ...args] = body.trim().split(/\s+/);
-	void command;
+const timelineEvent = (value: unknown): MatrixTimelineEvent | undefined => {
+	const event = objectValue(value);
+	if (!event || typeof event.event_id !== "string" || typeof event.type !== "string" || typeof event.sender !== "string") return undefined;
+	return { event_id: event.event_id, type: event.type, sender: event.sender, content: objectValue(event.content) ?? {} };
+};
 
-	if (body.startsWith("!bridge link")) {
-		const code = args[1] ?? "";
-		const reply = code === ""
-			? "Usage: !bridge link <Discord code> (code obtained with /bridge link on Discord)."
-			: await handleMatrixLink(ctx, roomId, senderId, code).catch((error) => {
-				ctx.logger.warn("!bridge link failed:", error);
+export class BridgeSynchronizer {
+	private readonly context: BridgeContext;
+	private processing: Promise<void> | undefined;
+	private stopping = false;
+
+	constructor(context: BridgeContext) {
+		this.context = context;
+	}
+
+	async process(sync: MatrixSync): Promise<void> {
+		const context = this.context;
+		const rooms = sync.rooms ?? {};
+
+		const failedInvites: string[] = [];
+		for (const roomId of Object.keys(rooms.invite ?? {})) {
+			try {
+				await context.matrix.joinRoom(roomId);
+				context.logger.info(`@system joined room ${roomId} on invite.`);
+			} catch (error) {
+				failedInvites.push(roomId);
+				context.logger.warn(`Could not join invited room ${roomId}:`, error);
+			}
+		}
+		if (failedInvites.length > 0) {
+			throw new Error(`Could not join invited rooms: ${failedInvites.join(", ")}`);
+		}
+
+		const directRooms = this.readDirectRooms(sync.account_data?.events ?? []);
+		context.db.transaction(() => {
+			if (directRooms !== undefined) context.db.replaceDirectRooms(directRooms);
+
+			for (const [roomId, room] of Object.entries(rooms.join ?? {})) {
+				if (context.db.hasDirectRoom(roomId)) continue;
+				for (const value of room.timeline?.events ?? []) {
+					const event = timelineEvent(value);
+					if (!event || (event.type !== "m.room.message" && event.type !== "m.room.pinned_events")) continue;
+					context.db.queueMatrixEvent(roomId, event.event_id, event);
+				}
+			}
+
+			if (typeof sync.next_batch === "string") context.db.setState("sync_since", sync.next_batch);
+		});
+
+		for (const [roomId, room] of Object.entries(rooms.join ?? {})) {
+			if (context.db.hasDirectRoom(roomId)) continue;
+			for (const value of room.state?.events ?? []) {
+				const event = objectValue(value);
+				const content = objectValue(event?.content) ?? {};
+				if (event?.type === "m.room.pinned_events" && Array.isArray(content.pinned)) {
+					await matrixPinsToDiscord(context, roomId, content.pinned.filter((identifier): identifier is string => typeof identifier === "string")).catch((error) => context.logger.warn("Matrix pin sync failed:", error));
+				}
+				if ((event?.type === "m.room.name" || event?.type === "m.room.topic") && event.sender !== context.config.systemUserId) {
+					await syncMatrixMetadataToDiscord(context, roomId, event.type, content).catch((error) => context.logger.warn("Matrix metadata sync failed:", error));
+				}
+			}
+		}
+
+		await this.processPending();
+	}
+
+	processPending(): Promise<void> {
+		if (this.stopping) return Promise.resolve();
+		if (this.processing) return this.processing;
+
+		const processing = this.drainPending();
+		this.processing = processing;
+		void processing.finally(() => {
+			if (this.processing === processing) this.processing = undefined;
+		}).catch(() => undefined);
+		return processing;
+	}
+
+	async stop(): Promise<void> {
+		this.stopping = true;
+		await this.processing;
+	}
+
+	updateDirectRooms(content: Record<string, unknown>): void {
+		const rooms = this.readDirectRooms([{ type: "m.direct", content }]);
+		if (rooms) this.context.db.transaction(() => this.context.db.replaceDirectRooms(rooms));
+	}
+
+	private readDirectRooms(events: unknown[]): Array<{ userId: string; roomId: string }> | undefined {
+		let directRooms: Array<{ userId: string; roomId: string }> | undefined;
+
+		for (const value of events) {
+			const event = objectValue(value);
+			const content = objectValue(event?.content);
+			if (event?.type !== "m.direct" || !content) continue;
+
+			directRooms = [];
+			for (const [userId, rooms] of Object.entries(content)) {
+				if (!Array.isArray(rooms)) continue;
+				for (const roomId of rooms) if (typeof roomId === "string") directRooms.push({ userId, roomId });
+			}
+		}
+
+		return directRooms;
+	}
+
+	private async drainPending(): Promise<void> {
+		const context = this.context;
+
+		while (!this.stopping) {
+			const pending = context.db.pendingMatrixEvents();
+			if (pending.length === 0) return;
+
+			for (const item of pending) {
+				if (this.stopping) return;
+
+				if (!context.db.authenticatePendingMatrixEvent(item)) {
+					context.db.completeMatrixEvent(item.event_id);
+					context.logger.error(`Matrix event ${item.event_id} in ${item.room_id} failed its integrity check and was dropped without relay.`);
+					continue;
+				}
+
+				try {
+					const event = timelineEvent(JSON.parse(item.event_json));
+					if (!event) throw new Error("Stored Matrix event is invalid.");
+					await this.processEvent(item.room_id, event);
+					context.db.completeMatrixEvent(item.event_id);
+				} catch (error) {
+					const discordCode = (error as { code?: unknown } | null)?.code;
+					const attempts = item.attempts + 1;
+					if (attempts >= 20 || discordCode === 10003 || discordCode === 10008) {
+						context.db.completeMatrixEvent(item.event_id);
+						context.logger.error(`Matrix event ${item.event_id} in ${item.room_id} gave up after ${attempts} attempt(s) and was dropped:`, error);
+						continue;
+					}
+					const delay = Math.min(bridgeConfiguration.sync.maximumRetryMilliseconds, bridgeConfiguration.sync.retryIntervalMilliseconds * 2 ** Math.min(item.attempts, 20));
+					const message = error instanceof Error ? error.message : String(error);
+					context.db.deferMatrixEvent(item.event_id, Date.now() + delay, message.slice(0, 500));
+					context.logger.warn(`Matrix event ${item.event_id} in ${item.room_id} will be retried:`, error);
+				}
+			}
+		}
+	}
+
+	private async processEvent(roomId: string, event: MatrixTimelineEvent): Promise<void> {
+		const context = this.context;
+		if (context.db.hasDirectRoom(roomId)) return;
+		if (event.type === "m.room.pinned_events" && Array.isArray(event.content.pinned)) {
+			await matrixPinsToDiscord(context, roomId, event.content.pinned.filter((identifier): identifier is string => typeof identifier === "string"));
+			return;
+		}
+		if (event.type !== "m.room.message" || event.sender === context.config.systemUserId) return;
+
+		const content = event.content;
+		const body = typeof content.body === "string" ? content.body : "";
+		const relation = objectValue(content["m.relates_to"]);
+
+		if (body.startsWith("!bridge") && relation?.rel_type !== "m.replace") {
+			await this.handleCommand(roomId, event.sender, body);
+			return;
+		}
+		if (content["fr.wixonic.bridge.origin"] !== undefined || event.sender.startsWith("@_discord_")) return;
+
+		if (relation?.rel_type === "m.replace" || content["m.new_content"] !== undefined) await matrixEditToDiscord(context, roomId, event);
+		else await matrixMessageToDiscord(context, roomId, event);
+	}
+
+	private async handleCommand(roomId: string, senderId: string, body: string): Promise<void> {
+		const context = this.context;
+		const [, command, argument] = body.trim().split(/\s+/);
+		context.logger.info(`Bridge command received from ${senderId} in ${roomId}.`);
+
+		let reply: string | undefined;
+		if (command === "link") {
+			reply = !argument ? "Usage: !bridge link <Discord code> (code obtained with /bridge link on Discord)." : await handleMatrixLink(context, roomId, senderId, argument).catch((error) => {
+				context.logger.warn("Bridge link failed:", error);
 				return "Internal error while linking. Please try again in a moment.";
 			});
-		await sendRoomMessage(ctx, roomId, reply).catch((error) => ctx.logger.warn("Matrix room reply failed:", error));
-		return;
-	}
-
-	if (body.startsWith("!bridge unlink")) {
-		const reply = await unlinkByMatrix(ctx, roomId, senderId).catch((error) => {
-			ctx.logger.warn("!bridge unlink failed:", error);
-			return "Internal error while removing the link.";
-		});
-		await sendRoomMessage(ctx, roomId, reply).catch(() => undefined);
-		return;
-	}
-
-	if (body.startsWith("!bridge status")) {
-		const reply = await matrixLinkStatus(ctx, roomId, senderId).catch(() => "Status unavailable right now.");
-		await sendRoomMessage(ctx, roomId, reply).catch(() => undefined);
-	}
-};
-
-// Process one @system /sync payload: auto-join invites, learn direct rooms,
-// handle !bridge commands (replies are posted in the room chat) and
-// relay regular Matrix messages towards Discord.
-const processTimelineEvent = async (ctx: BridgeContext, roomId: string, isDirectRoom: boolean, event: any): Promise<void> => {
-	if (event.type === "m.room.pinned_events" && Array.isArray(event.content?.pinned)) {
-		await matrixPinsToDiscord(ctx, roomId, event.content.pinned.filter((id: unknown) => typeof id === "string")).catch(() => undefined);
-		return;
-	}
-	if (event.type !== "m.room.message") return;
-
-	ctx.logger.debug(`Timeline message from ${event.sender} in ${roomId}: ${typeof event.content?.body === "string" ? event.content.body.slice(0, 80) : "(no body)"}`);
-
-	if (typeof event.event_id === "string" && ctx.db.hasProcessedEvent(event.event_id)) return;
-
-	if (event.sender === ctx.config.systemUserId) return;
-	if (isDirectRoom) return;
-
-	const content = event.content ?? {};
-	const body = typeof content.body === "string" ? content.body : "";
-
-	if (isBridgeCommand(body) && content["m.relates_to"]?.rel_type !== "m.replace") {
-		await handleBridgeCommand(ctx, roomId, event.sender, body);
-		if (typeof event.event_id === "string") ctx.db.markProcessedEvent(event.event_id);
-		return;
-	}
-
-	if (content["fr.wixonic.bridge.origin"] !== undefined) return;
-	if (typeof event.sender === "string" && event.sender.startsWith("@_discord_")) return;
-
-	if (content["m.equal"]?.["m.relates_to"]?.rel_type === "m.replace" || content["m.new_content"] !== undefined) {
-		await matrixEditToDiscord(ctx, roomId, event);
-	} else {
-		await matrixMessageToDiscord(ctx, roomId, event);
-	}
-	if (typeof event.event_id === "string") ctx.db.markProcessedEvent(event.event_id);
-};
-
-export const processSync = async (ctx: BridgeContext, sync: any): Promise<void> => {
-	const rooms = sync.rooms ?? {};
-
-	for (const roomId of Object.keys(rooms.invite ?? {})) {
-		try {
-			await ctx.matrix.joinRoom(roomId);
-			ctx.logger.info(`@system joined room ${roomId} on invite.`);
-		} catch (error) {
-			ctx.logger.warn(`Could not join invited room ${roomId}:`, error);
-		}
-	}
-
-	for (const [roomId, joined] of Object.entries<any>(rooms.join ?? {})) {
-		for (const event of joined.account_data?.events ?? []) {
-			if (event.type !== "m.direct" || typeof event.content !== "object" || event.content === null) continue;
-			for (const [userId, directRoomId] of Object.entries<string>(event.content)) {
-				if (typeof directRoomId === "string") ctx.db.setDirectRoom(userId, directRoomId);
-			}
+		} else if (command === "unlink") {
+			reply = await unlinkByMatrix(context, roomId, senderId).catch((error) => {
+				context.logger.warn("Bridge unlink failed:", error);
+				return "Internal error while removing the link.";
+			});
+		} else if (command === "status") {
+			reply = await matrixLinkStatus(context, roomId, senderId).catch(() => "Status unavailable right now.");
 		}
 
-		const isDirectRoom = ctx.db.hasDirectRoom(roomId);
-
-		for (const event of joined.state?.events ?? []) {
-			if (event.type === "m.room.pinned_events" && Array.isArray(event.content?.pinned)) {
-				await matrixPinsToDiscord(ctx, roomId, event.content.pinned.filter((id: unknown) => typeof id === "string")).catch((error) => {
-					ctx.logger.warn("Matrix -> Discord pin sync failed:", error);
-				});
-			}
-			if ((event.type === "m.room.name" || event.type === "m.room.topic") && event.sender !== ctx.config.systemUserId) {
-				await syncMatrixMetadataToDiscord(ctx, roomId, event.type, event.content ?? {}).catch(() => undefined);
-			}
-		}
-
-		for (const event of joined.timeline?.events ?? []) {
-			// One bad event must never stall the whole batch (and with it
-			// the persisted /sync token): isolate each event, log it, and
-			// mark it processed so it is not retried forever.
-			try {
-				await processTimelineEvent(ctx, roomId, isDirectRoom, event);
-			} catch (error) {
-				ctx.logger.error(`Failed to process timeline event ${event.event_id ?? "?"} in ${roomId}:`, error);
-				if (typeof event.event_id === "string") ctx.db.markProcessedEvent(event.event_id);
-			}
-		}
+		if (reply) await sendRoomMessage(context, roomId, reply).catch((error) => context.logger.warn("Matrix room reply failed:", error));
 	}
-};
+}

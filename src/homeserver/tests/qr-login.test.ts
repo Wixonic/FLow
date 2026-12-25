@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, test } from "node:test";
 
+import { configuration as sharedConfiguration } from "../../config.ts";
+
 import {
 	assertError,
 	closeHomeserver,
@@ -14,6 +16,8 @@ import {
 } from "./helpers.ts";
 
 after(closeHomeserver);
+
+const clientWebOrigin = sharedConfiguration.development ? "http://127.0.0.1:2011" : `https://${sharedConfiguration.serverName}`;
 
 function formBody(fields: Record<string, string>): { rawBody: string; headers: Record<string, string> } {
 	return {
@@ -49,10 +53,10 @@ test("auth_metadata satisfies client discovery requirements and msc4108 is adver
 
 	for (const field of ["issuer", "authorization_endpoint", "token_endpoint", "device_authorization_endpoint", "registration_endpoint", "revocation_endpoint"]) {
 		assert.equal(typeof metadata.body[field], "string", field);
-		assert.ok((metadata.body[field] as string).startsWith("https://flow.wixonic.fr/qr-login") === false, field);
+		assert.ok((metadata.body[field] as string).startsWith(`${clientWebOrigin}/qr-login`) === false, field);
 	}
 
-	assert.match(metadata.body.authorization_endpoint, /^https:\/\/flow\.wixonic\.fr\//);
+	assert.equal(metadata.body.authorization_endpoint, `${clientWebOrigin}/oauth/authorize/`);
 	// The issuer and the API endpoints live on the API host (api.*), not on
 	// the MXID domain (flow.wixonic.fr) where only the web pages live.
 	assert.match(metadata.body.issuer, /^https:\/\/api\.[^/]+$/);
@@ -147,7 +151,7 @@ async function startDeviceGrant(clientId: string, deviceId: string): Promise<Jso
 	assert.equal(result.status, 200, JSON.stringify(result.body));
 	assert.equal(typeof result.body.device_code, "string");
 	assert.match(result.body.user_code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-	assert.equal(result.body.verification_uri, "https://flow.wixonic.fr/qr-login/");
+	assert.equal(result.body.verification_uri, `${clientWebOrigin}/qr-login/`);
 	assert.ok((result.body.verification_uri_complete as string).includes(result.body.user_code));
 
 	return result.body;

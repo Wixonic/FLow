@@ -15,6 +15,10 @@ import { migration0012 } from "./0012-oauth-qr-login.ts";
 import { migration0013 } from "./0013-sliding-sync-room-tags-reset.ts";
 import { migration0014 } from "./0014-rendezvous-updated-at.ts";
 import { migration0015 } from "./0015-media-thumbnail-optimize-frame.ts";
+import { migration0016 } from "./0016-presence-flow-fields.ts";
+import { migration0017 } from "./0017-moderation.ts";
+import { migration0018 } from "./0018-event-origin.ts";
+import { migration0019 } from "./0019-openid-tokens.ts";
 
 export const migrations: readonly Migration[] = [
 	migration0001,
@@ -31,5 +35,9 @@ export const migrations: readonly Migration[] = [
 	migration0012,
 	migration0013,
 	migration0014,
-	migration0015
+	migration0015,
+	migration0016,
+	migration0017,
+	migration0018,
+	migration0019
 ];

@@ -2,11 +2,14 @@ import { getIcon } from "../../scripts/lib/icon.js";
 import { mediaCache } from "../../scripts/lib/media-cache.js";
 import { closeAllDrawers, setRoomsToggleIcon, syncDrawerBackdrop } from "../../scripts/lib/drawers.js";
 import { store, uiState } from "../../scripts/matrix/store.js";
+import { getPresenceState, setFlowServerSupported, startPresence, stopPresence } from "../../scripts/lib/presence.js";
+import { setupYouPanel } from "../../scripts/lib/you-panel.js";
 
 import { hueOf, initialsOf, presenceDot } from "./views/shared/user.js";
 import { openSettings } from "../../scripts/lib/settings.js";
 import { renderDirectMessages } from "./views/direct-messages/direct-messages.js";
-import { openCreateSpaceDialog, openExploreRoomsDialog } from "../../scripts/lib/space-room-ui.js";
+import { openCreateSpaceDialog } from "../../scripts/lib/space-room-ui.js";
+import { RoomDirectoryDialog } from "../../scripts/lib/room-directory.js";
 import { selectRoom } from "./views/shared/room-list.js";
 import { renderSpace } from "./views/space/space.js";
 
@@ -40,6 +43,9 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	store.start(client);
 
 	const selfId = session?.userId ?? store.selfId ?? "";
+	let youPanel = null;
+	startPresence({ userId: selfId });
+
 	const host = (() => {
 		try {
 			return new URL(session?.baseUrl ?? "").host;
@@ -51,6 +57,7 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	const updateSelfBar = () => {
 		const self = store.getUserView(null, selfId);
 		const localpart = selfId.replace(/^@/, "").split(":")[0];
+		const presenceState = getPresenceState();
 
 		const selfAvatar = container.querySelector("#self-avatar");
 		if (selfAvatar) {
@@ -79,13 +86,17 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 		if (selfName) selfName.textContent = self?.name ?? localpart;
 
 		const selfStatus = container.querySelector("#self-status");
-		if (selfStatus) selfStatus.textContent = selfId;
+		if (selfStatus) selfStatus.textContent = presenceState.label;
+
+		const youTrigger = container.querySelector("#you-trigger");
+		if (youTrigger) youTrigger.setAttribute("aria-label", `Profile: ${self?.name ?? localpart}`);
+		youPanel?.update(self);
 
 		const selfPresence = container.querySelector("#self-presence");
 		if (selfPresence) {
-			const dot = presenceDot(self?.presence ?? "online");
+			const dot = presenceDot(presenceState.dot);
 			dot.id = "self-presence";
-			if (dot.classList.contains("online")) dot.classList.add("calm-pulse");
+			if (dot.classList.contains("online") && !presenceState.afk) dot.classList.add("calm-pulse");
 			selfPresence.replaceWith(dot);
 		}
 	};
@@ -98,6 +109,7 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	// usual tooltip saying some FLow features will not be available.
 	let serverIsFlow = false;
 	let probeDone = false;
+	let disposed = false;
 
 	const updateConnectionState = () => {
 		const state = container.querySelector("#connection-state");
@@ -126,6 +138,7 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	void (async () => {
 		if (!session?.baseUrl) {
 			probeDone = true;
+			setFlowServerSupported(false);
 			updateConnectionState();
 			return;
 		}
@@ -139,7 +152,10 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 			serverIsFlow = false;
 		}
 		probeDone = true;
-		updateConnectionState();
+		if (!disposed) {
+			setFlowServerSupported(serverIsFlow);
+			updateConnectionState();
+		}
 	})();
 
 	let railSignature = "";
@@ -226,14 +242,34 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 			renderRail();
 		});
 	});
-	exploreRoomsButton?.addEventListener("click", () => {
-		openExploreRoomsDialog(client, async (roomId) => {
-			renderRail();
-			if (uiState.view === "space") {
-				await showView(() => renderSpace(main, uiState.spaceId));
-			}
-			selectRoom(main, roomId);
+	const spaceContaining = (roomId) => store.getSpaces().find((space) => space.sections.some((section) => section.rooms.includes(roomId)));
+
+	// Joining resolves before the sync that delivers the room.
+	const waitForRoom = (roomId) => new Promise((resolve) => {
+		const joined = () => client.getRoom(roomId)?.getMyMembership() === "join";
+		if (joined()) return resolve();
+
+		const finish = () => {
+			clearTimeout(timer);
+			unsubscribe();
+			resolve();
+		};
+		const unsubscribe = store.subscribe(() => {
+			if (joined()) finish();
 		});
+		const timer = setTimeout(finish, 10_000);
+	});
+
+	exploreRoomsButton?.addEventListener("click", () => {
+		new RoomDirectoryDialog(client, {
+			onJoined: async (roomId, { isSpace }) => {
+				await waitForRoom(roomId);
+				const spaceId = isSpace ? roomId : spaceContaining(roomId)?.id;
+				if (spaceId) await showView(() => renderSpace(main, spaceId));
+				renderRail();
+				if (!isSpace) selectRoom(main, roomId);
+			}
+		}).open();
 	});
 
 	const selectionValid = () => {
@@ -241,7 +277,8 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 		if (uiState.view === "dm") return true;
 		if (store.getSpaces().length === 0) return true;
 		const space = uiState.spaceId !== null ? store.getSpace(uiState.spaceId) : null;
-		if (!space) return store.getDirectMessages().length === 0;
+		// Spaces arrived after the first render: none is selected yet.
+		if (!space) return false;
 		// An empty space must not strand the app on "No rooms yet"
 		// when DMs exist: the DM list is the landing view.
 		const roomCount = space.sections.reduce((total, section) => total + section.rooms.length, 0);
@@ -261,7 +298,7 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 				if ((!space || roomCount === 0) && store.getDirectMessages().length > 0) uiState.view = "dm";
 			}
 			if (uiState.view === "dm") await showView(() => renderDirectMessages(main));
-			else await showView(() => renderSpace(main, uiState.spaceId));
+			else await showView(() => renderSpace(main, store.getSpace(uiState.spaceId)?.id));
 			renderRail();
 		} finally {
 			refreshingView = false;
@@ -320,12 +357,25 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	document.addEventListener("flow:open-dm", handleOpenDm);
 	document.addEventListener("flow:open-profile-settings", handleOpenProfileSettings);
 
+	youPanel = setupYouPanel({
+		container,
+		selfId,
+		onSendDm: async () => {
+			await showView(() => renderDirectMessages(main));
+			renderRail();
+		}
+	});
+
 	updateSelfBar();
 	updateConnectionState();
 	renderRail();
 	showView(() => renderSpace(main, uiState.spaceId));
 
 	return () => {
+		disposed = true;
+		youPanel?.destroy();
+		youPanel = null;
+		stopPresence();
 		document.removeEventListener("flow:open-dm", handleOpenDm);
 		document.removeEventListener("flow:open-profile-settings", handleOpenProfileSettings);
 		roomsToggle?.removeEventListener("click", handleRoomsToggle);

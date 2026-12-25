@@ -1,26 +1,24 @@
 import { openEmojiPicker } from "../../../../scripts/lib/emoji-picker.js";
 import { markdownToMatrixContent } from "../../../../scripts/lib/formatting.js";
 import { getIcon } from "../../../../scripts/lib/icon.js";
+import { createRoomModerationButton, openReportDialog } from "../../../../scripts/lib/moderation.js";
 import { setRoomsToggleIcon, syncDrawerBackdrop } from "../../../../scripts/lib/drawers.js";
 import { getFlowProfiles } from "../../../../scripts/lib/flow-profile.js";
 import { openProfilePopover } from "../../../../scripts/lib/profile-popover.js";
-import { BACKWARD, hasEarlierHistory, messageView, oldestTimeline, timelineChainEvents, timelineMessageViews } from "../../../../scripts/matrix/mapping.js";
+import { BACKWARD, hasEarlierHistory, hasRoomCreateEvent, messageView, oldestTimeline, timelineChainEvents, timelineMessageViews } from "../../../../scripts/matrix/mapping.js";
 import { store, uiState } from "../../../../scripts/matrix/store.js";
 
 import { buildReactionPills, renderMessage } from "./message.js";
 import { avatarFallback, userAvatar } from "./user.js";
+import { element } from "../../../../scripts/lib/element.js";
 
 const INITIAL_WINDOW = 100;
 const PAGE_SIZE = 50;
 const GROUP_WINDOW_MS = 5 * 60_000;
-const PAGINATION_THRESHOLD_PX = 120;
-
-const element = (tag, className, text) => {
-	const node = document.createElement(tag);
-	if (className) node.classList.add(...className.split(" "));
-	if (text !== undefined) node.textContent = text;
-	return node;
-};
+const PAGINATION_THRESHOLD_PX = 160;
+const PIN_BOTTOM_RELEASE_PX = 36;
+const PIN_BOTTOM_SNAP_PX = 8;
+const SHORT_ROOM_MAX_PAGES = 6;
 
 const isGroupedWith = (previous, message) => previous !== null
 	&& previous.authorId === message.authorId
@@ -35,6 +33,9 @@ const roomIcon = (room) => {
 		const avatar = element("span", "avatar");
 		avatar.append(avatarFallback({ id: room.id, name: room.name, avatarUrl: room.avatarUrl }));
 		icon.append(avatar);
+	} else if (room.bridged) {
+		icon.classList.add("bridged");
+		getIcon("discord").then((svg) => { icon.innerHTML = svg; });
 	} else {
 		getIcon(room.encrypted ? "lock-key-open" : "hash").then((svg) => { icon.innerHTML = svg; });
 	}
@@ -69,16 +70,17 @@ const renderHeader = (header, room) => {
 		}
 		syncDrawerBackdrop(root);
 	});
-	header.append(element("div", "spacer"), membersButton);
+	const moderationButton = createRoomModerationButton(store.client, room.id);
+	header.append(element("div", "spacer"), ...(moderationButton ? [moderationButton] : []), membersButton);
 };
 
 const renderMembers = (members, roomId) => {
 	members.innerHTML = "";
 	const views = store.getMembers(roomId);
 	const joinedCount = store.getRoomView(roomId)?.membersCount ?? views.length;
-	const onlineCount = views.filter((member) => member.presence === "online" || member.presence === "live").length;
+	const onlineCount = views.filter((member) => member.presence === "online" || member.presence === "dnd" || member.presence === "live").length;
 	const membersHead = element("div", "members-head");
-	membersHead.append(element("div", "members-title", `${joinedCount} member${joinedCount === 1 ? "" : "s"} • ${onlineCount} online${onlineCount === 1 ? "" : "s"}`));
+	membersHead.append(element("div", "members-title", `${joinedCount} member${joinedCount === 1 ? "" : "s"} • ${onlineCount} online`));
 	const closeButton = element("button", "members-close");
 	closeButton.type = "button";
 	closeButton.setAttribute("tooltip", "Close members");
@@ -143,7 +145,10 @@ export const displayRoom = (container, roomId) => {
 	const content = container.querySelector(":scope > .content") ?? container.querySelector(".content");
 	const messages = container.querySelector(".messages");
 	const members = container.querySelector(".members");
+	const actionbar = container.querySelector(".actionbar");
 	const composer = container.querySelector(".message-input");
+	const scrollToBottomButton = container.querySelector(".scroll-to-bottom");
+	const scrollToBottomLabel = scrollToBottomButton?.querySelector(".scroll-to-bottom-label");
 
 	uiState.roomId = roomId;
 
@@ -153,6 +158,14 @@ export const displayRoom = (container, roomId) => {
 	let rendered = []; // message view models currently in the DOM, in order
 	const nodeById = new Map();
 	let historyStart = null;
+	let historyLoader = null;
+	let pinned = true;
+	let unseenCount = 0;
+	let programmaticScroll = false;
+	let programmaticTimer = null;
+	let scrollAnchor = null; // { id, top } relative to content viewport top
+	let editingNodeId = null;
+	let fillRunning = false;
 
 	const authorFor = (message) => store.getUserView(roomId, message.authorId);
 
@@ -171,7 +184,7 @@ export const displayRoom = (container, roomId) => {
 
 	const nodeFor = (message, previous) => {
 		const settled = !message.sendStatus || message.sendStatus === "sent";
-		return renderMessage({
+		const node = renderMessage({
 			message,
 			author: authorFor(message),
 			grouped: isGroupedWith(previous, message),
@@ -179,22 +192,154 @@ export const displayRoom = (container, roomId) => {
 			reactions: store.getReactions(roomId, message.id),
 			canEdit: settled && message.authorId === selfId && !message.redacted && !message.pending && !message.decryptionFailure,
 			canRedact: settled && (message.authorId === selfId || myPowerLevel() >= 50) && !message.redacted && !message.pending && !message.decryptionFailure,
+			canReport: settled && message.authorId !== selfId && !message.redacted && !message.pending && !message.decryptionFailure,
 			encrypted: store.getRoomView(roomId)?.encrypted ?? false
+		});
+		if (editingNodeId && message.id === editingNodeId) node.classList.add("editing");
+		return node;
+	};
+
+	const prefersReducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
+
+	const distanceFromBottom = () => Math.max(0, content.scrollHeight - content.scrollTop - content.clientHeight);
+
+	const updateScrollButton = () => {
+		if (!scrollToBottomButton) return;
+		if (pinned) {
+			scrollToBottomButton.hidden = true;
+			scrollToBottomButton.classList.remove("has-count");
+			if (scrollToBottomLabel) scrollToBottomLabel.textContent = "";
+			return;
+		}
+		if (scrollToBottomLabel) scrollToBottomLabel.textContent = unseenCount > 0 ? `${unseenCount} new` : "";
+		scrollToBottomButton.classList.toggle("has-count", unseenCount > 0);
+		scrollToBottomButton.hidden = false;
+	};
+
+	const captureScrollAnchor = () => {
+		const contentRect = content.getBoundingClientRect();
+		for (const child of messages.children) {
+			const id = child.dataset?.messageId;
+			if (!id) continue;
+			const rect = child.getBoundingClientRect();
+			if (rect.bottom > contentRect.top + 1) {
+				scrollAnchor = { id, top: rect.top - contentRect.top };
+				return scrollAnchor;
+			}
+		}
+		scrollAnchor = null;
+		return null;
+	};
+
+	const setScrollTopProgrammatic = (value, { smooth = false } = {}) => {
+		const max = Math.max(0, content.scrollHeight - content.clientHeight);
+		const target = Math.max(0, Math.min(value, max));
+		programmaticScroll = true;
+		clearTimeout(programmaticTimer);
+		const useSmooth = smooth && !prefersReducedMotion();
+		programmaticTimer = setTimeout(() => { programmaticScroll = false; }, useSmooth ? 600 : 120);
+		if (useSmooth) {
+			content.scrollTo({ top: target, behavior: "smooth" });
+		} else {
+			content.scrollTop = target;
+		}
+	};
+
+	const restoreScrollAnchor = (anchor = scrollAnchor) => {
+		if (!anchor) return false;
+		const node = nodeById.get(anchor.id);
+		if (!node || !node.isConnected) return false;
+		const contentRect = content.getBoundingClientRect();
+		const currentTop = node.getBoundingClientRect().top - contentRect.top;
+		const delta = currentTop - anchor.top;
+		if (Math.abs(delta) >= 0.5) {
+			setScrollTopProgrammatic(content.scrollTop + delta);
+		}
+		return true;
+	};
+
+	const scrollToBottom = ({ smooth = false } = {}) => {
+		pinned = true;
+		unseenCount = 0;
+		scrollAnchor = null;
+		updateScrollButton();
+		setScrollTopProgrammatic(content.scrollHeight - content.clientHeight, { smooth });
+	};
+
+	const applyEditingHighlight = (eventId) => {
+		if (editingNodeId && editingNodeId !== eventId) {
+			nodeById.get(editingNodeId)?.classList.remove("editing");
+		}
+		editingNodeId = eventId ?? null;
+		if (editingNodeId) {
+			nodeById.get(editingNodeId)?.classList.add("editing");
+		}
+	};
+
+	const ensureMessageVisible = (eventId) => {
+		if (!eventId) return;
+		requestAnimationFrame(() => {
+			if (disposed) return;
+			const target = nodeById.get(eventId);
+			if (!target || !target.isConnected) return;
+			const contentRect = content.getBoundingClientRect();
+			const rect = target.getBoundingClientRect();
+			const margin = 12;
+			if (rect.top < contentRect.top + margin) {
+				const delta = rect.top - (contentRect.top + margin);
+				setScrollTopProgrammatic(content.scrollTop + delta);
+			} else if (rect.bottom > contentRect.bottom - margin) {
+				const delta = rect.bottom - (contentRect.bottom - margin);
+				setScrollTopProgrammatic(content.scrollTop + delta);
+			}
+			const dist = distanceFromBottom();
+			if (dist <= PIN_BOTTOM_SNAP_PX) {
+				pinned = true;
+				unseenCount = 0;
+				scrollAnchor = null;
+			} else {
+				pinned = false;
+				captureScrollAnchor();
+			}
+			updateScrollButton();
 		});
 	};
 
-	const isNearBottom = () => content.scrollHeight - content.scrollTop - content.clientHeight < PAGINATION_THRESHOLD_PX;
+	const isHistoryStartReached = () => historyExhausted || hasRoomCreateEvent(sdkRoom) || !hasEarlierHistory(sdkRoom);
 
-	const scrollToBottom = () => requestAnimationFrame(() => { content.scrollTop = content.scrollHeight; });
+	const showHistoryLoader = () => {
+		if (!historyLoader) historyLoader = element("div", "history-loader", "Loading earlier messages…");
+		if (historyStart?.parentElement === messages) historyStart.after(historyLoader);
+		else if (historyLoader.parentElement !== messages) messages.prepend(historyLoader);
+	};
+
+	const hideHistoryLoader = () => {
+		historyLoader?.remove();
+	};
+
+	// The history-start header appears once backwards pagination is
+	// exhausted, empty, or m.room.create is already in the timeline.
+	const ensureHistoryStart = () => {
+		if (disposed || !isHistoryStartReached()) return;
+		historyExhausted = true;
+		hideHistoryLoader();
+		if (!historyStart) historyStart = historyStartElement(store.getRoomView(roomId) ?? room);
+		if (historyStart.parentElement !== messages || messages.firstChild !== historyStart) {
+			messages.prepend(historyStart);
+		}
+	};
 
 	const renderInitial = ({ atBottom = true } = {}) => {
+		const previousAnchor = !atBottom ? (captureScrollAnchor() ?? scrollAnchor) : null;
 		messages.innerHTML = "";
 		rendered = [];
 		nodeById.clear();
 		historyStart = null;
+		historyLoader = null;
 		historyExhausted = false;
 
-		if (!hasEarlierHistory(sdkRoom)) {
+		if (isHistoryStartReached()) {
+			historyExhausted = true;
 			historyStart = historyStartElement(store.getRoomView(roomId) ?? room);
 			messages.append(historyStart);
 		}
@@ -209,23 +354,19 @@ export const displayRoom = (container, roomId) => {
 			previous = view;
 		}
 
-		if (atBottom) scrollToBottom();
-	};
-
-	// The history-start header appears once backwards pagination is
-	// exhausted. The SDK reports exhaustion by resolving false (its
-	// token is only nulled after one extra empty page fetch), so the
-	// flag below — not just the token — decides.
-	const ensureHistoryStart = () => {
-		if (!historyExhausted && hasEarlierHistory(sdkRoom)) return;
-		historyExhausted = true;
-		if (!historyStart) historyStart = historyStartElement(store.getRoomView(roomId) ?? room);
-		messages.prepend(historyStart);
+		if (atBottom) {
+			scrollToBottom({ smooth: false });
+		} else {
+			requestAnimationFrame(() => {
+				if (disposed) return;
+				if (!restoreScrollAnchor(previousAnchor)) scrollToBottom({ smooth: false });
+			});
+		}
 	};
 
 	let lastReceiptId = null;
 	const maybeSendReceipt = () => {
-		if (!store.client || document.hidden) return;
+		if (!store.client || document.hidden || !pinned) return;
 		const last = rendered[rendered.length - 1];
 		if (!last || last.id === lastReceiptId) return;
 		const event = sdkRoom.findEventById?.(last.id);
@@ -235,14 +376,18 @@ export const displayRoom = (container, roomId) => {
 	};
 
 	const appendLive = (message) => {
-		const wasNearBottom = isNearBottom();
+		const isOwn = message.authorId === selfId;
+		const shouldStick = pinned || isOwn;
 		const node = nodeFor(message, rendered[rendered.length - 1] ?? null);
 		messages.append(node);
 		nodeById.set(message.id, node);
 		rendered.push(message);
-		if (wasNearBottom) {
-			scrollToBottom();
+		if (shouldStick) {
+			scrollToBottom({ smooth: !isOwn && !document.hidden && distanceFromBottom() < 400 });
 			maybeSendReceipt();
+		} else {
+			unseenCount += 1;
+			updateScrollButton();
 		}
 	};
 
@@ -291,11 +436,15 @@ export const displayRoom = (container, roomId) => {
 
 	const prependChunk = (chunk) => {
 		if (chunk.length === 0) return;
-		const anchor = historyStart?.parentElement === messages ? historyStart : messages.firstChild;
+		// Always insert older messages AFTER historyStart / loader so
+		// the room-start banner can never end up below older messages.
+		let insertBeforeNode = messages.firstChild;
+		if (historyStart?.parentElement === messages) insertBeforeNode = historyStart.nextSibling;
+		if (historyLoader?.parentElement === messages) insertBeforeNode = historyLoader.nextSibling;
 		let previous = null;
 		for (const view of chunk) {
 			const node = nodeFor(view, previous);
-			messages.insertBefore(node, anchor);
+			messages.insertBefore(node, insertBeforeNode);
 			nodeById.set(view.id, node);
 			previous = view;
 		}
@@ -354,14 +503,16 @@ export const displayRoom = (container, roomId) => {
 
 	const paginateUpwards = async () => {
 		if (paginating || disposed || historyExhausted) return;
-		const oldest = oldestTimeline(sdkRoom);
-		if (!oldest?.getPaginationToken?.(BACKWARD)) {
+		if (isHistoryStartReached()) {
 			ensureHistoryStart();
 			return;
 		}
+		const oldest = oldestTimeline(sdkRoom);
+		const anchor = !pinned ? captureScrollAnchor() : null;
 		paginating = true;
-		const beforeHeight = content.scrollHeight;
-		const beforeTop = content.scrollTop;
+		showHistoryLoader();
+		if (pinned) setScrollTopProgrammatic(content.scrollHeight - content.clientHeight);
+		else if (anchor) restoreScrollAnchor(anchor);
 		try {
 			const more = await store.client.paginateEventTimeline(oldest, { backwards: true, limit: PAGE_SIZE });
 			if (!more) historyExhausted = true;
@@ -371,6 +522,7 @@ export const displayRoom = (container, roomId) => {
 		paginating = false;
 		if (disposed) return;
 
+		hideHistoryLoader();
 		const renderedIds = new Set(rendered.map((view) => view.id));
 		const candidates = timelineMessageViews(timelineChainEvents(sdkRoom))
 			.filter((view) => !renderedIds.has(view.id));
@@ -383,11 +535,62 @@ export const displayRoom = (container, roomId) => {
 			.filter((view) => !renderedIds.has(view.id));
 		prependChunk(chunk);
 		ensureHistoryStart();
-		content.scrollTop = beforeTop + (content.scrollHeight - beforeHeight);
+		if (pinned) setScrollTopProgrammatic(content.scrollHeight - content.clientHeight);
+		else restoreScrollAnchor(anchor);
+	};
+
+	// Auto-load older pages when a room is shorter than the viewport so
+	// the "Welcome to #..." banner appears without requiring a scroll
+	// that cannot happen.
+	const fillIfShort = async () => {
+		if (fillRunning || disposed || historyExhausted) return;
+		fillRunning = true;
+		let guard = 0;
+		try {
+			while (!disposed && !historyExhausted && guard++ < SHORT_ROOM_MAX_PAGES) {
+				if (isHistoryStartReached()) {
+					ensureHistoryStart();
+					break;
+				}
+				if (content.scrollHeight > content.clientHeight + PAGINATION_THRESHOLD_PX) break;
+				const beforeId = rendered[0]?.id;
+				await paginateUpwards();
+				if (rendered[0]?.id === beforeId && isHistoryStartReached()) {
+					ensureHistoryStart();
+					break;
+				}
+			}
+		} finally {
+			fillRunning = false;
+		}
 	};
 
 	const onScroll = () => {
-		if (content.scrollTop < PAGINATION_THRESHOLD_PX) void paginateUpwards();
+		if (disposed) return;
+		if (!programmaticScroll) {
+			const dist = distanceFromBottom();
+			if (pinned && dist > PIN_BOTTOM_RELEASE_PX) {
+				pinned = false;
+			} else if (!pinned && dist <= PIN_BOTTOM_SNAP_PX) {
+				pinned = true;
+				unseenCount = 0;
+				scrollAnchor = null;
+				maybeSendReceipt();
+			}
+			if (!pinned) captureScrollAnchor();
+			updateScrollButton();
+			if (content.scrollTop < PAGINATION_THRESHOLD_PX) void paginateUpwards();
+		}
+	};
+
+	const onScrollEnd = () => {
+		clearTimeout(programmaticTimer);
+		programmaticScroll = false;
+	};
+
+	const onScrollToBottomClick = () => {
+		scrollToBottom({ smooth: true });
+		maybeSendReceipt();
 	};
 
 	// Signature guards: structure/user events fire on every sync and
@@ -485,6 +688,7 @@ export const displayRoom = (container, roomId) => {
 	const clearComposerModes = () => {
 		replyTarget = null;
 		editTarget = null;
+		applyEditingHighlight(null);
 		renderComposerBar();
 	};
 
@@ -568,6 +772,7 @@ export const displayRoom = (container, roomId) => {
 			console.error("flow: send failed", error);
 			editTarget = failedEditTarget;
 			replyTarget = failedReplyTarget;
+			applyEditingHighlight(editTarget?.eventId ?? null);
 			if (composer) {
 				composer.value = text;
 				autoresize();
@@ -635,8 +840,21 @@ export const displayRoom = (container, roomId) => {
 			if (rendered[0]?.id === before) break;
 		}
 		const target = nodeById.get(eventId);
-		if (!target) return;
-		target.scrollIntoView({ block: "center", behavior: "smooth" });
+		if (!target || disposed) return;
+		const contentRect = content.getBoundingClientRect();
+		const targetRect = target.getBoundingClientRect();
+		const desiredTop = contentRect.height * 0.35;
+		const nextScrollTop = content.scrollTop + (targetRect.top - contentRect.top) - desiredTop;
+		setScrollTopProgrammatic(nextScrollTop, { smooth: true });
+		const dist = Math.max(0, content.scrollHeight - Math.max(0, Math.min(nextScrollTop, content.scrollHeight - content.clientHeight)) - content.clientHeight);
+		pinned = dist <= PIN_BOTTOM_SNAP_PX;
+		if (pinned) {
+			unseenCount = 0;
+			scrollAnchor = null;
+		} else {
+			scrollAnchor = { id: eventId, top: desiredTop };
+		}
+		updateScrollButton();
 		target.classList.remove("flash");
 		void target.offsetWidth;
 		target.classList.add("flash");
@@ -722,7 +940,9 @@ export const displayRoom = (container, roomId) => {
 					text: view.redacted ? "Message removed" : (view.text.split("\n")[0] || view.file?.name || "")
 				};
 				editTarget = null;
+				applyEditingHighlight(null);
 				renderComposerBar();
+				ensureMessageVisible(eventId);
 				composer?.focus();
 				break;
 			case "react-picker":
@@ -736,17 +956,22 @@ export const displayRoom = (container, roomId) => {
 			case "edit":
 				editTarget = { eventId };
 				replyTarget = null;
+				applyEditingHighlight(eventId);
 				if (composer) {
 					composer.value = view.text;
 					autoresize();
 				}
 				renderComposerBar();
+				ensureMessageVisible(eventId);
 				composer?.focus();
 				break;
 			case "redact":
 				if (globalThis.confirm("Delete this message? This cannot be undone.")) {
 					store.client.redactEvent(roomId, eventId).catch((error) => console.error("flow: redact failed", error));
 				}
+				break;
+			case "report":
+				openReportDialog({ roomId, eventId });
 				break;
 			case "resend": {
 				const localEvent = sdkRoom.findEventById?.(eventId);
@@ -899,7 +1124,8 @@ export const displayRoom = (container, roomId) => {
 			const view = messageView(descriptor.event);
 			if (view && !rendered.some((candidate) => candidate.id === view.id)) appendLive(view);
 		} else if (descriptor.type === "timeline-reset" && descriptor.roomId === roomId) {
-			renderInitial({ atBottom: isNearBottom() });
+			renderInitial({ atBottom: pinned });
+			void fillIfShort();
 		} else if (descriptor.type === "local-echo" && descriptor.roomId === roomId) {
 			handleLocalEcho(descriptor);
 		} else if (descriptor.type === "relations" && descriptor.roomId === roomId) {
@@ -923,11 +1149,42 @@ export const displayRoom = (container, roomId) => {
 		}
 	});
 
+	// Keep pinned views stuck to the bottom (and unpinned views anchored
+	// to the same visible message) whenever the composer bar, textarea,
+	// typing bar, images, videos, or link embeds change size.
+	const syncScrollAfterLayout = () => {
+		if (disposed) return;
+		if (pinned) {
+			setScrollTopProgrammatic(content.scrollHeight - content.clientHeight);
+		} else if (!paginating) {
+			restoreScrollAnchor();
+		}
+	};
+
+	const onMediaLoad = (event) => {
+		const tag = event.target?.tagName;
+		if (tag === "IMG" || tag === "VIDEO" || tag === "IFRAME") {
+			syncScrollAfterLayout();
+		}
+	};
+
+	const resizeObserver = typeof ResizeObserver === "function"
+		? new ResizeObserver(() => {
+			syncScrollAfterLayout();
+		})
+		: null;
+	if (resizeObserver) {
+		resizeObserver.observe(messages);
+		resizeObserver.observe(content);
+		if (actionbar) resizeObserver.observe(actionbar);
+	}
+
 	refreshHeader();
 	renderInitial();
 	refreshMembers();
 	renderTypingBar();
 	maybeSendReceipt();
+	void fillIfShort();
 
 	if (composer) {
 		composer.disabled = false;
@@ -942,19 +1199,24 @@ export const displayRoom = (container, roomId) => {
 	attachButton?.addEventListener("click", onAttachClick);
 	emojiButton?.addEventListener("click", onEmojiButtonClick);
 	sendButton?.addEventListener("click", onSendClick);
+	scrollToBottomButton?.addEventListener("click", onScrollToBottomClick);
 	depositBar?.addEventListener("click", onDepositBarClick);
 	fileInput?.addEventListener("change", onFilesSelected);
 	messages.addEventListener("click", onMessagesClick);
 	messages.addEventListener("keydown", onMessagesKeydown);
+	messages.addEventListener("load", onMediaLoad, true);
 	members.addEventListener("click", onMembersClick);
 	document.addEventListener("visibilitychange", onVisibilityChange);
 	content.addEventListener("scroll", onScroll, { passive: true });
+	content.addEventListener("scrollend", onScrollEnd, { passive: true });
 
 	return () => {
 		disposed = true;
 		unsubscribe();
 		stopTyping();
 		clearTimeout(noteTimer);
+		clearTimeout(programmaticTimer);
+		resizeObserver?.disconnect();
 		composerBar?.querySelector(".composer-bar-cancel")?.removeEventListener("click", onComposerBarCancel);
 		composer?.removeEventListener("input", onComposerInput);
 		composer?.removeEventListener("keydown", onComposerKeydown);
@@ -962,15 +1224,24 @@ export const displayRoom = (container, roomId) => {
 		attachButton?.removeEventListener("click", onAttachClick);
 		emojiButton?.removeEventListener("click", onEmojiButtonClick);
 		sendButton?.removeEventListener("click", onSendClick);
+		scrollToBottomButton?.removeEventListener("click", onScrollToBottomClick);
 		depositBar?.removeEventListener("click", onDepositBarClick);
 		if (depositBar) depositBar.hidden = true;
+		if (scrollToBottomButton) {
+			scrollToBottomButton.hidden = true;
+			scrollToBottomButton.classList.remove("has-count");
+		}
+		if (scrollToBottomLabel) scrollToBottomLabel.textContent = "";
 		pendingBigFile = null;
+		applyEditingHighlight(null);
 		fileInput?.removeEventListener("change", onFilesSelected);
 		messages.removeEventListener("click", onMessagesClick);
 		messages.removeEventListener("keydown", onMessagesKeydown);
+		messages.removeEventListener("load", onMediaLoad, true);
 		members.removeEventListener("click", onMembersClick);
 		document.removeEventListener("visibilitychange", onVisibilityChange);
 		content.removeEventListener("scroll", onScroll);
+		content.removeEventListener("scrollend", onScrollEnd);
 		if (composerBar) {
 			composerBar.hidden = true;
 			delete composerBar.dataset.note;

@@ -517,7 +517,7 @@ export class Room extends BaseComponent {
 		}
 
 		const rows = database.connection.prepare(`
-			SELECT e.event_identifier, e.room_identifier, e.sender, e.type, e.state_key, e.origin_server_ts,
+			SELECT e.event_identifier, e.room_identifier, e.sender, e.type, e.state_key, e.origin, e.origin_server_ts,
 				e.content, e.prev_events, e.auth_events, e.depth, e.stream_ordering, e.redacts, e.unsigned,
 				e.hashes, e.signatures
 			FROM room_members m

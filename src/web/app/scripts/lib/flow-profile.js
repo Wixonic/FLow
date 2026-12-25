@@ -32,13 +32,14 @@ const authedFetch = async (client, path, options = {}) => {
 	return response.json();
 };
 
+// Resolves to null when the server does not offer the FLow profile record.
 export const fetchOwnFlowProfile = async (client) => {
-	if (!client) return emptyFlowProfile();
+	if (!client) return null;
 
 	try {
 		return { ...emptyFlowProfile(), ...await authedFetch(client, "/_flow/v1/me/profile") };
 	} catch {
-		return emptyFlowProfile();
+		return null;
 	}
 };
 
@@ -92,7 +93,8 @@ const escapeHtml = (text) => text
 	.replaceAll("&", "&amp;")
 	.replaceAll("<", "&lt;")
 	.replaceAll(">", "&gt;")
-	.replaceAll('"', "&quot;");
+	.replaceAll('"', "&quot;")
+	.replaceAll("'", "&#39;");
 
 // Sanitized Markdown subset for About: paragraphs, "- " lists, and
 // inline links (http/https only), bold, italic and code. Everything

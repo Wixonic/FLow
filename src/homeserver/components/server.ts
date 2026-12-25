@@ -8,7 +8,7 @@ import { BaseComponent } from "../lib/base.ts";
 import { database } from "../lib/database.ts";
 import { Federation } from "../lib/federation.ts";
 import { Identifiers } from "../lib/identifiers.ts";
-import { parseStoredJsonObject, readJsonObject } from "../lib/json.ts";
+import { parseStoredJsonObject, readJsonObject, readLimitedText } from "../lib/json.ts";
 import { getDummyPasswordHash, hashPassword, verifyPassword } from "../lib/password.ts";
 import { RateLimiter } from "../lib/rate-limit.ts";
 import { HomeserverRequestAugmentation, type HomeserverRequest } from "../lib/request.ts";
@@ -25,7 +25,9 @@ import { Event } from "./event.ts";
 import { FederationHandlers } from "./federation.ts";
 import { Filter } from "./filter.ts";
 import { Media } from "./media.ts";
+import { Moderation } from "./moderation.ts";
 import { OAuth, OAuthError } from "./oauth.ts";
+import { OPENID_TOKEN_TTL_MILLISECONDS, OpenIdToken } from "./openid.ts";
 import { Presence } from "./presence.ts";
 import { Receipt } from "./receipt.ts";
 import { Room } from "./room.ts";
@@ -48,6 +50,7 @@ export class Server extends BaseComponent {
 		Route.get("/_matrix/client/v3/register/available", Server.handleUsernameAvailability, true, false),
 		Route.post("/_matrix/client/v3/register", Server.handleRegister, true, false),
 		Route.get("/_matrix/client/v3/account/whoami", Server.handleWhoAmI),
+		Route.post("/_matrix/client/v3/user/:userIdentifier/openid/request_token", Server.handleCreateOpenIdToken),
 		Route.get("/_matrix/client/v3/presence/:userIdentifier/status", Server.handleGetPresence),
 		Route.put("/_matrix/client/v3/presence/:userIdentifier/status", Server.handleSetPresence),
 		Route.post("/_matrix/client/v3/account/password", Server.handleChangePassword),
@@ -118,6 +121,7 @@ export class Server extends BaseComponent {
 		Route.post("/_matrix/key/v2/query", FederationHandlers.handleKeyQuery, false, false),
 		Route.get("/_matrix/federation/v1/query/directory", FederationHandlers.handleDirectoryQuery, true, false),
 		Route.get("/_matrix/federation/v1/query/profile", FederationHandlers.handleProfileQuery, true, false),
+		Route.get("/_matrix/federation/v1/openid/userinfo", Server.handleOpenIdUserInfo, false, false),
 		Route.get("/_matrix/federation/v1/publicRooms", FederationHandlers.handlePublicRooms, true, false),
 		Route.post("/_matrix/federation/v1/publicRooms", FederationHandlers.handlePublicRooms, true, false),
 		Route.put("/_matrix/federation/v1/send/:transactionIdentifier", FederationHandlers.handleTransaction, true, false),
@@ -177,6 +181,16 @@ export class Server extends BaseComponent {
 		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/unban", Server.handleUnbanUser),
 		Route.put("/_matrix/client/v3/rooms/:roomIdentifier/send/:eventType/:transactionIdentifier", Server.handleSendEvent),
 		Route.put("/_matrix/client/v3/rooms/:roomIdentifier/redact/:eventIdentifier/:transactionIdentifier", Server.handleRedactEvent),
+		Route.post("/_matrix/client/v3/rooms/:roomIdentifier/report/:eventIdentifier", Server.handleReportEvent),
+		Route.get("/_flow/v1/rooms/:roomIdentifier/moderation", Server.handleGetModerationOverview),
+		Route.get("/_flow/v1/rooms/:roomIdentifier/moderation/dossiers", Server.handleGetModerationDossiers),
+		Route.get("/_flow/v1/rooms/:roomIdentifier/moderation/dossiers/:dossierIdentifier", Server.handleGetModerationDossier),
+		Route.post("/_flow/v1/rooms/:roomIdentifier/moderation/dossiers/:dossierIdentifier/resolve", Server.handleResolveModerationDossier),
+		Route.post("/_flow/v1/rooms/:roomIdentifier/moderation/dossiers/:dossierIdentifier/dismiss", Server.handleDismissModerationDossier),
+		Route.post("/_flow/v1/rooms/:roomIdentifier/moderation/dossiers/:dossierIdentifier/reopen", Server.handleReopenModerationDossier),
+		Route.post("/_flow/v1/rooms/:roomIdentifier/moderation/dossiers/:dossierIdentifier/notes", Server.handleAddModerationNote),
+		Route.get("/_flow/v1/spaces/:spaceIdentifier/moderation", Server.handleGetSpaceModerationOverview),
+		Route.get("/_flow/v1/spaces/:spaceIdentifier/moderation/dossiers", Server.handleGetSpaceModerationDossiers),
 		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/messages", Server.handleMessages),
 		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/context/:eventIdentifier", Server.handleContext),
 		Route.get("/_matrix/client/v3/rooms/:roomIdentifier/event/:eventIdentifier", Server.handleGetEvent),
@@ -318,7 +332,16 @@ export class Server extends BaseComponent {
 			deviceDisplayName
 		}, logger);
 
-		Presence.set(user.userIdentifier, "online", Presence.get(user.userIdentifier)?.status_msg ?? null, true);
+		const previousPresence = Presence.get(user.userIdentifier);
+		Presence.set(
+			user.userIdentifier,
+			"online",
+			previousPresence?.status_msg ?? null,
+			true,
+			true,
+			previousPresence?.flow_status ?? null,
+			false
+		);
 
 		return Response.json({
 			user_id: user.userIdentifier,
@@ -576,7 +599,21 @@ export class Server extends BaseComponent {
 			errcode: ErrorCode.InvalidParameter
 		});
 
-		Presence.set(client.userIdentifier, presence, statusMessage, presence === "online");
+		const current = Presence.get(client.userIdentifier);
+		const hasFlowStatus = Object.hasOwn(body, "fr.wixonic.flow.status");
+		const hasFlowAfk = Object.hasOwn(body, "fr.wixonic.flow.afk");
+		const flowStatus = hasFlowStatus
+			? Presence.validateFlowStatus(body["fr.wixonic.flow.status"])
+			: current?.flow_status ?? null;
+		const rawFlowAfk = body["fr.wixonic.flow.afk"];
+
+		if (rawFlowAfk !== undefined && typeof rawFlowAfk !== "boolean") throw new ErrorResponse("The fr.wixonic.flow.afk field must be a boolean.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		const flowAfk = hasFlowAfk ? rawFlowAfk === true : Number(current?.flow_afk) === 1;
+
+		Presence.set(client.userIdentifier, presence, statusMessage, presence === "online", true, flowStatus, flowAfk);
 
 		return Response.json({});
 	};
@@ -603,7 +640,10 @@ export class Server extends BaseComponent {
 
 		Server.revokeDevices(client.userIdentifier, [client.deviceIdentifier]);
 
-		if (!Server.hasActiveSessions(client.userIdentifier)) Presence.set(client.userIdentifier, "offline", Presence.get(client.userIdentifier)?.status_msg ?? null, false);
+		if (!Server.hasActiveSessions(client.userIdentifier)) {
+			const current = Presence.get(client.userIdentifier);
+			Presence.set(client.userIdentifier, "offline", current?.status_msg ?? null, false, true, current?.flow_status ?? null, false);
+		}
 
 		return Response.json({});
 	};
@@ -611,7 +651,8 @@ export class Server extends BaseComponent {
 	private static handleLogoutAll(logger: Logger, server: Server, request: HomeserverRequest): Response {
 		const client = Client.require(request);
 
-		Presence.set(client.userIdentifier, "offline", Presence.get(client.userIdentifier)?.status_msg ?? null, false);
+		const current = Presence.get(client.userIdentifier);
+		Presence.set(client.userIdentifier, "offline", current?.status_msg ?? null, false, true, current?.flow_status ?? null, false);
 		Server.revokeDevices(client.userIdentifier, Device.list(client.userIdentifier).map((device) => device.deviceIdentifier));
 
 		return Response.json({});
@@ -802,6 +843,50 @@ export class Server extends BaseComponent {
 
 		return Response.json({
 			joined_rooms: server.synchronizer.getJoinedRoomIdentifiers(client.userIdentifier)
+		});
+	};
+
+	private static async handleCreateOpenIdToken(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+
+		Server.requireOwnUser(client, parameters.userIdentifier ?? "");
+		await readJsonObject(request, true);
+
+		return Response.json({
+			access_token: OpenIdToken.issue(client.userIdentifier),
+			token_type: "Bearer",
+			matrix_server_name: configuration.server.name,
+			expires_in: Math.floor(OPENID_TOKEN_TTL_MILLISECONDS / 1000)
+		});
+	};
+
+	private static handleOpenIdUserInfo(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		const url = new URL(request.url);
+		let accessToken = url.searchParams.get("access_token");
+		const authorization = request.headers.get("authorization");
+
+		if (!accessToken && authorization) {
+			const match = /^Bearer\s+(\S+)$/i.exec(authorization.trim());
+
+			if (match?.[1]) accessToken = match[1];
+		}
+
+		if (!accessToken) throw new ErrorResponse("Missing access_token.", {
+			errcode: ErrorCode.MissingToken,
+			status: HTTPCode.Unauthorized.Status,
+			statusText: HTTPCode.Unauthorized.StatusText
+		});
+
+		const userIdentifier = OpenIdToken.resolve(accessToken);
+
+		if (!userIdentifier) throw new ErrorResponse("Unknown or expired OpenID token.", {
+			errcode: ErrorCode.UnknownToken,
+			status: HTTPCode.Unauthorized.Status,
+			statusText: HTTPCode.Unauthorized.StatusText
+		});
+
+		return Response.json({
+			sub: userIdentifier
 		});
 	};
 
@@ -1091,23 +1176,11 @@ export class Server extends BaseComponent {
 	};
 
 	private static async readForm(request: HomeserverRequest): Promise<URLSearchParams> {
-		const text = await request.text();
-
-		if (Buffer.byteLength(text, "utf8") > configuration.request.maximumBodyBytes) throw new ErrorResponse("Request body is too large.", {
-			errcode: ErrorCode.TooLarge
-		});
-
-		return new URLSearchParams(text);
+		return new URLSearchParams(await readLimitedText(request, configuration.request.maximumBodyBytes));
 	};
 
 	private static async readRendezvousPayload(request: HomeserverRequest): Promise<string> {
-		const contentLength = request.headers.get("content-length");
-
-		if (contentLength !== null && Number(contentLength) > configuration.oauth.rendezvousMaximumPayloadBytes) throw new ErrorResponse("Rendezvous payload is too large.", {
-			errcode: ErrorCode.TooLarge
-		});
-
-		return request.text();
+		return readLimitedText(request, configuration.oauth.rendezvousMaximumPayloadBytes, "Rendezvous payload is too large.");
 	};
 
 	private static handleAuthMetadata(): Response {
@@ -1918,6 +1991,88 @@ export class Server extends BaseComponent {
 		return Response.json({
 			event_id: result.eventIdentifier
 		});
+	};
+
+	private static async handleReportEvent(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		Server.requireJoinedRoom(client, room);
+
+		const body = await readJsonObject(request, true);
+		Moderation.report(room, client.userIdentifier, parameters.eventIdentifier ?? "", body);
+
+		return Response.json({});
+	};
+
+	private static handleGetModerationOverview(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		return Response.json(Moderation.overview(room, client.userIdentifier));
+	};
+
+	private static handleGetModerationDossiers(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const url = new URL(request.url);
+
+		return Response.json(Moderation.listDossiers(room, client.userIdentifier, url.searchParams.get("status")));
+	};
+
+	private static handleGetModerationDossier(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		return Response.json(Moderation.dossier(room, client.userIdentifier, parameters.dossierIdentifier ?? ""));
+	};
+
+	private static async handleResolveModerationDossier(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const body = await readJsonObject(request);
+		const result = await roomQueue.run(room.roomIdentifier, () =>
+			Moderation.resolve(room, client.userIdentifier, parameters.dossierIdentifier ?? "", body)
+		);
+
+		return Response.json(result);
+	};
+
+	private static handleDismissModerationDossier(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		return Response.json(Moderation.dismiss(room, client.userIdentifier, parameters.dossierIdentifier ?? ""));
+	};
+
+	private static handleReopenModerationDossier(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+
+		return Response.json(Moderation.reopen(room, client.userIdentifier, parameters.dossierIdentifier ?? ""));
+	};
+
+	private static async handleAddModerationNote(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const room = Server.readRoom(parameters);
+		const body = await readJsonObject(request);
+
+		return Response.json(Moderation.addNote(room, client.userIdentifier, parameters.dossierIdentifier ?? "", body));
+	};
+
+	private static async handleGetSpaceModerationOverview(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const space = Room.require(parameters.spaceIdentifier ?? "");
+
+		return Response.json(Moderation.spaceOverview(space, client.userIdentifier));
+	};
+
+	private static async handleGetSpaceModerationDossiers(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {
+		const client = Client.require(request);
+		const space = Room.require(parameters.spaceIdentifier ?? "");
+		const url = new URL(request.url);
+
+		return Response.json(Moderation.spaceDossiers(space, client.userIdentifier, url.searchParams.get("status")));
 	};
 
 	private static async handleMessages(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Promise<Response> {

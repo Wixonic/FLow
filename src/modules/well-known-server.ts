@@ -1,10 +1,10 @@
 import type { Handler } from "../../../Server/src/main.ts";
-import { config } from "../../../Server/src/config.ts";
+import { configuration } from "../config.ts";
 
-const federationServerName = config.isDevEnvironment ? "localhost:3073" : "api.flow.wixonic.fr:443";
+const federationServerName = configuration.development ? configuration.homeserver.domain : `${configuration.homeserver.domain}:443`;
 
 export const handler: Handler = {
-	domain: config.isDevEnvironment ? "localhost:3073" : "flow.wixonic.fr",
+	domain: configuration.development ? configuration.homeserver.domain : configuration.serverName,
 	origin: "*",
 	path: "/.well-known/matrix/server",
 	handle: () => Response.json({

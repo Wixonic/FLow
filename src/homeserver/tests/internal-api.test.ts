@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 
+import { HttpMatrixProvisioner } from "../../id/provisioner.ts";
+import { InternalClient } from "../../discord/lib/internal.ts";
 import { closeHomeserver, createRoom, registerUser, requestJson } from "./helpers.ts";
 
 const { InternalApi } = await import("../lib/internal-api.ts");
@@ -17,12 +19,49 @@ after(async () => {
 
 const baseUrl = (): string => `http://127.0.0.1:${InternalApi.port}`;
 
+test("shared internal client is compatible with bridge and identity provisioning", async () => {
+	const provisioner = new HttpMatrixProvisioner({ baseUrl: baseUrl(), secret });
+	await provisioner.ensureLocalUser({ localpart: "identityclient", displayName: "Identity Client" });
+	const profile = await requestJson("GET", "/_matrix/client/v3/profile/%40identityclient%3Aflow.test");
+	assert.equal(profile.status, 200);
+	assert.equal(profile.body.displayname, "Identity Client");
+
+	const client = new InternalClient(baseUrl(), secret);
+	assert.equal(await client.health(), true);
+	const ghost = await client.ensureGhost("55555555555", "Shared Client", null);
+	assert.equal(ghost, "@_discord_55555555555:flow.test");
+	const media = await client.uploadMedia(Buffer.from("shared client"), "shared.txt", "text/plain", ghost);
+	assert.match(media.contentUri, /^mxc:\/\/flow\.test\//);
+});
+
+test("FLow ID provisioning refuses a pre-existing password account with 409 and never renames it", async () => {
+	const provisioner = new HttpMatrixProvisioner({ baseUrl: baseUrl(), secret });
+	const victim = await registerUser("provisionvictim");
+
+	await assert.rejects(
+		provisioner.ensureLocalUser({ localpart: victim.localpart, displayName: "Attacker Name" }),
+		(error: any) => error?.status === 409
+	);
+
+	const profile = await requestJson("GET", `/_matrix/client/v3/profile/${encodeURIComponent(victim.userId)}`);
+	assert.equal(profile.status, 200);
+	assert.notEqual(profile.body.displayname, "Attacker Name");
+
+	// A passwordless account created by FLow ID itself stays provisionable and renameable (retries, profile sync).
+	const fresh = await provisioner.ensureLocalUser({ localpart: "provisionfresh", displayName: "Fresh One" });
+	assert.equal(fresh.created, true);
+	const again = await provisioner.ensureLocalUser({ localpart: "provisionfresh", displayName: "Fresh Two" });
+	assert.equal(again.created, false);
+	const renamed = await requestJson("GET", "/_matrix/client/v3/profile/%40provisionfresh%3Aflow.test");
+	assert.equal(renamed.body.displayname, "Fresh Two");
+});
+
 async function signedFetch(pathname: string, init: RequestInit = {}, bodyHashOverride?: Buffer): Promise<Response> {
 	const body = init.body !== undefined ? Buffer.from(init.body as string) : Buffer.alloc(0);
 	const timestamp = String(Date.now());
 	const nonce = randomUUID();
 	const bodyHash = createHash("sha256").update(bodyHashOverride ?? body).digest("hex");
-	const signedPath = pathname.split("?")[0] ?? pathname;
+	const signedPath = pathname;
 	const signature = createHmac("sha256", secret).update(`${init.method ?? "GET"}\n${signedPath}\n${timestamp}\n${nonce}\n${bodyHash}`).digest("hex");
 
 	return fetch(`${baseUrl()}${pathname}`, {
@@ -177,10 +216,18 @@ test("internal API uploads media for a ghost", async () => {
 		method: "POST",
 		headers: { "content-type": "text/plain" },
 		body: "hello media"
-	}, Buffer.alloc(0));
+	});
 	assert.equal(response.status, 200, await response.clone().text().catch(() => ""));
 	const body = await response.json();
 	assert.match(body.content_uri, /^mxc:\/\/flow\.test\//);
+
+	// A signature over different bytes than the uploaded body is refused and stores nothing.
+	const tampered = await signedFetch(pathname, {
+		method: "POST",
+		headers: { "content-type": "text/plain" },
+		body: "hello media"
+	}, Buffer.from("tampered body"));
+	assert.equal(tampered.status, 401);
 });
 
 test("internal API sets ghost presence and refuses humans", async () => {

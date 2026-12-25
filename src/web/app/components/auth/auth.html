@@ -1,8 +1,11 @@
 <div class="auth">
 
+	<div class="auth-drag" data-tauri-drag-region></div>
+
 	<form class="auth-card auth-box" id="auth-form" novalidate>
 
 		<div class="auth-heading">
+			<img class="auth-logo" src="/app/assets/logo.svg" alt="" />
 			<div class="auth-brand">FLow</div>
 			<h2 class="auth-title" id="auth-title">Sign in to your homeserver</h2>
 		</div>
@@ -29,7 +32,7 @@
 				</label>
 			</div>
 
-			<input class="auth-text-input auth-custom-input" id="auth-homeserver-custom" name="homeserverCustom" type="text" placeholder="example.org" spellcheck="false" hidden />
+			<input class="auth-text-input auth-custom-input" id="auth-homeserver-custom" name="homeserverCustom" type="text" placeholder="example.org" aria-label="Homeserver address" spellcheck="false" hidden />
 		</div>
 
 		<label class="auth-field">

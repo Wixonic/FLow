@@ -27,6 +27,15 @@
 	overflow-y: auto;
 }
 
+/* The sign-in screen covers the titlebar: keep the desktop window movable. */
+.flow-app .auth-drag {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	height: var(--titlebar-height);
+}
+
 .flow-app .auth-card {
 	position: relative;
 	z-index: 1;
@@ -52,6 +61,12 @@
 
 .flow-app .auth-heading {
 	text-align: center;
+}
+
+.flow-app .auth-logo {
+	width: 2.5rem;
+	height: 2.5rem;
+	margin-bottom: 0.5rem;
 }
 
 .flow-app .auth-brand {

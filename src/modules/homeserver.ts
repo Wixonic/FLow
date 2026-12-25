@@ -1,10 +1,32 @@
-import type { Handler } from "../../../Server/src/main.ts";
-import { config } from "../../../Server/src/config.ts";
+import type { Handler, Service } from "../../../Server/src/main.ts";
 
-import { server } from "../homeserver/main.ts";
+import { configuration } from "../config.ts";
+import type { HomeserverService } from "../homeserver/main.ts";
+
+let homeserver: HomeserverService | undefined;
+let ready = false;
 
 export const handler: Handler = {
-	domain: config.isDevEnvironment ? "localhost:3073" : "api.flow.wixonic.fr",
+	domain: configuration.homeserver.domain,
 	origin: "*",
-	handle: server.handle.bind(server)
+	handle: (logger, request) => ready && homeserver ? homeserver.server.handle(logger, request) : new Response("Homeserver is starting.", { status: 503 })
+};
+
+export const service: Service = {
+	name: "FLow Core",
+	order: configuration.services.homeserverOrder,
+	required: true,
+	start: async () => {
+		homeserver = (await import("../homeserver/main.ts")).homeserver;
+		await homeserver.start();
+		ready = true;
+	},
+	stop: () => {
+		ready = false;
+		return homeserver?.stop();
+	},
+	close: () => {
+		homeserver?.close();
+		homeserver = undefined;
+	}
 };

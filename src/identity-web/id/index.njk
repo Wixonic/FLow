@@ -1,0 +1,185 @@
+---
+layout: main.njk
+product: flow
+title: FLow ID
+description: Sign in to FLow ID.
+styles:
+- /id/auth.css
+scripts:
+- /id/auth.js
+---
+
+<div class="flow-id auth-page" id="flow-id-auth">
+	{% include "./icons.html" %}
+
+	<div class="auth-stage">
+
+		<!-- Sign in -->
+		<form class="auth-card is-active" data-auth-panel="signin" id="signin-form" novalidate>
+			<div class="auth-brandrow">
+				<img class="flow-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="wordmark">FLow</span>
+			</div>
+			<h3>Welcome back</h3>
+
+			<div class="oauth-stack">
+				<button type="button" class="oauth-btn" data-oauth="discord">
+					<svg class="brand-ic discord" aria-hidden="true"><use href="#b-discord"/></svg>
+					Continue with Discord
+				</button>
+				<button type="button" class="oauth-btn" data-oauth="github">
+					<svg class="brand-ic github" aria-hidden="true"><use href="#b-github"/></svg>
+					Continue with GitHub
+				</button>
+			</div>
+
+			<div class="auth-or">or with email</div>
+
+			<div class="auth-error" data-auth-error role="alert" hidden></div>
+			<div class="auth-notice" data-auth-notice role="status" hidden></div>
+
+			<label class="field">
+				<span class="field-label">Email</span>
+				<input class="inp" name="email" type="email" autocomplete="email" required />
+			</label>
+			<div class="field">
+				<span class="field-label field-label-row">
+					<label for="signin-password">Password</label>
+					<button type="button" class="field-aside" data-auth-jump="forgot">Forgot password?</button>
+				</span>
+				<input class="inp" id="signin-password" name="password" type="password" autocomplete="current-password" required />
+			</div>
+
+			<button class="btn primary auth-primary" type="submit">Sign in</button>
+			<button class="auth-switch" type="button" data-auth-jump="signup">Create an account</button>
+		</form>
+
+		<!-- Sign up -->
+		<form class="auth-card" data-auth-panel="signup" id="signup-form" novalidate>
+			<div class="auth-brandrow">
+				<img class="flow-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="wordmark">FLow</span>
+			</div>
+			<h3>Create an account</h3>
+
+			<div class="oauth-stack">
+				<button type="button" class="oauth-btn" data-oauth="discord">
+					<svg class="brand-ic discord" aria-hidden="true"><use href="#b-discord"/></svg>
+					Continue with Discord
+				</button>
+				<button type="button" class="oauth-btn" data-oauth="github">
+					<svg class="brand-ic github" aria-hidden="true"><use href="#b-github"/></svg>
+					Continue with GitHub
+				</button>
+			</div>
+
+			<div class="auth-or">or with email</div>
+
+			<div class="auth-error" data-auth-error role="alert" hidden></div>
+
+			<label class="field">
+				<span class="field-label">Email</span>
+				<input class="inp" name="email" type="email" autocomplete="email" required />
+			</label>
+			<label class="field">
+				<span class="field-label">Password</span>
+				<input class="inp" name="password" type="password" placeholder="12 characters minimum" autocomplete="new-password" required />
+			</label>
+
+			<button class="btn primary auth-primary" type="submit">Create account</button>
+			<button class="auth-switch" type="button" data-auth-jump="signin">Sign in instead</button>
+		</form>
+
+		<!-- Verify email -->
+		<div class="auth-card narrow" data-auth-panel="verify">
+			<div class="auth-brandrow">
+				<img class="flow-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="wordmark">FLow</span>
+			</div>
+			<div class="auth-mail-ic"><svg class="ic" aria-hidden="true"><use href="#i-mailbox"/></svg></div>
+			<div class="step-kicker">Step 1 of 2</div>
+			<h3>Check your inbox</h3>
+			<p class="auth-sub">We sent a confirmation link to <b data-verify-email></b>.</p>
+			<div class="auth-error" data-auth-error role="alert" hidden></div>
+			<div class="verify-actions">
+				<button type="button" class="btn sm" data-resend disabled>Resend in 1:00</button>
+				<button type="button" class="btn sm quiet" data-auth-jump="signup">Change email</button>
+			</div>
+		</div>
+
+		<!-- Choose handle -->
+		<form class="auth-card" data-auth-panel="handle" id="handle-form" novalidate>
+			<div class="auth-brandrow">
+				<img class="flow-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="wordmark">FLow</span>
+			</div>
+			<div class="verified-pill" data-verified-pill hidden>
+				<svg class="brand-ic" aria-hidden="true"><use href="#b-github" data-verified-icon/></svg>
+				<span class="txt"><b data-verified-email></b></span>
+				<svg class="ic sm ok-ic" aria-hidden="true"><use href="#i-check-circle"/></svg>
+			</div>
+			<div class="step-kicker" data-handle-kicker>Step 2 of 2</div>
+			<h3>Choose your handle</h3>
+			<div class="auth-error" data-auth-error role="alert" hidden></div>
+			<label class="handle-box">
+				<span class="at">@</span>
+				<input type="text" data-handle-input aria-label="Handle" spellcheck="false" autocomplete="off" maxlength="30" autocapitalize="none" />
+				<span class="handle-check" data-handle-check hidden></span>
+			</label>
+			<button type="submit" class="btn primary auth-primary" data-handle-submit disabled>Claim handle</button>
+		</form>
+
+		<!-- Forgot password -->
+		<form class="auth-card" data-auth-panel="forgot" id="forgot-form" novalidate>
+			<div class="auth-brandrow">
+				<img class="flow-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="wordmark">FLow</span>
+			</div>
+			<h3>Forgot your password?</h3>
+			<p class="auth-sub">Enter your email and we will send you a reset link.</p>
+			<div class="auth-error" data-auth-error role="alert" hidden></div>
+			<div class="auth-notice" data-forgot-notice role="status" hidden></div>
+			<label class="field">
+				<span class="field-label">Email</span>
+				<input class="inp" name="email" type="email" autocomplete="email" required />
+			</label>
+			<button class="btn primary auth-primary" type="submit">Send reset link</button>
+			<button class="auth-switch" type="button" data-auth-jump="signin">Back to sign in</button>
+		</form>
+
+		<!-- Reset password -->
+		<form class="auth-card" data-auth-panel="reset" id="reset-form" novalidate>
+			<div class="auth-brandrow">
+				<img class="flow-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="wordmark">FLow</span>
+			</div>
+			<h3>Choose a new password</h3>
+			<p class="auth-sub">Pick a new password for your FLow ID.</p>
+			<div class="auth-error" data-auth-error role="alert" hidden></div>
+			<label class="field">
+				<span class="field-label">New password</span>
+				<input class="inp" name="password" type="password" placeholder="12 characters minimum" autocomplete="new-password" required />
+			</label>
+			<button class="btn primary auth-primary" type="submit">Save password</button>
+			<button class="auth-switch" type="button" data-auth-jump="signin">Back to sign in</button>
+		</form>
+
+		<!-- OIDC consent -->
+		<div class="auth-card" data-auth-panel="consent">
+			<div class="auth-brandrow">
+				<img class="flow-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="wordmark">FLow</span>
+			</div>
+			<div class="step-kicker">Authorize</div>
+			<h3 data-consent-title>Authorize this app</h3>
+			<p class="auth-sub">Use your FLow ID with <b data-consent-client>this application</b>.</p>
+			<div class="auth-consent-list" data-consent-scopes></div>
+			<div class="auth-error" data-auth-error role="alert" hidden></div>
+			<div class="auth-consent-actions">
+				<button type="button" class="btn" data-consent-decision="deny">Deny</button>
+				<button type="button" class="btn primary" data-consent-decision="allow">Allow</button>
+			</div>
+		</div>
+
+	</div>
+</div>

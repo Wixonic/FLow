@@ -16,9 +16,7 @@ const configureCacheForSession = (session) => configureMediaCache({
 	onEncryptionNeeded: () => void maybeShowEncryptionPopup(mediaCache)
 });
 
-addEventListener("DOMContentLoaded", async () => {
-	const container = document.getElementById("app");
-
+const start = async (container) => {
 	const handleLogout = async (client) => {
 		store.stop();
 		await logout(client);
@@ -26,8 +24,10 @@ addEventListener("DOMContentLoaded", async () => {
 	};
 
 	const showAuth = (session) => {
-		renderAuth(container, {
+		let cleanupAuth = null;
+		cleanupAuth = renderAuth(container, {
 			onSuccess: async ({ client, session: nextSession }) => {
+				cleanupAuth?.();
 				await configureCacheForSession(nextSession);
 				attachVerificationListeners(client);
 				renderApp(container, { client, session: nextSession, onLogout: handleLogout });
@@ -54,4 +54,43 @@ addEventListener("DOMContentLoaded", async () => {
 		if (error?.httpStatus === 401 || error?.status === 401) clearSession();
 		showAuth(session);
 	}
+};
+
+// Two tabs share one device id, one crypto store and one sync stream, so the second tab used to fail its session restore and fall back to the login screen. Elect a single leader tab with the Web Locks API: followers wait for the lock and reload to take over when the leader closes.
+const LEADER_LOCK = "flow-web-leader";
+
+const showAlreadyOpen = (container) => {
+	container.innerHTML = "";
+	const notice = document.createElement("div");
+	notice.style.cssText = "display:flex;align-items:center;justify-content:center;min-height:100vh;padding:2rem;text-align:center;";
+	notice.textContent = "FLow is already open in another tab. Close that tab to use this one.";
+	container.append(notice);
+};
+
+addEventListener("DOMContentLoaded", async () => {
+	const container = document.getElementById("app");
+	if (!container || !("locks" in navigator)) {
+		if (container) await start(container);
+		return;
+	}
+
+	let leader = false;
+	await navigator.locks.request(LEADER_LOCK, { ifAvailable: true }, async (lock) => {
+		if (lock === null) return;
+		leader = true;
+		try {
+			await start(container);
+		} catch (error) {
+			console.error("flow: startup failed", error);
+		}
+		await new Promise(() => { });
+	});
+
+	if (leader) return;
+
+	showAlreadyOpen(container);
+	await navigator.locks.request(LEADER_LOCK, async () => {
+		location.reload();
+		await new Promise(() => { });
+	});
 });

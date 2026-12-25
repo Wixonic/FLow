@@ -1,6 +1,8 @@
-import { mkdirSync } from "node:fs";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+
+import { SqliteDatabase } from "../../shared/database.ts";
+import { bridgeConfiguration } from "../config.ts";
 
 export interface PairingCodeRow {
 	code_hash: string;
@@ -45,15 +47,48 @@ export interface GhostRow {
 	avatar_url: string | null;
 }
 
-export class BridgeDatabase {
-	readonly connection: DatabaseSync;
+export interface PendingMatrixEvent {
+	sequence: number;
+	event_id: string;
+	room_id: string;
+	event_json: string;
+	signature: string | null;
+	attempts: number;
+	next_attempt_at: number;
+}
 
-	constructor(storageDirectory: string) {
-		mkdirSync(storageDirectory, { recursive: true });
-		this.connection = new DatabaseSync(path.join(storageDirectory, "bridge.sqlite"));
-		this.connection.exec("PRAGMA journal_mode = WAL;");
-		this.connection.exec("PRAGMA foreign_keys = ON;");
-		this.connection.exec("PRAGMA busy_timeout = 5000;");
+export interface MatrixMessagePart {
+	discord_message_id: string;
+	discord_channel_id: string;
+	delivery_kind: "webhook" | "bot";
+}
+
+export interface MatrixMessageDelivery {
+	discordChannelId: string;
+	deliveryKind: "webhook" | "bot";
+	username: string;
+	botPrefix: string;
+	bodies: string[];
+	replyQuote: string;
+	replyMessageId: string | undefined;
+	containsRoomPing: boolean;
+}
+
+export class BridgeDatabase extends SqliteDatabase {
+	private readonly integritySecret: string;
+
+	constructor(storageDirectory: string, integritySecret = "") {
+		super(storageDirectory === ":memory:" ? storageDirectory : path.join(storageDirectory, "bridge.sqlite"));
+		this.integritySecret = integritySecret;
+		try {
+			this.initialize();
+		} catch (error) {
+			this.close();
+			throw error;
+		}
+	}
+
+	private initialize(): void {
 		this.connection.exec(`
 			CREATE TABLE IF NOT EXISTS pairing_codes (
 				code_hash TEXT PRIMARY KEY,
@@ -116,10 +151,64 @@ export class BridgeDatabase {
 			CREATE INDEX IF NOT EXISTS messages_matrix_event ON messages (matrix_event_id);
 			CREATE INDEX IF NOT EXISTS pairing_codes_expires ON pairing_codes (expires_at);
 		`);
+		this.migrate();
 	}
 
-	close(): void {
-		this.connection.close();
+	private migrate(): void {
+		this.connection.exec("CREATE TABLE IF NOT EXISTS bridge_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);");
+		const applied = this.connection.prepare("SELECT 1 FROM bridge_migrations WHERE version = 1").get();
+
+		if (!applied) this.transaction(() => {
+			this.connection.exec(`
+				CREATE TABLE bridge_direct_rooms (
+					matrix_user_id TEXT NOT NULL,
+					room_id TEXT NOT NULL,
+					PRIMARY KEY (matrix_user_id, room_id)
+				);
+				CREATE INDEX bridge_direct_rooms_room ON bridge_direct_rooms (room_id);
+				INSERT INTO bridge_direct_rooms (matrix_user_id, room_id) SELECT matrix_user_id, room_id FROM direct_rooms;
+
+				CREATE TABLE pending_matrix_events (
+					sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+					event_id TEXT NOT NULL UNIQUE,
+					room_id TEXT NOT NULL,
+					event_json TEXT NOT NULL,
+					attempts INTEGER NOT NULL DEFAULT 0,
+					next_attempt_at INTEGER NOT NULL DEFAULT 0,
+					last_error TEXT,
+					created_at INTEGER NOT NULL
+				);
+				CREATE INDEX pending_matrix_events_room ON pending_matrix_events (room_id, sequence);
+			`);
+			this.connection.prepare("INSERT INTO bridge_migrations (version, applied_at) VALUES (1, ?)").run(Date.now());
+		});
+
+		const partsMigration = this.connection.prepare("SELECT 1 FROM bridge_migrations WHERE version = 2").get();
+		if (!partsMigration) this.transaction(() => {
+			this.connection.exec(`
+				CREATE TABLE matrix_message_parts (
+					event_id TEXT NOT NULL,
+					part_index INTEGER NOT NULL,
+					discord_message_id TEXT NOT NULL,
+					discord_channel_id TEXT NOT NULL,
+					delivery_kind TEXT NOT NULL CHECK (delivery_kind IN ('webhook', 'bot')),
+					PRIMARY KEY (event_id, part_index)
+				);
+			`);
+			this.connection.prepare("INSERT INTO bridge_migrations (version, applied_at) VALUES (2, ?)").run(Date.now());
+		});
+
+		const deliveryMigration = this.connection.prepare("SELECT 1 FROM bridge_migrations WHERE version = 3").get();
+		if (!deliveryMigration) this.transaction(() => {
+			this.connection.exec("ALTER TABLE pending_matrix_events ADD COLUMN delivery_json TEXT;");
+			this.connection.prepare("INSERT INTO bridge_migrations (version, applied_at) VALUES (3, ?)").run(Date.now());
+		});
+
+		const signatureMigration = this.connection.prepare("SELECT 1 FROM bridge_migrations WHERE version = 4").get();
+		if (!signatureMigration) this.transaction(() => {
+			this.connection.exec("ALTER TABLE pending_matrix_events ADD COLUMN signature TEXT;");
+			this.connection.prepare("INSERT INTO bridge_migrations (version, applied_at) VALUES (4, ?)").run(Date.now());
+		});
 	}
 
 	// Pairing codes
@@ -198,6 +287,31 @@ export class BridgeDatabase {
 		return this.connection.prepare("SELECT * FROM messages WHERE matrix_event_id = ?").get(matrixEventId) as unknown as MessageLink | undefined;
 	}
 
+	getMatrixMessagePart(eventId: string, partIndex: number): MatrixMessagePart | undefined {
+		return this.connection.prepare("SELECT discord_message_id, discord_channel_id, delivery_kind FROM matrix_message_parts WHERE event_id = ? AND part_index = ?").get(eventId, partIndex) as unknown as MatrixMessagePart | undefined;
+	}
+
+	getMatrixMessageDelivery(eventId: string): MatrixMessageDelivery | undefined {
+		const row = this.connection.prepare("SELECT delivery_json FROM pending_matrix_events WHERE event_id = ?").get(eventId) as { delivery_json: string | null } | undefined;
+		return row?.delivery_json ? JSON.parse(row.delivery_json) as MatrixMessageDelivery : undefined;
+	}
+
+	saveMatrixMessageDelivery(eventId: string, delivery: MatrixMessageDelivery): void {
+		const result = this.connection.prepare("UPDATE pending_matrix_events SET delivery_json = ? WHERE event_id = ?").run(JSON.stringify(delivery), eventId);
+		if (result.changes !== 1) throw new Error("Cannot save a delivery plan without a pending Matrix event.");
+	}
+
+	rememberMatrixMessagePart(eventId: string, partIndex: number, messageId: string, channelId: string, deliveryKind: "webhook" | "bot"): void {
+		this.connection.prepare("INSERT INTO matrix_message_parts (event_id, part_index, discord_message_id, discord_channel_id, delivery_kind) VALUES (?, ?, ?, ?, ?)").run(eventId, partIndex, messageId, channelId, deliveryKind);
+	}
+
+	completeMatrixMessage(row: Omit<MessageLink, "created_at">): void {
+		this.transaction(() => {
+			this.rememberMessage(row);
+			this.connection.prepare("DELETE FROM matrix_message_parts WHERE event_id = ?").run(row.matrix_event_id);
+		});
+	}
+
 	deleteMessage(discordMessageId: string): void {
 		this.connection.prepare("DELETE FROM messages WHERE discord_message_id = ?").run(discordMessageId);
 	}
@@ -226,21 +340,67 @@ export class BridgeDatabase {
 
 	// Direct rooms with @system
 
-	getDirectRoom(matrixUserId: string): string | undefined {
-		const row = this.connection.prepare("SELECT room_id FROM direct_rooms WHERE matrix_user_id = ?").get(matrixUserId) as unknown as { room_id: string } | undefined;
-		return row?.room_id;
-	}
-
-	setDirectRoom(matrixUserId: string, roomId: string): void {
-		this.connection.prepare(`
-			INSERT INTO direct_rooms (matrix_user_id, room_id) VALUES (?, ?)
-			ON CONFLICT (matrix_user_id) DO UPDATE SET room_id = excluded.room_id
-		`).run(matrixUserId, roomId);
+	replaceDirectRooms(rooms: Array<{ userId: string; roomId: string }>): void {
+		this.connection.exec("DELETE FROM bridge_direct_rooms");
+		const insert = this.connection.prepare("INSERT OR IGNORE INTO bridge_direct_rooms (matrix_user_id, room_id) VALUES (?, ?)");
+		for (const room of rooms) insert.run(room.userId, room.roomId);
 	}
 
 	hasDirectRoom(roomId: string): boolean {
-		const row = this.connection.prepare("SELECT 1 AS found FROM direct_rooms WHERE room_id = ? LIMIT 1").get(roomId) as unknown as { found: number } | undefined;
+		const row = this.connection.prepare("SELECT 1 AS found FROM bridge_direct_rooms WHERE room_id = ? LIMIT 1").get(roomId) as unknown as { found: number } | undefined;
 		return row !== undefined;
+	}
+
+	private pendingSignature(eventId: string, roomId: string, eventJson: string): string | null {
+		if (this.integritySecret === "") return null;
+		return createHmac("sha256", this.integritySecret).update(`v1\n${eventId}\n${roomId}\n${eventJson}`).digest("hex");
+	}
+
+	// Verifies a queued row before relay: signed rows must match their HMAC, legacy unsigned
+	// rows are signed on first read (upgrade path), and no-secret deployments skip the check.
+	authenticatePendingMatrixEvent(item: PendingMatrixEvent): boolean {
+		if (this.integritySecret === "") return true;
+		const expected = this.pendingSignature(item.event_id, item.room_id, item.event_json);
+		if (expected === null) return true;
+		if (item.signature === null) {
+			this.connection.prepare("UPDATE pending_matrix_events SET signature = ? WHERE event_id = ?").run(expected, item.event_id);
+			return true;
+		}
+		const expectedBuffer = Buffer.from(expected, "utf8");
+		const signatureBuffer = Buffer.from(item.signature, "utf8");
+		return expectedBuffer.length === signatureBuffer.length && timingSafeEqual(expectedBuffer, signatureBuffer);
+	}
+
+	queueMatrixEvent(roomId: string, eventId: string, event: unknown): void {
+		const eventJson = JSON.stringify(event);
+		this.connection.prepare(`
+			INSERT INTO pending_matrix_events (event_id, room_id, event_json, signature, created_at)
+			SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM processed_events WHERE event_id = ?)
+			ON CONFLICT (event_id) DO NOTHING
+		`).run(eventId, roomId, eventJson, this.pendingSignature(eventId, roomId, eventJson), Date.now(), eventId);
+	}
+
+	pendingMatrixEvents(now: number = Date.now()): PendingMatrixEvent[] {
+		return this.connection.prepare(`
+			SELECT pending.sequence, pending.event_id, pending.room_id, pending.event_json, pending.signature, pending.attempts, pending.next_attempt_at
+			FROM pending_matrix_events AS pending
+			WHERE pending.next_attempt_at <= ? AND NOT EXISTS (
+				SELECT 1 FROM pending_matrix_events AS previous WHERE previous.room_id = pending.room_id AND previous.sequence < pending.sequence
+			)
+			ORDER BY pending.sequence ASC LIMIT ?
+		`).all(now, bridgeConfiguration.sync.maximumPendingEventsPerBatch) as unknown as PendingMatrixEvent[];
+	}
+
+	completeMatrixEvent(eventId: string): void {
+		this.transaction(() => {
+			this.markProcessedEvent(eventId);
+			this.connection.prepare("DELETE FROM matrix_message_parts WHERE event_id = ?").run(eventId);
+			this.connection.prepare("DELETE FROM pending_matrix_events WHERE event_id = ?").run(eventId);
+		});
+	}
+
+	deferMatrixEvent(eventId: string, nextAttemptAt: number, error: string): void {
+		this.connection.prepare("UPDATE pending_matrix_events SET attempts = attempts + 1, next_attempt_at = ?, last_error = ? WHERE event_id = ?").run(nextAttemptAt, error, eventId);
 	}
 
 	// Persisted bridge state (currently the @system /sync token)
@@ -276,7 +436,7 @@ export class BridgeDatabase {
 		`).run(eventId, Date.now());
 	}
 
-	pruneProcessedEvents(maximumAgeMilliseconds = 30 * 24 * 60 * 60_000): void {
+	pruneProcessedEvents(maximumAgeMilliseconds = bridgeConfiguration.sync.processedEventRetentionMilliseconds): void {
 		this.connection.prepare("DELETE FROM processed_events WHERE created_at <= ?").run(Date.now() - maximumAgeMilliseconds);
 	}
 };

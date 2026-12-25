@@ -45,7 +45,56 @@ export const initialsOf = (name, fallbackId = "") => {
 // (including a missing User) renders as offline, like the mock default.
 export const presenceOf = (presence) => (presence === "online" || presence === "unavailable" ? presence : "offline");
 
+// FLow presence keeps the chosen status and the automatic AFK marker in
+// namespaced fields on the m.presence content. Non-FLow servers omit
+// them, in which case we simply render the standard Matrix state.
+export const userPresenceOf = (user) => {
+	const base = presenceOf(user?.presence);
+	if (base === "offline") return "offline";
+
+	let content = null;
+	try {
+		content = user?.events?.presence?.getContent?.() ?? null;
+	} catch {
+		content = null;
+	}
+	if (!content) return base;
+
+	if (content["fr.wixonic.flow.afk"] === true) return "unavailable";
+
+	const flowStatus = content["fr.wixonic.flow.status"];
+	if (flowStatus === "dnd") return "dnd";
+	if (flowStatus === "idle") return "unavailable";
+	if (flowStatus === "invisible") return "offline";
+
+	return base;
+};
+
 export const isGhost = (userId) => localpartOf(userId).startsWith("_discord_");
+
+// A room mirrored from a Discord channel: the bridge always writes through
+// @_discord_* ghosts. The room list and header swap the # for the gray mark.
+const bridgedRoomCache = new Map();
+
+const isBridgedRoom = (room) => {
+	try {
+		const events = room?.getLiveTimeline?.().getEvents?.() ?? [];
+		const cacheKey = `${events.length}:${events.at(-1)?.getId?.() ?? ""}`;
+		const cached = bridgedRoomCache.get(room.roomId);
+		if (cached && cached.key === cacheKey) return cached.result;
+		let result = false;
+		for (const event of events) {
+			if (event?.getType?.() === "m.room.message" && isGhost(event.getSender?.() ?? "")) {
+				result = true;
+				break;
+			}
+		}
+		bridgedRoomCache.set(room.roomId, { key: cacheKey, result });
+		return result;
+	} catch {
+		return false;
+	}
+};
 
 const compareStrings = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -84,7 +133,7 @@ export const versionedThumbnailUrl = (url) => {
 	}
 };
 
-const mxcToHttp = (client, mxcUrl, width = 64, height = 64) => {
+export const mxcToHttp = (client, mxcUrl, width = 64, height = 64) => {
 	if (!mxcUrl) return null;
 	if (!String(mxcUrl).startsWith("mxc://")) return String(mxcUrl);
 	try {
@@ -209,7 +258,7 @@ export const userView = (client, room, userId) => {
 	return {
 		id: userId,
 		name: displayNameOf([member?.rawDisplayName, member?.name, user?.displayName, user?.rawDisplayName], userId),
-		presence: presenceOf(user?.presence),
+		presence: userPresenceOf(user),
 		powerLevel: member?.powerLevel ?? 0,
 		membership: member?.membership ?? null,
 		ghost: isGhost(userId),
@@ -217,7 +266,7 @@ export const userView = (client, room, userId) => {
 	};
 };
 
-const PRESENCE_RANK = { online: 0, unavailable: 1, offline: 2 };
+const PRESENCE_RANK = { online: 0, dnd: 0, unavailable: 1, offline: 2 };
 
 export const memberViews = (client, room) => {
 	if (!room) return [];
@@ -255,6 +304,7 @@ export const roomView = (client, room, peer = null) => {
 		topic,
 		encrypted: stateEvent(room, EVENT_TYPE.roomEncryption, "") !== null || client?.isRoomEncrypted?.(room.roomId) === true,
 		kind: peer ? "dm" : "room",
+		bridged: isBridgedRoom(room),
 		peer,
 		avatarUrl: peer ? null : mxcToHttp(client, avatarMxc),
 		membersCount: room.getJoinedMemberCount?.() ?? 0,
@@ -558,4 +608,10 @@ export const oldestTimeline = (room) => {
 	return cursor;
 };
 
-export const hasEarlierHistory = (room) => oldestTimeline(room)?.getPaginationToken?.(BACKWARD) != null;
+export const hasEarlierHistory = (room) => {
+	const token = oldestTimeline(room)?.getPaginationToken?.(BACKWARD);
+	return typeof token === "string" && token.length > 0;
+};
+
+export const hasRoomCreateEvent = (room) =>
+	timelineChainEvents(room).some((event) => event?.getType?.() === EVENT_TYPE.roomCreate);

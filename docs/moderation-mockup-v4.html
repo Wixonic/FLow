@@ -1,0 +1,1485 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FLow / Modération v4 / ultra minimal</title>
+<style>
+:root {
+	--page: #050506;
+	--line: rgba(255, 255, 255, 0.085);
+	--line-strong: rgba(255, 255, 255, 0.17);
+	--text: #ffffff;
+	--dim: rgba(255, 255, 255, 0.6);
+	--faint: rgba(255, 255, 255, 0.36);
+	--warn: #e4b85c;
+	--green: #5cc973;
+	--red: #e5484d;
+	--mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+	--sans: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.5 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; }
+::selection { background: rgba(255, 255, 255, 0.2); }
+
+/* Page */
+.topbar { position: sticky; top: 0; z-index: 100; display: flex; align-items: center; gap: 14px; padding: 9px 24px; background: rgba(5, 5, 6, 0.92); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.brand-glyph { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 5px; background: #fff; color: #000; font-size: 11.5px; font-weight: 900; }
+.brand-tag { font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+.topnav { margin-left: auto; display: flex; gap: 16px; }
+.topnav a { text-decoration: none; font-size: 11px; color: var(--dim); }
+.topnav a:hover { color: #fff; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 24px 80px; }
+
+.hero { padding: 38px 0 24px; }
+.hero-kicker { font-family: var(--mono); font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
+.hero h1 { margin: 9px 0 9px; font-size: clamp(26px, 3.6vw, 36px); line-height: 1.12; font-weight: 600; letter-spacing: -0.02em; }
+.hero p { margin: 0; max-width: 62ch; font-size: 13px; line-height: 1.65; color: var(--dim); }
+.hero p b { color: #fff; font-weight: 600; }
+
+.section { padding-top: 34px; scroll-margin-top: 58px; }
+.sec-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.sec-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.sec-head p { margin: 0 0 0 auto; font-size: 11.5px; color: var(--faint); max-width: 62ch; }
+.sec-head code, .callout code { font-family: var(--mono); font-size: 10px; color: var(--dim); }
+
+.stage { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #030304; }
+.stage-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 7px 11px; border-bottom: 1px solid var(--line); background: #000; }
+.stage-label { font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+.stage-tools { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; margin-left: auto; }
+.tool-btn { border: 0; background: transparent; padding: 4px 6px; border-radius: 4px; font-size: 10px; color: var(--dim); }
+.tool-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.05); }
+.tool-btn.reset { color: var(--faint); }
+.stage-scroll { padding: 16px; overflow-x: auto; }
+
+/* App shell */
+.mshell { position: relative; min-width: 980px; max-width: 1120px; width: 100%; margin: 0 auto; background: #000; color: #fff; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 9px; overflow: hidden; box-shadow: 0 22px 56px rgba(0, 0, 0, 0.8); font-size: 12px; line-height: 1.45; }
+.mshell * { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.12) transparent; }
+.mshell ::-webkit-scrollbar { width: 5px; }
+.mshell ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.13); border-radius: 3px; }
+.mshell-tb { height: 31px; display: flex; align-items: center; padding: 0 12px; border-bottom: 1px solid var(--line); position: relative; }
+.tb-logo { font-size: 11px; font-weight: 800; letter-spacing: 0.03em; opacity: 0.8; }
+.tb-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 10.5px; color: rgba(255, 255, 255, 0.7); white-space: nowrap; }
+.tb-server { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 8.5px; color: var(--faint); }
+.tb-server::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--green); }
+.mshell-body { display: grid; grid-template-columns: 46px 186px minmax(0, 1fr); height: 660px; min-height: 0; }
+
+.mrail { border-right: 1px solid var(--line); padding: 9px 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.rail-btn { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 5px; border: 0; background: transparent; font-size: 10.5px; font-weight: 600; color: var(--faint); padding: 0; }
+.rail-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.05); }
+.rail-btn.active { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.rail-sep { width: 14px; height: 1px; background: var(--line); margin: 1px 0; }
+.rail-btn.ghost { border: 1px dashed rgba(255, 255, 255, 0.11); font-size: 13px; font-weight: 400; }
+
+.mrooms { border-right: 1px solid var(--line); padding: 10px 7px; min-width: 0; overflow-y: auto; }
+.rooms-h { padding: 4px 8px 5px; font-family: var(--mono); font-size: 7.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
+.rooms-h + .rooms-h { margin-top: 12px; }
+.room-row { display: flex; align-items: center; gap: 7px; height: 25px; padding: 0 8px; border-radius: 4px; color: var(--dim); font-size: 11.5px; cursor: pointer; }
+.room-row:hover { color: #fff; background: rgba(255, 255, 255, 0.03); }
+.room-row.active { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.room-row .hash { font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.room-row .count { margin-left: auto; font-family: var(--mono); font-size: 8px; color: var(--faint); }
+.room-row .mini-ic { margin-left: auto; display: inline-flex; width: 11px; height: 11px; }
+.room-row .mini-ic svg { width: 100%; height: 100%; }
+.room-row .mini-ic.warn { color: var(--warn); }
+.room-row .mini-ic.ok { color: rgba(255, 255, 255, 0.22); }
+
+.mod-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.pane-head { flex: none; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--line); position: relative; white-space: nowrap; }
+.pane-head .hash { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+.pane-head .name { font-size: 12.5px; font-weight: 600; }
+.pane-head .sep { color: var(--faint); font-size: 10px; }
+.pane-head .muted-title { font-size: 11.5px; color: var(--dim); }
+.pane-head .topic { font-size: 10.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; min-width: 0; margin-left: 2px; }
+.pane-head .space-tag { font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; color: var(--faint); }
+.head-right { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+
+.icon-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 5px; background: transparent; color: rgba(255, 255, 255, 0.6); padding: 0; }
+.icon-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.icon-btn svg { width: 16px; height: 16px; display: block; }
+.icon-btn.mod-ic svg { width: 18px; height: 18px; }
+.icon-btn.mod-ic.warning { color: var(--warn); }
+.icon-btn.mod-ic.clear { color: rgba(255, 255, 255, 0.22); }
+.icon-btn.mod-ic.pulse { animation: softPulse 2s ease-out infinite; }
+@keyframes softPulse { 0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.16); } 70% { box-shadow: 0 0 0 5px rgba(255, 255, 255, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); } }
+
+.coach-tip { position: absolute; top: calc(100% + 8px); right: 10px; z-index: 8; padding: 5px 8px; border-radius: 4px; background: #fff; color: #000; font-size: 9.5px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+.coach-tip b { font-family: var(--mono); font-size: 8px; margin-right: 4px; }
+
+.link-btn { border: 0; background: transparent; padding: 4px 1px; font-size: 10.5px; color: var(--dim); white-space: nowrap; }
+.link-btn:hover { color: #fff; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 4px; border: 1px solid var(--line); background: transparent; font-size: 10.5px; font-weight: 600; color: var(--text); white-space: nowrap; }
+.btn:hover { background: rgba(255, 255, 255, 0.05); border-color: var(--line-strong); }
+.btn.primary { background: #fff; border-color: #fff; color: #000; }
+.btn.primary:hover { background: rgba(255, 255, 255, 0.86); }
+.btn.danger { color: #f3a6a8; border-color: rgba(229, 72, 77, 0.4); background: rgba(229, 72, 77, 0.08); }
+.btn.danger:hover { background: rgba(229, 72, 77, 0.16); }
+
+/* Chat */
+.chat-view { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.chat-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 20px 12px; display: flex; flex-direction: column; gap: 16px; }
+.cmsg { display: flex; gap: 10px; position: relative; }
+.avatar { flex: none; display: grid; place-items: center; border-radius: 50%; font-weight: 700; color: #fff; }
+.avatar.sm { width: 23px; height: 23px; font-size: 7.5px; }
+.av-1 { background: #3b3157; } .av-2 { background: #2b4646; } .av-3 { background: #52382b; } .av-4 { background: #2e3d51; }
+.av-5 { background: #4b3045; } .av-6 { background: #3a462a; } .av-7 { background: #53392c; } .av-8 { background: #35404d; }
+.av-9 { background: #2c483b; } .av-mod { background: #343d49; }
+.cmsg .body { min-width: 0; flex: 1; padding-top: 1px; }
+.cmsg .meta { display: flex; align-items: baseline; gap: 6px; font-size: 11px; font-weight: 600; }
+.cmsg .meta time { font-family: var(--mono); font-size: 8px; font-weight: 400; color: var(--faint); }
+.cmsg .txt { margin-top: 2px; font-size: 11.5px; color: rgba(255, 255, 255, 0.74); }
+.cmsg .kebab { position: absolute; right: 0; top: 0; width: 22px; height: 22px; display: grid; place-items: center; border: 0; background: transparent; border-radius: 4px; color: var(--faint); opacity: 0.55; }
+.cmsg:hover .kebab, .cmsg.menu-open .kebab { opacity: 1; color: #fff; background: rgba(255, 255, 255, 0.05); }
+.cmsg .kebab svg { width: 12px; height: 12px; }
+.spam .txt { padding-right: 26px; }
+.msg-menu { position: absolute; top: 24px; right: 24px; z-index: 10; width: 178px; padding: 4px; background: #0a0a0c; border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 14px 32px rgba(0, 0, 0, 0.8); }
+.menu-item { display: flex; align-items: center; gap: 7px; width: 100%; border: 0; background: transparent; border-radius: 4px; padding: 6px 7px; text-align: left; font-size: 10px; color: var(--dim); }
+.menu-item:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.menu-item svg { width: 12px; height: 12px; opacity: 0.7; flex: none; }
+.menu-sep { height: 1px; background: var(--line); margin: 4px 2px; }
+.menu-label { padding: 5px 7px 2px; font-family: var(--mono); font-size: 7.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+.chat-composer { flex: none; display: flex; align-items: center; margin: 0 20px; padding: 10px 0 13px; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--faint); }
+.chat-composer .send { margin-left: auto; }
+
+/* Queue + detail */
+.mod-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 286px minmax(0, 1fr); }
+.queue { border-right: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.q-head { flex: none; display: flex; align-items: center; gap: 13px; padding: 11px 16px 0; border-bottom: 1px solid var(--line); }
+.q-tab { border: 0; background: transparent; padding: 0 0 9px; font-size: 10.5px; color: var(--faint); border-bottom: 1px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.q-tab:hover { color: #fff; }
+.q-tab.active { color: #fff; border-bottom-color: #fff; }
+.q-tab .n { font-family: var(--mono); font-size: 8.5px; margin-left: 3px; opacity: 0.6; }
+.q-list { flex: 1; min-height: 0; overflow-y: auto; }
+.q-row { padding: 10px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); cursor: pointer; }
+.q-row:hover { background: rgba(255, 255, 255, 0.02); }
+.q-row.selected { background: rgba(255, 255, 255, 0.045); }
+.q-top { display: flex; align-items: baseline; gap: 8px; }
+.q-name { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-time { font-family: var(--mono); font-size: 8px; color: var(--faint); flex: none; }
+.q-handle { margin-top: 1px; font-family: var(--mono); font-size: 8.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.q-meta { margin-top: 3px; display: flex; gap: 8px; font-size: 10px; color: var(--dim); white-space: nowrap; overflow: hidden; }
+.q-meta > span { flex: none; }
+.q-meta .room { font-family: var(--mono); font-size: 9px; color: var(--faint); }
+.q-empty { padding: 26px 18px; font-size: 10.5px; line-height: 1.6; color: var(--faint); }
+.q-empty b { display: block; color: rgba(255, 255, 255, 0.72); font-weight: 500; margin-bottom: 3px; }
+
+.detail { min-width: 0; min-height: 0; overflow-y: auto; padding: 18px 22px 26px; }
+.d-head { display: flex; align-items: flex-start; gap: 10px; }
+.d-who { flex: 1; min-width: 0; }
+.d-name { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; font-weight: 600; }
+.d-status { font-family: var(--mono); font-size: 8px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); }
+.d-status.open { color: var(--warn); }
+.d-status.resolved { color: var(--green); }
+.d-handle { margin-top: 2px; font-family: var(--mono); font-size: 9px; color: var(--faint); }
+.d-actions { display: flex; align-items: center; gap: 12px; flex: none; }
+.d-note-line { margin-top: 9px; display: flex; align-items: flex-start; gap: 6px; font-size: 10px; line-height: 1.5; color: var(--dim); }
+.d-note-line .ic { width: 12px; height: 12px; flex: none; margin-top: 1px; color: rgba(255, 255, 255, 0.32); }
+.d-note-line .ic svg { width: 100%; height: 100%; display: block; }
+.d-note-line.dismissed .ic { color: var(--faint); }
+.d-note-line .mono { font-size: 8.5px; color: var(--faint); }
+.d-power { margin-top: 7px; font-size: 10px; line-height: 1.5; color: var(--faint); }
+.d-power b { color: var(--dim); font-weight: 500; }
+.d-section { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--line); }
+.d-label { margin: 0 0 8px; font-family: var(--mono); font-size: 8px; font-weight: 600; letter-spacing: 0.11em; text-transform: uppercase; color: var(--faint); }
+.d-label span { color: rgba(255, 255, 255, 0.25); margin-left: 4px; }
+
+.ev { padding: 0 0 11px; margin-bottom: 11px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+.ev:last-child { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+.ev-id { font-family: var(--mono); font-size: 8.5px; color: var(--faint); }
+.ev-text { margin-top: 4px; padding-left: 9px; border-left: 1px solid rgba(255, 255, 255, 0.16); font-size: 11px; line-height: 1.5; color: rgba(255, 255, 255, 0.76); }
+.ev-text.encrypted { display: flex; align-items: center; gap: 6px; color: var(--faint); font-style: italic; border-left-color: rgba(255, 255, 255, 0.09); }
+.ev-text.encrypted svg { width: 10px; height: 10px; flex: none; }
+.ev-meta { margin-top: 4px; font-size: 9.5px; color: var(--faint); }
+
+.rep { padding: 0 0 10px; margin-bottom: 10px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+.rep:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+.rep-top { display: flex; align-items: baseline; gap: 6px; font-size: 10.5px; }
+.rep-top b { font-weight: 600; }
+.rep-top .h { font-family: var(--mono); font-size: 8px; color: var(--faint); }
+.rep-top time { margin-left: auto; font-family: var(--mono); font-size: 8px; color: var(--faint); }
+.rep-text { margin-top: 2px; font-size: 10.5px; line-height: 1.5; color: rgba(255, 255, 255, 0.66); }
+.rep-ref { margin-top: 2px; font-family: var(--mono); font-size: 8px; color: var(--faint); }
+
+.note { padding: 0 0 8px; margin-bottom: 8px; font-size: 10.5px; line-height: 1.5; color: rgba(255, 255, 255, 0.7); }
+.note .meta { margin-top: 2px; font-family: var(--mono); font-size: 8px; color: var(--faint); }
+.note-empty { font-size: 10px; color: var(--faint); margin-bottom: 8px; }
+.note-line { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.note-line input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; font-size: 10.5px; color: #fff; padding: 2px 0; }
+.note-line input::placeholder { color: var(--faint); }
+.note-line button { border: 0; background: transparent; font-size: 10px; color: var(--dim); padding: 2px 0; white-space: nowrap; }
+.note-line button:hover { color: #fff; }
+
+.history-toggle { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.history { margin-top: 7px; }
+.h-row { display: flex; gap: 9px; padding: 3px 0; font-size: 10px; line-height: 1.5; color: var(--dim); }
+.h-row time { margin-left: auto; font-family: var(--mono); font-size: 8px; color: var(--faint); flex: none; white-space: nowrap; }
+.h-row .hd { width: 4px; height: 4px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); margin-top: 5px; flex: none; }
+.h-row.resolved .hd { background: var(--green); }
+.h-row.reopened .hd { background: var(--warn); }
+.d-empty { display: flex; align-items: center; justify-content: center; min-height: 300px; padding: 30px; text-align: center; font-size: 10.5px; color: var(--faint); }
+
+/* Space home */
+.space-home { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 22px; }
+.space-home .lead { margin: 0 0 14px; max-width: 58ch; font-size: 10.5px; line-height: 1.6; color: var(--faint); }
+.sp-room { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.055); cursor: pointer; }
+.sp-room:hover .sp-room-name { color: #fff; }
+.sp-room .hash { font-family: var(--mono); color: var(--faint); font-size: 10.5px; }
+.sp-room-name { font-size: 11.5px; color: var(--dim); }
+.sp-room-meta { margin-left: auto; font-family: var(--mono); font-size: 8.5px; color: var(--faint); }
+.sp-room .ic { width: 12px; height: 12px; margin-left: auto; }
+.sp-room .ic svg { width: 100%; height: 100%; display: block; }
+.sp-room .ic.warn { color: var(--warn); }
+.sp-room .ic.ok { color: rgba(255, 255, 255, 0.22); }
+.sp-hidden { margin-top: 12px; font-size: 9.5px; color: var(--faint); line-height: 1.5; }
+
+/* Space queue */
+.space-info { flex: none; padding: 8px 18px; border-bottom: 1px solid var(--line); font-size: 10px; line-height: 1.5; color: var(--faint); }
+.space-tools { flex: none; display: flex; align-items: center; gap: 13px; flex-wrap: wrap; padding: 0 18px; border-bottom: 1px solid var(--line); }
+.text-tabs { display: flex; align-items: center; gap: 13px; }
+.text-tab { border: 0; background: transparent; padding: 9px 0; margin-bottom: -1px; border-bottom: 1px solid transparent; font-size: 10px; color: var(--faint); white-space: nowrap; }
+.text-tab:hover { color: #fff; }
+.text-tab.active { color: #fff; border-bottom-color: #fff; }
+.text-tab .n { font-family: var(--mono); font-size: 8px; margin-left: 3px; opacity: 0.6; }
+.text-tab .hash { font-family: var(--mono); font-size: 9px; opacity: 0.45; margin-right: 1px; }
+.space-tools .right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.space-status { display: flex; gap: 12px; }
+.space-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr); }
+.space-list { border-right: 1px solid var(--line); min-height: 0; overflow-y: auto; }
+
+/* Modal */
+.overlay { position: absolute; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.74); padding: 20px; }
+.modal { width: min(408px, 100%); max-height: 100%; overflow-y: auto; background: #09090b; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; box-shadow: 0 26px 64px rgba(0, 0, 0, 0.9); padding: 16px 18px 14px; }
+.m-head { display: flex; align-items: flex-start; gap: 10px; }
+.m-head h3 { margin: 1px 0 0; font-size: 13.5px; font-weight: 600; }
+.m-close { margin-left: auto; display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; color: rgba(255, 255, 255, 0.6); padding: 0; }
+.m-close:hover { color: #fff; background: rgba(255, 255, 255, 0.05); }
+.m-close svg { width: 16px; height: 16px; display: block; }
+.m-sub { margin-top: 3px; display: flex; gap: 8px; flex-wrap: wrap; font-size: 10px; color: var(--faint); line-height: 1.5; }
+.m-quote { margin-top: 12px; padding-left: 9px; border-left: 1px solid rgba(255, 255, 255, 0.18); font-size: 11px; line-height: 1.5; color: rgba(255, 255, 255, 0.76); }
+.m-fine { margin: 10px 0 0; font-size: 9.5px; line-height: 1.55; color: var(--faint); }
+.m-fine b { color: var(--dim); font-weight: 500; }
+.m-label { margin: 14px 0 2px; font-family: var(--mono); font-size: 7.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+.m-opts { border-top: 1px solid var(--line); }
+.m-opt { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.055); cursor: pointer; }
+.m-opt:last-child { border-bottom: 0; }
+.m-opt input { margin: 2px 0 0; accent-color: #fff; pointer-events: none; flex: none; }
+.m-opt .body { flex: 1; min-width: 0; }
+.m-opt .t { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 11px; }
+.m-opt .t b { font-weight: 500; color: var(--dim); }
+.m-opt .d { margin-top: 1px; font-size: 9.5px; line-height: 1.45; color: var(--faint); }
+.m-opt .req { margin-top: 1px; font-family: var(--mono); font-size: 7.5px; color: var(--faint); }
+.m-opt.selected .t b { color: #fff; }
+.m-opt.disabled { opacity: 0.35; cursor: not-allowed; }
+.m-line { border-bottom: 1px solid var(--line); padding: 5px 0 4px; }
+.m-line input { width: 100%; border: 0; background: transparent; outline: none; font-size: 10.5px; color: #fff; padding: 0; }
+.m-line input::placeholder { color: var(--faint); }
+.m-preview { margin-top: 10px; font-family: var(--mono); font-size: 8px; line-height: 1.55; color: var(--faint); }
+.m-preview b { color: var(--dim); font-weight: 500; }
+.m-foot { display: flex; align-items: center; gap: 12px; margin-top: 13px; }
+.m-foot .grow { flex: 1; }
+.m-foot .hint { font-size: 9px; color: var(--faint); line-height: 1.4; }
+
+/* Toast */
+.toast-root { position: absolute; left: 14px; bottom: 12px; z-index: 30; pointer-events: none; }
+.toast { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; max-width: 420px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: #0a0a0c; font-size: 9.5px; line-height: 1.45; color: var(--dim); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.75); }
+.toast b { color: #fff; font-weight: 600; }
+.toast .x { display: inline-grid; place-items: center; border: 0; background: transparent; color: var(--faint); padding: 0; width: 16px; height: 16px; }
+.toast .x svg { width: 12px; height: 12px; display: block; }
+.toast .x:hover { color: #fff; }
+
+/* Page: access + validate */
+.legend { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 0 0 12px; font-size: 10.5px; color: var(--faint); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { width: 17px; height: 17px; }
+.legend .warn { color: var(--warn); }
+.legend .ok { color: rgba(255, 255, 255, 0.24); }
+.legend .dim { color: var(--dim); }
+
+.access-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.access-card { border: 1px solid var(--line); border-radius: 7px; padding: 12px 13px; background: #070708; min-width: 0; }
+.access-k { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; }
+.access-n { font-family: var(--mono); font-size: 8px; color: var(--faint); }
+.access-k h3 { margin: 0; font-size: 11.5px; font-weight: 600; }
+.access-card p { margin: 0; font-size: 11px; line-height: 1.6; color: var(--dim); }
+.access-card p b { color: #fff; font-weight: 600; }
+.access-card code { font-family: var(--mono); font-size: 9.5px; color: var(--dim); }
+.access-demo { margin-bottom: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: #000; min-height: 62px; display: flex; align-items: center; justify-content: center; }
+.mini-strip { width: 100%; display: flex; align-items: center; gap: 8px; }
+.mini-strip .mh-hash { font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
+.mini-strip .mh-name { font-size: 11px; font-weight: 600; }
+.mini-strip .mh-topic { font-size: 9.5px; color: var(--faint); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mini-strip .mh-gap { flex: 1; }
+.mini-ic { display: inline-grid; place-items: center; width: 22px; height: 22px; }
+.mini-ic svg { width: 17px; height: 17px; }
+.mini-ic.warn { color: var(--warn); }
+.mini-ic.ok { color: var(--green); }
+.mini-ic.dim { color: var(--faint); }
+.mini-menu { width: 170px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 5px; background: #0a0a0c; font-size: 9.5px; color: var(--dim); }
+.mini-menu div { padding: 5px 6px; border-radius: 3px; }
+.mini-menu div.hl { color: #fff; }
+.mini-menu .lbl { padding-top: 6px; font-family: var(--mono); font-size: 7px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
+.mini-menu .sep { height: 1px; background: var(--line); margin: 3px 2px; padding: 0; }
+
+.callout { margin-top: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; font-size: 10.5px; line-height: 1.6; color: var(--dim); }
+.callout b { color: #fff; font-weight: 600; }
+
+.check-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.check { border: 1px solid var(--line); border-radius: 7px; padding: 12px 13px; background: #070708; }
+.check .q { font-family: var(--mono); font-size: 8px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); margin-bottom: 4px; }
+.check h3 { margin: 0 0 4px; font-size: 11.5px; font-weight: 600; }
+.check p { margin: 0; font-size: 10.5px; line-height: 1.55; color: var(--dim); }
+.check code { font-family: var(--mono); font-size: 9.5px; color: var(--dim); }
+.footer-note { margin: 30px 0 0; font-size: 10px; color: var(--faint); text-align: center; }
+
+@media (max-width: 900px) {
+	.access-grid { grid-template-columns: 1fr; }
+	.check-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+	.check-grid { grid-template-columns: 1fr; }
+	.wrap { padding: 0 14px 64px; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+	<a class="brand" href="#top">
+		<span class="brand-glyph">F</span>
+		FLow
+		<span class="brand-tag">Modération v4 / ultra minimal</span>
+	</a>
+	<nav class="topnav">
+		<a href="#prototype">Prototype</a>
+		<a href="#acces">Accès</a>
+		<a href="#valider">À valider</a>
+	</nav>
+</header>
+
+<main class="wrap" id="top">
+
+	<section class="hero">
+		<div class="hero-kicker">FLow homeserver / modération room et espace / proposition 4</div>
+		<h1>Le strict nécessaire.</h1>
+		<p>
+			Une icône dans l’en-tête : <b>shield-warning</b> quand il y a des dossiers à traiter, <b>shield-check</b> quand tout est clair.
+			Une icône <b>times</b> pour fermer. Une file, un dossier, une action. Rien d’autre.
+		</p>
+	</section>
+
+	<!-- 01 · PROTOTYPE -->
+	<section class="section" id="prototype">
+		<div class="sec-head">
+			<h2>Prototype</h2>
+			<p>Cliquer sur les icônes bouclier, les dossiers et les actions. <code>#random</code> n’a qu’un dossier : le traiter fait passer son icône de warning à check.</p>
+		</div>
+
+		<div class="stage">
+			<div class="stage-bar">
+				<span class="stage-label">Desktop / FLow</span>
+				<div class="stage-tools">
+					<button class="tool-btn" data-step="chat">Salon</button>
+					<button class="tool-btn" data-step="queue">File</button>
+					<button class="tool-btn" data-step="resolve">Résolution</button>
+					<button class="tool-btn" data-step="resolved">Dossier résolu</button>
+					<button class="tool-btn" data-step="spaceHome">Espace</button>
+					<button class="tool-btn" data-step="space">Vue espace</button>
+					<button class="tool-btn reset" data-action="reset-demo">↺</button>
+				</div>
+			</div>
+			<div class="stage-scroll">
+				<div class="mshell" id="app">
+					<div class="mshell-tb">
+						<span class="tb-logo">FLow</span>
+						<span class="tb-title" id="tb-title">#design</span>
+						<span class="tb-server">flow.local</span>
+					</div>
+					<div class="mshell-body">
+						<aside class="mrail" id="rail"></aside>
+						<nav class="mrooms" id="sidebar" aria-label="Rooms"></nav>
+						<div class="mod-main" id="main"></div>
+					</div>
+					<div id="overlay-root"></div>
+					<div class="toast-root" id="toast-root"></div>
+				</div>
+			</div>
+		</div>
+
+		<div class="callout">
+			<b>Parcours :</b> l’icône <b>shield-warning</b> dans l’en-tête du salon ouvre la file. Le menu <code>⋮</code> d’un message contient
+			<b>Report message…</b> et les actions modérateur. <b>Resolve</b> ouvre la modale, puis le dossier passe dans
+			<code>Resolved</code> avec l’événement Matrix rattaché. L’icône de l’espace Studio ouvre la vue agrégée.
+		</div>
+	</section>
+
+	<!-- 02 · ACCESS -->
+	<section class="section" id="acces">
+		<div class="sec-head">
+			<h2>Accès</h2>
+			<p>Une seule icône par contexte. Pas d’icône si l’utilisateur n’a aucun droit d’agir.</p>
+		</div>
+
+		<div class="legend">
+			<span class="warn"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.27,47,25.53a8,8,0,0,0,4.2,0c1-.26,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40ZM120,96a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,184Z"/></svg><b>shield-warning</b> des dossiers ouverts attendent une décision</span>
+			<span class="ok"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm-34.32,69.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z"/></svg><b>shield-check</b> rien à traiter, en gris très léger</span>
+			<span class="dim"><svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><line x1="200" y1="56" x2="56" y2="200" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/><line x1="200" y1="200" x2="56" y2="56" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/></svg><b>times (x.svg)</b> fermer le panneau ou la modale</span>
+		</div>
+
+		<div class="access-grid">
+			<article class="access-card">
+				<div class="access-k"><span class="access-n">01</span><h3>En-tête du salon</h3></div>
+				<div class="access-demo">
+					<div class="mini-strip">
+						<span class="mh-hash">#</span><span class="mh-name">design</span><span class="mh-topic">Product &amp; design chatter</span>
+						<span class="mh-gap"></span>
+						<span class="mini-ic warn"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.27,47,25.53a8,8,0,0,0,4.2,0c1-.26,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40ZM120,96a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,184Z"/></svg></span>
+					</div>
+				</div>
+				<p>L’icône ouvre la file du salon. <b>shield-warning</b> en ambre s’il reste des dossiers ouverts, <b>shield-check</b> en gris très léger sinon. Pas de compteur ni de libellé : l’infobulle et <code>aria-label</code> donnent le détail.</p>
+			</article>
+
+			<article class="access-card">
+				<div class="access-k"><span class="access-n">02</span><h3>En-tête de l’espace</h3></div>
+				<div class="access-demo">
+					<div class="mini-strip">
+						<span class="mh-name">Studio</span>
+						<span class="mh-gap"></span>
+						<span class="mini-ic warn"><svg viewBox="0 0 256 256" fill="currentColor"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.27,47,25.53a8,8,0,0,0,4.2,0c1-.26,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40ZM120,96a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,184Z"/></svg></span>
+					</div>
+				</div>
+				<p>La même icône dans un espace ouvre la vue agrégée des enfants directs où l’utilisateur peut agir. <b>shield-warning</b> si au moins un enfant accessible a un dossier ouvert, <b>shield-check</b> gris très léger sinon. Les salons non modérables sont ignorés.</p>
+			</article>
+
+			<article class="access-card">
+				<div class="access-k"><span class="access-n">03</span><h3>Menu d’un message</h3></div>
+				<div class="access-demo">
+					<div class="mini-menu">
+						<div>Reply</div>
+						<div class="hl">Report message…</div>
+						<div class="sep"></div>
+						<div class="lbl">Moderator</div>
+						<div>Redact message</div>
+						<div>Kick / Ban</div>
+					</div>
+				</div>
+				<p><b>Report message…</b> pour tout membre : privé, jamais dans la timeline, le nom du reporter reste visible des modérateurs du salon. La section <b>Moderator</b> n’apparaît que si l’utilisateur peut agir ici.</p>
+			</article>
+		</div>
+	</section>
+
+	<!-- 03 · VALIDATE -->
+	<section class="section" id="valider">
+		<div class="sec-head">
+			<h2>À valider</h2>
+			<p>Les derniers arbitrages.</p>
+		</div>
+
+		<div class="check-grid">
+			<article class="check">
+				<div class="q">Entrée</div>
+				<h3>Icône seule dans l’en-tête</h3>
+				<p><code>shield-warning</code> en ambre quand il y a des dossiers, <code>shield-check</code> en gris très léger sinon. Un clic ouvre la file du salon ou la vue espace. Dans la liste des salons, rien ne s’affiche quand tout est clair.</p>
+			</article>
+			<article class="check">
+				<div class="q">Fermeture</div>
+				<h3>Icône <code>times</code> partout</h3>
+				<p>Le texte « Close » du panneau et les croix des modales utilisent l’icône <code>times</code> de <code>x.svg</code>, dans un bouton discret.</p>
+			</article>
+			<article class="check">
+				<div class="q">Dossier</div>
+				<h3>Ni avatar, ni stats, ni onglets</h3>
+				<p>Le détail va droit au but : messages signalés, signalements, notes, puis <code>History</code> replié. Les actions restent <code>Dismiss</code>, <code>Resolve</code>, <code>Reopen</code>.</p>
+			</article>
+			<article class="check">
+				<div class="q">Résolution</div>
+				<h3>Modale réduite</h3>
+				<p>Retirer des messages, exclure ou bannir, avec les droits requis, un motif optionnel et une trace conservée dans le dossier. Pas de sanction custom.</p>
+			</article>
+		</div>
+	</section>
+
+	<p class="footer-note">FLow / maquette de conception v4 / 25 décembre 2026 / statique et locale.</p>
+</main>
+
+<script>
+(() => {
+	'use strict';
+
+
+	const IC = {
+		warning: '<svg viewBox="0 0 256 256" fill="currentColor"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.27,47,25.53a8,8,0,0,0,4.2,0c1-.26,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40ZM120,96a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm8,88a12,12,0,1,1,12-12A12,12,0,0,1,128,184Z"/></svg>',
+		check: '<svg viewBox="0 0 256 256" fill="currentColor"><path d="M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm-34.32,69.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z"/></svg>',
+		x: '<svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><line x1="200" y1="56" x2="56" y2="200" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/><line x1="200" y1="200" x2="56" y2="56" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"/></svg>',
+		dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>',
+		lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>',
+		flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4m0 0c4-3 9 3 14 0v9c-5 3-10-3-14 0"/></svg>',
+		reply: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 016 6v4"/></svg>'
+	};
+
+	const ROOMS = {
+		design: { name: 'design', power: 75, kickLevel: 50, topic: 'Product & design chatter' },
+		general: { name: 'general', power: 25, kickLevel: 25, topic: 'Studio-wide conversation' },
+		random: { name: 'random', power: 50, kickLevel: 50, topic: 'Off-topic and fun' }
+	};
+	const STUDIO = ['design', 'general', 'random'];
+	const ACTOR = { name: 'Alice', handle: '@alice:flow.local' };
+
+	const ACTIONS = {
+		redact: {
+			verb: 'Remove message', danger: false,
+			desc: (d) => `Remove the ${d.events.length} reported message${d.events.length > 1 ? 's' : ''} from the room.`
+		},
+		kick: {
+			verb: 'Kick member', danger: false,
+			desc: (d) => `Remove ${d.target.name} from #${d.room}. They can rejoin if the room allows it.`
+		},
+		ban: {
+			verb: 'Ban member', danger: true,
+			desc: (d) => `Block ${d.target.name} from #${d.room}. They will not be able to rejoin.`
+		}
+	};
+
+	const D = [
+		{
+			id: 'd1', room: 'design', status: 'open', reason: 'Spam', time: '12m',
+			target: { name: 'Spam Bot', handle: '@spam_bot:flow.local', initials: 'SB', av: 'av-1', pl: 0, joined: 'Joined #design 2 days ago', local: 'Local user' },
+			events: [
+				{ encrypted: false, text: '“Buy cheap followers — crypto giveaway, link in bio.”', reason: 'Spam', reporters: ['Alice', 'Bob'], count: 2 },
+				{ encrypted: true, reason: 'Spam', reporters: ['Alice'], count: 1 }
+			],
+			reports: [
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '12m ago', reason: 'Spam', text: 'Posting the same crypto link over and over. Looks like a bot.' },
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '15m ago', reason: 'Spam', text: 'Same message posted twice in ten minutes.' },
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '18m ago', reason: 'Spam', text: 'Also sent this in an encrypted message.' }
+			],
+			notes: [{ text: 'Known bot network, check Link Bot too.', meta: 'Inès Marchetti, 10m ago' }],
+			activity: [
+				{ text: 'Reported by Alice for spam', time: '18m ago' },
+				{ text: 'Reported by Bob for spam', time: '15m ago' },
+				{ text: 'Alice reported an encrypted message', time: '12m ago' },
+				{ text: 'Note added by Inès Marchetti', time: '10m ago' }
+			]
+		},
+		{
+			id: 'd2', room: 'general', status: 'open', reason: 'Harassment', time: '40m',
+			target: { name: 'Mallory', handle: '@mallory:remote.org', initials: 'M', av: 'av-2', pl: 0, joined: 'Joined #general 1 week ago', local: 'Remote user' },
+			events: [
+				{ encrypted: false, text: '“Nobody asked you, just leave this room…”', reason: 'Harassment', reporters: ['Carol'], count: 1 }
+			],
+			reports: [
+				{ who: 'Carol', handle: '@carol:flow.local', av: 'av-5', time: '40m ago', reason: 'Harassment', text: 'Targeted insult after a disagreement.' }
+			],
+			notes: [],
+			activity: [{ text: 'Reported by Carol for harassment', time: '40m ago' }]
+		},
+		{
+			id: 'd3', room: 'design', status: 'open', reason: 'Off-topic', time: '1h',
+			target: { name: 'Troll', handle: '@troll:flow.local', initials: 'T', av: 'av-3', pl: 0, joined: 'Joined #design 1 week ago', local: 'Local user' },
+			events: [
+				{ encrypted: true, reason: 'Off-topic', reporters: ['Alice'], count: 1 },
+				{ encrypted: false, text: '“This room is boring, let me spam my memes…”', reason: 'Off-topic', reporters: ['Bob'], count: 1 }
+			],
+			reports: [
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '1h ago', reason: 'Off-topic', text: 'Keeps derailing the thread with memes.' },
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '55m ago', reason: 'Off-topic', text: 'Second message is pure spam.' }
+			],
+			notes: [],
+			activity: [
+				{ text: 'Reported by Alice for off-topic', time: '1h ago' },
+				{ text: 'Reported by Bob for off-topic', time: '55m ago' }
+			]
+		},
+		{
+			id: 'd4', room: 'random', status: 'open', reason: 'Spam', time: '3h',
+			target: { name: 'Link Bot', handle: '@links:flow.local', initials: 'LB', av: 'av-4', pl: 0, joined: 'Joined #random 3 days ago', local: 'Local user' },
+			events: [
+				{ encrypted: false, text: '“Free nitro, click here…”', reason: 'Spam', reporters: ['Bob'], count: 1 }
+			],
+			reports: [
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '3h ago', reason: 'Spam', text: 'Phishing link posted twice.' }
+			],
+			notes: [],
+			activity: [{ text: 'Reported by Bob for spam', time: '3h ago' }]
+		},
+		{
+			id: 'd5', room: 'general', status: 'open', reason: 'Doxxing', time: '5h',
+			target: { name: 'Eve', handle: '@eve:flow.local', initials: 'E', av: 'av-5', pl: 0, joined: 'Joined #general 2 weeks ago', local: 'Local user' },
+			events: [
+				{ encrypted: false, text: '“Posted a home address in #general.”', reason: 'Doxxing', reporters: ['Carol', 'Bob'], count: 2 }
+			],
+			reports: [
+				{ who: 'Carol', handle: '@carol:flow.local', av: 'av-5', time: '5h ago', reason: 'Doxxing', text: 'Shared someone else’s home address without consent.' },
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '4h ago', reason: 'Doxxing', text: 'Please remove this quickly.' }
+			],
+			notes: [],
+			activity: [
+				{ text: 'Reported by Carol for doxxing', time: '5h ago' },
+				{ text: 'Reported by Bob for doxxing', time: '4h ago' }
+			]
+		},
+		{
+			id: 'd6', room: 'design', status: 'open', reason: 'Spam', time: '8h',
+			target: { name: 'Promo Bot', handle: '@promo:flow.local', initials: 'PB', av: 'av-6', pl: 0, joined: 'Joined #design 5 hours ago', local: 'Local user' },
+			events: [
+				{ encrypted: true, reason: 'Spam', reporters: ['Alice'], count: 1 }
+			],
+			reports: [
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '8h ago', reason: 'Spam', text: 'Advertising a shop in an encrypted message.' }
+			],
+			notes: [],
+			activity: [{ text: 'Reported by Alice for spam', time: '8h ago' }]
+		},
+		{
+			id: 'd9', room: 'design', status: 'open', reason: 'Spam', time: '9h',
+			target: { name: 'Crypto Carl', handle: '@carl:flow.local', initials: 'CC', av: 'av-7', pl: 0, joined: 'Joined #design yesterday', local: 'Local user' },
+			events: [
+				{ encrypted: false, text: '“Airdrop season — connect your wallet…”', reason: 'Spam', reporters: ['Bob', 'Alice'], count: 2 }
+			],
+			reports: [
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '9h ago', reason: 'Spam', text: 'Wallet drainer link.' },
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '8h ago', reason: 'Spam', text: 'Confirmed, it is a phishing link.' }
+			],
+			notes: [],
+			activity: [
+				{ text: 'Reported by Bob for spam', time: '9h ago' },
+				{ text: 'Reported by Alice for spam', time: '8h ago' }
+			]
+		},
+		{
+			id: 'd7', room: 'design', status: 'resolved', reason: 'Spam', time: '2h',
+			target: { name: 'Flooder', handle: '@flooder:flow.local', initials: 'FL', av: 'av-8', pl: 0, joined: 'Joined #design 4 days ago', local: 'Local user' },
+			events: [
+				{ encrypted: false, text: '“Repeated the same message 14 times in a row.”', reason: 'Spam', reporters: ['Bob'], count: 1 }
+			],
+			reports: [
+				{ who: 'Bob', handle: '@bob:flow.local', av: 'av-2', time: '3h ago', reason: 'Spam', text: 'Flooding the room with repeated messages.' }
+			],
+			notes: [],
+			activity: [
+				{ text: 'Reported by Bob for spam', time: '3h ago' },
+				{ text: 'Banned by Inès Marchetti', time: '2h ago', kind: 'resolved' }
+			],
+			resolved: { action: 'ban', by: 'Inès Marchetti', time: '2h ago' }
+		},
+		{
+			id: 'd8', room: 'design', status: 'dismissed', reason: 'Other', time: '1d',
+			target: { name: 'Newbie', handle: '@newbie:flow.local', initials: 'N', av: 'av-9', pl: 0, joined: 'Joined #design 2 days ago', local: 'Local user' },
+			events: [
+				{ encrypted: false, text: '“Accidentally posted a duplicate link.”', reason: 'Other', reporters: ['Alice'], count: 1 }
+			],
+			reports: [
+				{ who: 'Alice', handle: '@alice:flow.local', av: 'av-mod', time: '1d ago', reason: 'Other', text: 'Probably a mistake, not spam.' }
+			],
+			notes: [],
+			activity: [
+				{ text: 'Reported by Alice', time: '1d ago' },
+				{ text: 'Dismissed by Inès Marchetti', time: '1d ago' }
+			],
+			dismissedAt: '1d ago'
+		}
+	];
+
+	const CHAT = {
+		design: [
+			{ who: 'Alice', initials: 'A', av: 'av-mod', time: '10:42', text: 'Anyone reviewed the new onboarding flow?' },
+			{ who: 'Spam Bot', handle: '@spam_bot:flow.local', initials: 'SB', av: 'av-1', time: '10:43', text: 'Buy cheap followers — crypto giveaway, link in bio.', spam: true, modFlag: true },
+			{ who: 'Bob', initials: 'B', av: 'av-2', time: '10:44', text: 'Yes — left a couple of comments in Figma.' },
+			{ who: 'Inès Marchetti', initials: 'IM', av: 'av-mod', time: '10:46', text: 'I’ll fold them into the next pass.' }
+		],
+		general: [
+			{ who: 'Carol', initials: 'C', av: 'av-5', time: '09:12', text: 'Reminder: design review moved to Thursday.' },
+			{ who: 'Mallory', initials: 'M', av: 'av-2', time: '09:14', text: 'Nobody asked you, just leave this room…' },
+			{ who: 'Bob', initials: 'B', av: 'av-2', time: '09:16', text: 'Let’s keep it civil, please.' }
+		],
+		random: [
+			{ who: 'Link Bot', initials: 'LB', av: 'av-4', time: '08:02', text: 'Free nitro, click here…' },
+			{ who: 'Bob', initials: 'B', av: 'av-2', time: '08:05', text: 'Not this again.' }
+		]
+	};
+
+
+
+	const state = {
+		view: 'chat', activeRoom: 'design', coach: true, coachSpace: false, menuOpen: false,
+		queueTab: 'open', selectedDossier: 'd1',
+		spaceRoom: 'all', spaceTab: 'open', spaceSelected: 'd2',
+		showHistory: false, modal: null, reportReason: 'Spam', reportNote: '', resolveReason: '',
+		toast: null
+	};
+
+	const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+	const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+	const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+	const actionLabel = (key, d) => (key === 'redact' ? `Remove message${d && d.events.length > 1 ? 's' : ''}` : ACTIONS[key].verb);
+	const joinWords = (items) => items.length < 2 ? items.join('') : items.length === 2 ? `${items[0]} and ${items[1]}` : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+	const canDo = { redact: 'remove messages', kick: 'kick members', ban: 'ban members' };
+	const doing = { redact: 'removing messages', kick: 'kicking members', ban: 'banning members' };
+	const resolvedPhrase = (r) => r.action === 'redact' ? `Messages removed by ${r.by}` : r.action === 'kick' ? `Kicked by ${r.by}` : `Banned by ${r.by}`;
+
+	const openInRoom = (room) => D.filter((d) => d.room === room && d.status === 'open').length;
+	const openTotal = () => D.filter((d) => d.status === 'open').length;
+	const statusCount = (room, status) => D.filter((d) => (!room || d.room === room) && d.status === status).length;
+
+	function actionLevel(action, room) {
+		return action === 'kick' ? ROOMS[room].kickLevel : 50;
+	}
+	function actionAllowed(action, d) {
+		return ROOMS[d.room].power >= actionLevel(action, d.room);
+	}
+	function allowedActions(d) {
+		return ['redact', 'kick', 'ban'].filter((a) => actionAllowed(a, d));
+	}
+	function defaultAction(d) {
+		const allowed = allowedActions(d);
+		return allowed.includes('ban') ? 'ban' : (allowed[0] || 'kick');
+	}
+	function visibleSpaceList() {
+		return D.filter((d) => (state.spaceRoom === 'all' || d.room === state.spaceRoom) && d.status === state.spaceTab);
+	}
+	function ensureWorkspaceSelection() {
+		const list = D.filter((d) => d.room === state.activeRoom && d.status === state.queueTab);
+		if (!list.some((d) => d.id === state.selectedDossier)) state.selectedDossier = list[0] ? list[0].id : null;
+	}
+	function ensureSpaceSelection() {
+		const list = visibleSpaceList();
+		if (!list.some((d) => d.id === state.spaceSelected)) state.spaceSelected = list[0] ? list[0].id : null;
+	}
+
+	// shield-warning when something needs attention, shield-check when clear.
+	function modIconButton(hasOpen, attrs, tip) {
+		const cls = hasOpen ? 'warning' : 'clear';
+		const icon = hasOpen ? IC.warning : IC.check;
+		const label = hasOpen ? `Moderation: ${plural(hasOpen, 'open dossier')}` : 'Moderation: nothing to review';
+		return `<button class="icon-btn mod-ic ${cls} ${tip ? 'pulse' : ''}" ${attrs} title="${label}" aria-label="${label}">${icon}</button>`;
+	}
+
+	function renderRail() {
+		const active = state.view === 'spaceHome' || state.view === 'space';
+		return `
+			<button class="rail-btn ${active ? 'active' : ''}" data-goto="spaceHome" title="Studio">S</button>
+			<button class="rail-btn" title="Product">P</button>
+			<div class="rail-sep"></div>
+			<button class="rail-btn ghost" title="Add space">+</button>
+		`;
+	}
+
+	function renderSidebar() {
+		const rows = STUDIO.map((r) => {
+			const active = state.view === 'chat' && state.activeRoom === r;
+			const c = openInRoom(r);
+			return `<div class="room-row ${active ? 'active' : ''}" data-room="${r}"><span class="hash">#</span> ${r}${c ? ` <span class="mini-ic warn" title="${plural(c, 'open dossier')}">${IC.warning}</span>` : ''}</div>`;
+		}).join('');
+		return `
+			<div class="rooms-h">Studio</div>
+			${rows}
+			<div class="room-row"><span class="hash">#</span> announcements</div>
+			<div class="rooms-h">Direct</div>
+			<div class="room-row"><span class="hash">@</span> Alice</div>
+			<div class="room-row"><span class="hash">@</span> Bob</div>
+		`;
+	}
+
+	function renderChatMain() {
+		const room = state.activeRoom;
+		const r = ROOMS[room];
+		const count = openInRoom(room);
+		const msgs = CHAT[room] || [];
+		const html = msgs.map((m) => {
+			const open = !!m.spam && room === 'design' && state.menuOpen;
+			return `
+				<div class="cmsg ${m.spam ? 'spam' : ''} ${open ? 'menu-open' : ''}">
+					<div class="avatar sm ${m.av}">${m.initials}</div>
+					<div class="body">
+						<div class="meta">${m.who} <time>${m.time}</time></div>
+						<div class="txt">${m.text}</div>
+					</div>
+					${m.spam ? `<button class="kebab" data-action="toggle-menu" aria-label="Message options">${IC.dots}</button>` : ''}
+					${open ? `
+						<div class="msg-menu">
+							<button class="menu-item" data-action="noop">${IC.reply} Reply</button>
+							<button class="menu-item" data-action="menu-report">${IC.flag} Report message…</button>
+							<div class="menu-sep"></div>
+							<div class="menu-label">Moderator</div>
+							<button class="menu-item" data-action="menu-action" data-key="redact">Remove message</button>
+							<button class="menu-item" data-action="menu-action" data-key="kick">Kick ${m.handle}</button>
+							<button class="menu-item" data-action="menu-action" data-key="ban">Ban ${m.handle}</button>
+						</div>` : ''}
+				</div>`;
+		}).join('');
+
+		return `
+			<header class="pane-head">
+				<span class="hash">#</span><span class="name">${r.name}</span><span class="topic">${r.topic}</span>
+				<div class="head-right">${modIconButton(count, `data-open-workspace="${room}"`, state.coach && room === 'design')}</div>
+				${state.coach && room === 'design' ? `<div class="coach-tip"><b>01</b> Moderation: ${count} open</div>` : ''}
+			</header>
+			<div class="chat-view">
+				<div class="chat-messages">${html}</div>
+				<div class="chat-composer">Message #${r.name} <span class="send">↑</span></div>
+			</div>
+		`;
+	}
+
+	function renderDossierRow(d, opts) {
+		const meta = [];
+		if (opts.roomBadge) meta.push(`<span class="room">#${d.room}</span>`);
+		meta.push(`<span>${d.reason}</span>`);
+		meta.push(`<span>${plural(d.reports.length, 'report')}</span>`);
+		return `
+			<article class="q-row ${opts.selected ? 'selected' : ''}" ${opts.attr}="${d.id}">
+				<div class="q-top"><span class="q-name">${d.target.name}</span><span class="q-time">${d.time}</span></div>
+				<div class="q-handle">${d.target.handle}</div>
+				<div class="q-meta">${meta.join('')}</div>
+			</article>
+		`;
+	}
+
+	function powerSummary(d) {
+		const allowed = allowedActions(d);
+		const denied = ['redact', 'kick', 'ban'].filter((k) => !allowed.includes(k));
+		let text;
+		if (!allowed.length) {
+			text = `You don't have permission to act in #${d.room}.`;
+		} else if (!denied.length) {
+			text = `In #${d.room} you can remove messages, kick and ban members.`;
+		} else {
+			text = `In #${d.room} you can ${joinWords(allowed.map((k) => canDo[k]))}. ${cap(joinWords(denied.map((k) => doing[k])))} ${denied.length === 1 ? 'requires' : 'require'} higher permissions in this room.`;
+		}
+		return `<div class="d-power"><b>${text}</b></div>`;
+	}
+
+	function renderDetail(d, opts) {
+		const isOpen = d.status === 'open';
+		const statusPlain = d.status === 'open' && d.reopened ? 'Reopened' : cap(d.status);
+		const actions = isOpen
+			? `<button class="link-btn" data-action="dismiss" data-id="${d.id}">Dismiss</button><button class="btn primary" data-action="open-resolve" data-id="${d.id}">Resolve</button>`
+			: `<button class="link-btn" data-action="reopen" data-id="${d.id}">Reopen</button>`;
+		let noteLine = '';
+		if (d.status === 'resolved' && d.resolved) {
+			noteLine = `<div class="d-note-line"><span class="ic">${IC.check}</span><span><b>${resolvedPhrase(d.resolved)}</b>, ${d.resolved.time}</span></div>`;
+		} else if (d.status === 'dismissed') {
+			noteLine = `<div class="d-note-line dismissed"><span class="ic">${IC.x}</span><span><b>Dismissed by ${d.dismissedBy || 'Inès Marchetti'}</b>, ${d.dismissedAt || 'recently'}</span></div>`;
+		}
+
+		const events = d.events.map((ev) => `
+			<div class="ev">
+				${ev.encrypted
+					? `<div class="ev-text encrypted">${IC.lock}Encrypted message. It can only be read in the room on your device.</div>`
+					: `<div class="ev-text">${esc(ev.text)}</div>`}
+				<div class="ev-meta">${ev.reason}, reported by ${joinWords(ev.reporters)}, ${plural(ev.count, 'report')}</div>
+			</div>`).join('');
+
+		const reports = d.reports.map((rp) => `
+			<div class="rep">
+				<div class="rep-top"><b>${rp.who}</b><span class="h">${rp.handle}</span><time>${rp.time}</time></div>
+				<div class="rep-text">${esc(rp.text)}</div>
+			</div>`).join('');
+
+		const notes = d.notes.length
+			? d.notes.map((n) => `<div class="note">${esc(n.text)}<div class="meta">${n.meta}</div></div>`).join('')
+			: `<div class="note-empty">No internal notes.</div>`;
+
+		const history = state.showHistory
+			? `<div class="history">${d.activity.map((a) => `<div class="h-row ${a.kind || ''}"><span class="hd"></span><span>${esc(a.text)}</span><time>${a.time}</time></div>`).join('')}</div>`
+			: '';
+
+		return `
+			<div class="detail">
+				<div class="d-head">
+					<div class="d-who">
+						<div class="d-name">${d.target.name} <span class="d-status ${d.status}">${statusPlain}</span></div>
+						<div class="d-handle">${d.target.handle}</div>
+					</div>
+					<div class="d-actions">${actions}</div>
+				</div>
+				${noteLine}
+				${opts.space ? powerSummary(d) : ''}
+				<div class="d-section">
+					<h4 class="d-label">Reported messages <span>${d.events.length}</span></h4>
+					${events}
+				</div>
+				<div class="d-section">
+					<h4 class="d-label">Reports <span>${d.reports.length}</span></h4>
+					${reports}
+				</div>
+				<div class="d-section">
+					<h4 class="d-label">Internal notes</h4>
+					${notes}
+					<div class="note-line">
+						<input id="note-input" type="text" placeholder="Add a note only moderators of #${d.room} can see…" autocomplete="off">
+						<button type="button" data-action="add-note" data-id="${d.id}">Save</button>
+					</div>
+				</div>
+				<div class="history-toggle">
+					<button class="link-btn" data-action="toggle-history">${state.showHistory ? 'Hide history' : `History (${d.activity.length})`}</button>
+					${history}
+				</div>
+			</div>
+		`;
+	}
+
+	function emptyQueueHint(tab) {
+		if (tab === 'resolved') return 'Resolved reports appear here with what was done.';
+		if (tab === 'dismissed') return 'Dossiers closed without action appear here.';
+		return 'New reports appear here as soon as members flag a message.';
+	}
+
+	function renderWorkspace() {
+		const room = state.activeRoom;
+		const r = ROOMS[room];
+		const list = D.filter((d) => d.room === room && d.status === state.queueTab);
+		const selected = list.find((d) => d.id === state.selectedDossier) || null;
+		const counts = { open: statusCount(room, 'open'), resolved: statusCount(room, 'resolved'), dismissed: statusCount(room, 'dismissed') };
+		return `
+			<header class="pane-head">
+				<span class="hash">#</span><span class="name">${r.name}</span><span class="sep">/</span><span class="muted-title">Moderation</span>
+				<div class="head-right"><button class="icon-btn" data-goto="chat" data-room="${room}" title="Close" aria-label="Close moderation">${IC.x}</button></div>
+			</header>
+			<div class="mod-body">
+				<div class="queue">
+					<div class="q-head">
+						${['open', 'resolved', 'dismissed'].map((tab) => `<button class="q-tab ${state.queueTab === tab ? 'active' : ''}" data-queue-tab="${tab}">${cap(tab)} <span class="n">${counts[tab]}</span></button>`).join('')}
+					</div>
+					<div class="q-list">
+						${list.length
+							? list.map((d) => renderDossierRow(d, { roomBadge: false, selected: state.selectedDossier === d.id, attr: 'data-select-dossier' })).join('')
+							: `<div class="q-empty"><b>No ${state.queueTab} dossiers</b>${emptyQueueHint(state.queueTab)}</div>`}
+					</div>
+				</div>
+				${selected ? renderDetail(selected, { space: false }) : `<div class="detail"><div class="d-empty">Select a dossier.</div></div>`}
+			</div>
+		`;
+	}
+
+	function renderSpaceHome() {
+		const open = openTotal();
+		const rooms = STUDIO.map((r) => {
+			const c = openInRoom(r);
+			return `
+				<div class="sp-room" data-room="${r}">
+					<span class="hash">#</span><span class="sp-room-name">${r}</span>
+					${c ? `<span class="ic warn" title="${plural(c, 'open dossier')}">${IC.warning}</span>` : ''}
+				</div>`;
+		}).join('');
+		return `
+			<header class="pane-head">
+				<span class="name">Studio</span>
+				<div class="head-right">${modIconButton(open, 'data-goto="space"', state.coachSpace)}</div>
+				${state.coachSpace ? `<div class="coach-tip"><b>02</b> Aggregated moderation</div>` : ''}
+			</header>
+			<div class="space-home">
+				<p class="lead">3 rooms. Actions stay in the room where you have power.</p>
+				${rooms}
+				<div class="sp-hidden">1 hidden room.</div>
+			</div>
+		`;
+	}
+
+	function renderSpace() {
+		const list = visibleSpaceList();
+		const selected = list.find((d) => d.id === state.spaceSelected) || null;
+		return `
+			<header class="pane-head">
+				<span class="name">Studio</span><span class="sep">/</span><span class="muted-title">Moderation</span>
+				<div class="head-right"><button class="icon-btn" data-goto="spaceHome" title="Close" aria-label="Close moderation">${IC.x}</button></div>
+			</header>
+			<div class="space-info">Aggregated from rooms you can moderate. Actions stay in the target room.</div>
+			<div class="space-tools">
+				<div class="text-tabs">
+					<button class="text-tab ${state.spaceRoom === 'all' ? 'active' : ''}" data-space-room="all">All <span class="n">${openTotal()}</span></button>
+					${STUDIO.map((r) => `<button class="text-tab ${state.spaceRoom === r ? 'active' : ''}" data-space-room="${r}"><span class="hash">#</span>${r} <span class="n">${openInRoom(r)}</span></button>`).join('')}
+				</div>
+				<div class="right">
+					<div class="space-status">
+						${['open', 'resolved', 'dismissed'].map((tab) => `<button class="text-tab ${state.spaceTab === tab ? 'active' : ''}" data-space-tab="${tab}">${cap(tab)}</button>`).join('')}
+					</div>
+				</div>
+			</div>
+			<div class="space-panes">
+				<div class="space-list">
+					${list.length
+						? list.map((d) => renderDossierRow(d, { roomBadge: true, selected: state.spaceSelected === d.id, attr: 'data-select-space' })).join('')
+						: `<div class="q-empty"><b>Nothing here</b>Try another room or status.</div>`}
+				</div>
+				${selected ? renderDetail(selected, { space: true }) : `<div class="detail"><div class="d-empty">No dossier selected.</div></div>`}
+			</div>
+		`;
+	}
+
+	function renderModal() {
+		if (!state.modal) return '';
+		if (state.modal.type === 'report') return renderReportModal();
+		if (state.modal.type === 'resolve') return renderResolveModal();
+		return '';
+	}
+
+	function renderReportModal() {
+		const reasons = ['Spam', 'Harassment or abuse', 'Illegal content', 'Other'];
+		return `
+			<div class="overlay" data-action="backdrop-close">
+				<div class="modal" role="dialog" aria-label="Report message">
+					<div class="m-head"><h3>Report message</h3><button class="m-close" data-action="close-modal" aria-label="Close">${IC.x}</button></div>
+					<div class="m-sub"><span>#design</span><span>@spam_bot:flow.local</span></div>
+					<div class="m-quote">“Buy cheap followers — crypto giveaway, link in bio.”</div>
+					<p class="m-fine"><b>Moderators of #design will see your name</b> (${ACTOR.name}) and this report. It stays private and is never posted in the room.</p>
+					<div class="m-label">Reason</div>
+					<div class="m-opts">
+						${reasons.map((title) => `<label class="m-opt ${state.reportReason === title ? 'selected' : ''}" data-action="pick-report-reason" data-key="${esc(title)}"><input type="radio" name="report-reason" ${state.reportReason === title ? 'checked' : ''}><div class="body"><div class="t"><b>${title}</b></div></div></label>`).join('')}
+					</div>
+					<div class="m-line" style="margin-top: 12px;"><input id="report-note" type="text" placeholder="Add a note for moderators (optional)" value="${esc(state.reportNote)}" autocomplete="off"></div>
+					<div class="m-foot"><span class="hint">Stays visible until a moderator acts.</span><span class="grow"></span><button class="link-btn" data-action="close-modal">Cancel</button><button class="btn primary" data-action="submit-report">Submit report</button></div>
+				</div>
+			</div>
+		`;
+	}
+
+	function renderResolveModal() {
+		const m = state.modal;
+		const d = D.find((x) => x.id === m.id);
+		if (!d) return '';
+		const r = ROOMS[d.room];
+		const allowed = allowedActions(d);
+		const action = allowed.includes(m.action) ? m.action : (allowed[0] || 'kick');
+		m.action = action;
+		const options = ['redact', 'kick', 'ban'].map((key) => {
+			const act = ACTIONS[key];
+			const ok = allowed.includes(key);
+			const selected = action === key;
+			return `
+				<label class="m-opt ${selected ? 'selected' : ''} ${ok ? '' : 'disabled'}" ${ok ? `data-action="pick-action" data-key="${key}"` : ''}>
+					<input type="radio" name="mod-action" ${selected ? 'checked' : ''} ${ok ? '' : 'disabled'}>
+					<div class="body">
+						<div class="t"><b>${actionLabel(key, d)}</b></div>
+						<div class="d">${act.desc(d)}</div>
+						${ok ? '' : `<div class="req">You don't have permission to do this in #${d.room}.</div>`}
+					</div>
+				</label>`;
+		}).join('');
+		const act = ACTIONS[action];
+		const btnCls = act.danger ? 'danger' : 'primary';
+		return `
+			<div class="overlay" data-action="backdrop-close">
+				<div class="modal" role="dialog" aria-label="Resolve dossier">
+					<div class="m-head"><h3>Resolve ${d.target.name}</h3><button class="m-close" data-action="close-modal" aria-label="Close">${IC.x}</button></div>
+					<div class="m-sub"><span>#${d.room}</span><span>${d.target.handle}</span></div>
+					<div class="m-label">Action</div>
+					<div class="m-opts">${options}</div>
+					<div class="m-line" style="margin-top: 12px;"><input id="resolve-reason" type="text" value="${esc(state.resolveReason)}" placeholder="Reason (optional)" autocomplete="off"></div>
+					<div class="m-foot"><span class="hint">Acting as ${ACTOR.name}</span><span class="grow"></span><button class="link-btn" data-action="close-modal">Cancel</button><button class="btn ${btnCls}" data-action="confirm-resolve">${actionLabel(action, d)}</button></div>
+				</div>
+			</div>
+		`;
+	}
+
+	function render() {
+		const titles = {
+			chat: `#${ROOMS[state.activeRoom] ? ROOMS[state.activeRoom].name : state.activeRoom}`,
+			workspace: `#${ROOMS[state.activeRoom] ? ROOMS[state.activeRoom].name : state.activeRoom} / Moderation`,
+			spaceHome: 'Studio',
+			space: 'Studio / Moderation'
+		};
+		document.getElementById('tb-title').textContent = titles[state.view] || 'FLow';
+		document.getElementById('rail').innerHTML = renderRail();
+		document.getElementById('sidebar').innerHTML = renderSidebar();
+		document.getElementById('main').innerHTML = state.view === 'chat'
+			? renderChatMain()
+			: state.view === 'workspace'
+				? renderWorkspace()
+				: state.view === 'spaceHome'
+					? renderSpaceHome()
+					: renderSpace();
+		document.getElementById('overlay-root').innerHTML = renderModal();
+		document.getElementById('toast-root').innerHTML = state.toast
+			? `<div class="toast"><span>${state.toast}</span><button class="x" data-action="close-toast" aria-label="Close">${IC.x}</button></div>`
+			: '';
+	}
+
+	function showToast(html) {
+		state.toast = html;
+		render();
+		const current = html;
+		setTimeout(() => {
+			if (state.toast === current) {
+				state.toast = null;
+				render();
+			}
+		}, 5500);
+	}
+
+	function openWorkspace(room) {
+		if (!ROOMS[room]) return;
+		state.view = 'workspace';
+		state.activeRoom = room;
+		state.queueTab = 'open';
+		state.selectedDossier = null;
+		state.showHistory = false;
+		state.coach = false;
+		state.coachSpace = false;
+		state.menuOpen = false;
+		state.modal = null;
+		ensureWorkspaceSelection();
+		render();
+	}
+
+	function openRoomChat(room) {
+		if (!ROOMS[room]) return;
+		state.view = 'chat';
+		state.activeRoom = room;
+		state.showHistory = false;
+		state.coach = false;
+		state.coachSpace = false;
+		state.menuOpen = false;
+		state.modal = null;
+		render();
+	}
+
+	function openResolve(id, requested) {
+		const d = D.find((x) => x.id === id);
+		if (!d) return;
+		const allowed = allowedActions(d);
+		const fallback = allowed.includes('ban') ? 'ban' : (allowed[0] || 'kick');
+		const action = requested && allowed.includes(requested) ? requested : fallback;
+		state.modal = { type: 'resolve', id, action };
+		state.resolveReason = '';
+		state.coach = false;
+		state.coachSpace = false;
+		state.menuOpen = false;
+		render();
+	}
+
+	function resolveDossier(d, key) {
+		d.status = 'resolved';
+		d.reopened = false;
+		d.resolved = { action: key, by: ACTOR.name, time: 'just now' };
+		const text = key === 'redact' ? `Messages removed by ${ACTOR.name}` : key === 'kick' ? `Kicked by ${ACTOR.name}` : `Banned by ${ACTOR.name}`;
+		d.activity.unshift({ text, time: 'just now', kind: 'resolved' });
+	}
+
+	function dismissDossier(id) {
+		const d = D.find((x) => x.id === id);
+		if (!d) return;
+		d.status = 'dismissed';
+		d.dismissedAt = 'just now';
+		d.dismissedBy = ACTOR.name;
+		d.reopened = false;
+		d.activity.unshift({ text: `Dismissed by ${ACTOR.name}`, time: 'just now' });
+		state.selectedDossier = d.id;
+		state.showHistory = false;
+		if (state.view === 'workspace') {
+			state.activeRoom = d.room;
+			state.queueTab = 'dismissed';
+		}
+		if (state.view === 'space') {
+			state.spaceTab = 'dismissed';
+			state.spaceRoom = 'all';
+			state.spaceSelected = d.id;
+		}
+		showToast('Closed without action.');
+	}
+
+	function reopenDossier(id) {
+		const d = D.find((x) => x.id === id);
+		if (!d) return;
+		d.status = 'open';
+		d.reopened = true;
+		d.activity.unshift({ text: `Reopened by ${ACTOR.name}`, time: 'just now', kind: 'reopened' });
+		state.selectedDossier = d.id;
+		state.showHistory = true;
+		if (state.view === 'workspace') {
+			state.activeRoom = d.room;
+			state.queueTab = 'open';
+		}
+		if (state.view === 'space') {
+			state.spaceTab = 'open';
+			state.spaceRoom = 'all';
+			state.spaceSelected = d.id;
+		}
+		showToast('Dossier reopened.');
+	}
+
+	function addNote(id, text) {
+		const d = D.find((x) => x.id === id);
+		if (!d) return;
+		d.notes.push({ text, meta: `${ACTOR.name}, just now` });
+		d.activity.unshift({ text: `Note added by ${ACTOR.name}`, time: 'just now' });
+		showToast('Note saved.');
+	}
+
+	function handleGoto(goto, room) {
+		state.modal = null;
+		state.coach = false;
+		state.coachSpace = false;
+		state.menuOpen = false;
+		state.showHistory = false;
+		if (goto === 'spaceHome') {
+			state.view = 'spaceHome';
+			render();
+			return;
+		}
+		if (goto === 'space') {
+			state.view = 'space';
+			state.spaceRoom = 'all';
+			state.spaceTab = 'open';
+			ensureSpaceSelection();
+			render();
+			return;
+		}
+		if (goto === 'chat') {
+			state.view = 'chat';
+			if (room && ROOMS[room]) state.activeRoom = room;
+			render();
+		}
+	}
+
+	function applyStep(step) {
+		state.modal = null;
+		state.coach = false;
+		state.menuOpen = false;
+		state.showHistory = false;
+		state.coachSpace = false;
+		if (step === 'chat') {
+			state.view = 'chat';
+			state.activeRoom = 'design';
+			state.coach = true;
+			render();
+			return;
+		}
+		if (step === 'queue') {
+			openWorkspace('design');
+			return;
+		}
+		if (step === 'resolve') {
+			state.view = 'workspace';
+			state.activeRoom = 'design';
+			state.queueTab = 'open';
+			const d = D.find((x) => x.id === 'd1' && x.status === 'open') || D.find((x) => x.room === 'design' && x.status === 'open');
+			state.selectedDossier = d ? d.id : 'd1';
+			render();
+			if (d) openResolve(d.id, defaultAction(d));
+			return;
+		}
+		if (step === 'resolved') {
+			state.view = 'workspace';
+			state.activeRoom = 'design';
+			state.queueTab = 'resolved';
+			const d = D.find((x) => x.room === 'design' && x.status === 'resolved');
+			state.selectedDossier = d ? d.id : null;
+			ensureWorkspaceSelection();
+			render();
+			return;
+		}
+		if (step === 'spaceHome') {
+			state.view = 'spaceHome';
+			state.coachSpace = true;
+			render();
+			return;
+		}
+		if (step === 'space') {
+			state.view = 'space';
+			state.spaceRoom = 'all';
+			state.spaceTab = 'open';
+			ensureSpaceSelection();
+			render();
+		}
+	}
+
+	function handleAction(action, el, e) {
+		switch (action) {
+			case 'reset-demo':
+				location.reload();
+				break;
+			case 'noop':
+				break;
+			case 'backdrop-close':
+				if (e.target === el) {
+					state.modal = null;
+					render();
+				}
+				break;
+			case 'toggle-menu':
+				state.menuOpen = !state.menuOpen;
+				render();
+				break;
+			case 'menu-report':
+				state.coach = false;
+				state.menuOpen = false;
+				state.modal = { type: 'report' };
+				state.reportReason = 'Spam';
+				render();
+				break;
+			case 'menu-action':
+				state.coach = false;
+				state.menuOpen = false;
+				openResolve('d1', el.dataset.key);
+				break;
+			case 'close-modal':
+				state.modal = null;
+				render();
+				break;
+			case 'pick-report-reason':
+				state.reportReason = el.dataset.key;
+				render();
+				break;
+			case 'submit-report':
+				state.modal = null;
+				showToast('Report sent. Only moderators of #design can see your name.');
+				break;
+			case 'open-resolve': {
+				const d = D.find((x) => x.id === el.dataset.id);
+				if (d) openResolve(d.id, defaultAction(d));
+				break;
+			}
+			case 'pick-action': {
+				const m = state.modal;
+				if (!m || m.type !== 'resolve') break;
+				const d = D.find((x) => x.id === m.id);
+				if (d && actionAllowed(el.dataset.key, d)) {
+					m.action = el.dataset.key;
+					render();
+				}
+				break;
+			}
+			case 'confirm-resolve': {
+				const m = state.modal;
+				if (!m || m.type !== 'resolve') break;
+				const d = D.find((x) => x.id === m.id);
+				if (!d || !actionAllowed(m.action, d)) break;
+				resolveDossier(d, m.action);
+				state.modal = null;
+				state.selectedDossier = d.id;
+				state.showHistory = false;
+				if (state.view === 'workspace') {
+					state.activeRoom = d.room;
+					state.queueTab = 'resolved';
+				}
+				if (state.view === 'space') {
+					state.spaceTab = 'resolved';
+					state.spaceRoom = 'all';
+					state.spaceSelected = d.id;
+				}
+				const msg = m.action === 'redact'
+					? `Reported messages removed in #${d.room}.`
+					: m.action === 'kick'
+						? `${d.target.name} was kicked from #${d.room}.`
+						: `${d.target.name} was banned from #${d.room}.`;
+				showToast(msg);
+				break;
+			}
+			case 'dismiss':
+				dismissDossier(el.dataset.id);
+				break;
+			case 'reopen':
+				reopenDossier(el.dataset.id);
+				break;
+			case 'toggle-history':
+				state.showHistory = !state.showHistory;
+				render();
+				break;
+			case 'add-note': {
+				const input = document.getElementById('note-input');
+				const val = input ? input.value.trim() : '';
+				if (!val) {
+					if (input) input.focus();
+					break;
+				}
+				addNote(el.dataset.id, val);
+				break;
+			}
+			case 'close-toast':
+				state.toast = null;
+				render();
+				break;
+			default:
+				break;
+		}
+	}
+
+	const root = document.querySelector('.stage');
+
+	root.addEventListener('click', (e) => {
+		const el = e.target.closest('[data-step],[data-goto],[data-open-workspace],[data-room],[data-queue-tab],[data-select-dossier],[data-select-space],[data-space-room],[data-space-tab],[data-action]');
+		if (!el) return;
+
+		const action = el.dataset.action;
+		if (action) {
+			handleAction(action, el, e);
+			return;
+		}
+		if (el.dataset.step) {
+			applyStep(el.dataset.step);
+			return;
+		}
+		if (el.dataset.goto) {
+			handleGoto(el.dataset.goto, el.dataset.room);
+			return;
+		}
+		if (el.dataset.openWorkspace) {
+			openWorkspace(el.dataset.openWorkspace);
+			return;
+		}
+		if (el.dataset.room) {
+			openRoomChat(el.dataset.room);
+			return;
+		}
+		if (el.dataset.queueTab) {
+			state.queueTab = el.dataset.queueTab;
+			state.showHistory = false;
+			ensureWorkspaceSelection();
+			render();
+			return;
+		}
+		if (el.dataset.selectDossier) {
+			state.selectedDossier = el.dataset.selectDossier;
+			state.showHistory = false;
+			render();
+			return;
+		}
+		if (el.dataset.spaceRoom) {
+			state.spaceRoom = el.dataset.spaceRoom;
+			state.showHistory = false;
+			ensureSpaceSelection();
+			render();
+			return;
+		}
+		if (el.dataset.spaceTab) {
+			state.spaceTab = el.dataset.spaceTab;
+			state.showHistory = false;
+			ensureSpaceSelection();
+			render();
+			return;
+		}
+		if (el.dataset.selectSpace) {
+			state.spaceSelected = el.dataset.selectSpace;
+			state.showHistory = false;
+			render();
+		}
+	});
+
+	root.addEventListener('input', (e) => {
+		if (e.target.id === 'resolve-reason') state.resolveReason = e.target.value;
+		if (e.target.id === 'report-note') state.reportNote = e.target.value;
+	});
+
+	document.addEventListener('keydown', (e) => {
+		if (e.key !== 'Escape') return;
+		if (state.modal) {
+			state.modal = null;
+			render();
+		} else if (state.menuOpen && state.view === 'chat') {
+			state.menuOpen = false;
+			render();
+		}
+	});
+
+	render();
+})();
+</script>
+
+</body>
+</html>

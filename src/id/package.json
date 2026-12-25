@@ -1,0 +1,18 @@
+{
+	"name": "flow-id",
+	"displayName": "FLow ID",
+	"description": "Identity service for FLow: handles, accounts, sessions and public profiles.",
+	"author": "Wixonic <contact@wixonic.fr> (https://wixonic.fr)",
+	"version": "0.1.0",
+	"license": "Wixonic Non-Commercial License",
+	"repository": "github:Wixonic/FLow",
+	"type": "module",
+	"main": "./http.ts",
+	"engines": {
+		"node": ">=26.13.1"
+	},
+	"scripts": {
+		"test": "node --test tests/*.test.ts",
+		"typecheck": "tsc --noEmit"
+	}
+}

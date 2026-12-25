@@ -2,11 +2,10 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { PermissionFlagsBits, type Guild, type GuildMember, type TextChannel } from "discord.js";
 
+import { bridgeConfiguration } from "../config.ts";
 import type { BridgeContext } from "./context.ts";
 
 const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const codeTtlMilliseconds = 10 * 60_000;
-const maxAttempts = 5;
 
 export const hashCode = (code: string): string => createHash("sha256").update(code).digest("hex");
 
@@ -63,7 +62,7 @@ export const startDiscordLink = (ctx: BridgeContext, guildId: string, channelId:
 		discord_user_id: userId,
 		matrix_room_id: null,
 		matrix_user_id: null,
-		expires_at: Date.now() + codeTtlMilliseconds
+		expires_at: Date.now() + bridgeConfiguration.pairing.codeLifetimeMilliseconds
 	});
 
 	return code;
@@ -85,7 +84,7 @@ export const handleMatrixLink = async (ctx: BridgeContext, roomId: string, userI
 		return "Discord code expired. Start again with /bridge link on Discord.";
 	}
 
-	if (row.attempts >= maxAttempts) {
+	if (row.attempts >= bridgeConfiguration.pairing.maximumAttempts) {
 		ctx.db.deleteCode(row.code_hash);
 		return "Too many attempts for this code. Start again with /bridge link on Discord.";
 	}
@@ -106,7 +105,7 @@ export const handleMatrixLink = async (ctx: BridgeContext, roomId: string, userI
 		discord_user_id: row.discord_user_id,
 		matrix_room_id: roomId,
 		matrix_user_id: userId,
-		expires_at: Date.now() + codeTtlMilliseconds
+		expires_at: Date.now() + bridgeConfiguration.pairing.codeLifetimeMilliseconds
 	});
 
 	return [
@@ -139,9 +138,9 @@ export const confirmDiscordLink = async (
 		return { ok: false, message: "Matrix code expired. Restart the linking flow (first /bridge link on Discord, then !bridge link <code> on Matrix)." };
 	}
 
-	if (row.attempts >= maxAttempts || row.guild_id !== guild.id || row.discord_channel_id !== channel.id || row.discord_user_id !== member.id) {
+	if (row.attempts >= bridgeConfiguration.pairing.maximumAttempts || row.guild_id !== guild.id || row.discord_channel_id !== channel.id || row.discord_user_id !== member.id) {
 		ctx.db.incrementAttempts(row.code_hash);
-		if (row.attempts + 1 >= maxAttempts) ctx.db.deleteCode(row.code_hash);
+		if (row.attempts + 1 >= bridgeConfiguration.pairing.maximumAttempts) ctx.db.deleteCode(row.code_hash);
 		return { ok: false, message: "This code does not match this channel or this request." };
 	}
 

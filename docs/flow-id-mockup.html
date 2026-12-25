@@ -1,0 +1,1178 @@
+<!doctype html>
+<html lang="fr">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>FLow ID — maquettes v4</title>
+	<link rel="stylesheet" href="flow-id-mockup.css?v=10" />
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+	<defs>
+		<symbol id="i-mailbox" viewBox="0 0 256 256"><path d="M104,152a8,8,0,0,1-8,8H56a8,8,0,0,1,0-16H96A8,8,0,0,1,104,152ZM168,32h24a8,8,0,0,0,0-16H160a8,8,0,0,0-8,8V56h16Zm72,84v60a16,16,0,0,1-16,16H136v32a8,8,0,0,1-16,0V192H32a16,16,0,0,1-16-16V116A60.07,60.07,0,0,1,76,56h76v88a8,8,0,0,0,16,0V56h12A60.07,60.07,0,0,1,240,116Zm-120,0a44,44,0,0,0-88,0v60h88Z" fill="currentColor"/></symbol>
+		<symbol id="i-password" viewBox="0 0 256 256"><path d="M36 56v144M108 96v32M77.57 118.11 108 128M89.19 153.89 108 128M126.81 153.89 108 128M138.43 118.11 108 128M208 96v32M177.57 118.11 208 128M189.19 153.89 208 128M226.81 153.89 208 128M238.43 118.11 208 128" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="20"/></symbol>
+		<symbol id="i-envelope-simple" viewBox="0 0 256 256"><path d="M32,56H224a0,0,0,0,1,0,0V192a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V56A0,0,0,0,1,32,56Z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="20"/><polyline points="224 56 128 144 32 56" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="20"/></symbol>
+		<symbol id="i-globe-bold" viewBox="0 0 256 256"><path d="M128,24h0A104,104,0,1,0,232,128,104.12,104.12,0,0,0,128,24Zm78.36,64H170.71a135.28,135.28,0,0,0-22.3-45.6A88.29,88.29,0,0,1,206.37,88ZM216,128a87.61,87.61,0,0,1-3.33,24H174.16a157.44,157.44,0,0,0,0-48h38.51A87.61,87.61,0,0,1,216,128ZM128,43a115.27,115.27,0,0,1,26,45H102A115.11,115.11,0,0,1,128,43ZM102,168H154a115.11,115.11,0,0,1-26,45A115.27,115.27,0,0,1,102,168Zm-3.9-16a140.84,140.84,0,0,1,0-48h59.88a140.84,140.84,0,0,1,0,48Zm50.35,61.6a135.28,135.28,0,0,0,22.3-45.6h35.66A88.29,88.29,0,0,1,148.41,213.6Z" fill="currentColor"/></symbol>
+		<symbol id="i-play-fill" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></symbol>
+		<symbol id="i-yt" viewBox="0 0 2509 2149"><path fill="currentColor" d="M 2045.67 676.61 C 2026.36 605.4 1972.05 549.88 1899.64 530.57 C 1771.7 495.58 1253.95 495.58 1253.95 495.58 C 1253.95 495.58 737.41 495.58 609.48 530.57 C 538.27 549.88 482.76 605.4 462.24 676.61 C 428.45 804.54 428.45 1073.67 428.45 1073.67 C 428.45 1073.67 428.45 1342.8 462.24 1471.94 C 482.76 1541.94 538.27 1598.66 609.48 1617.97 C 737.41 1652.97 1253.95 1652.97 1253.95 1652.97 C 1253.95 1652.97 1771.7 1652.97 1899.64 1617.97 C 1972.05 1598.66 2026.36 1541.94 2045.67 1471.94 C 2080.67 1342.8 2080.67 1073.67 2080.67 1073.67 C 2080.67 1073.67 2080.67 804.54 2045.67 676.61 Z M 1089.81 1322.29 L 1089.81 826.26 L 1518.26 1073.67 Z"/></symbol>
+		<symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.63 15 1.7 1.7 0 0 0 3.07 14H3v-4h.08A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.63h.01A1.7 1.7 0 0 0 10 3.07V3h4v.08A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.37 9v.01A1.7 1.7 0 0 0 20.93 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15z"/></symbol>
+		<symbol id="i-switch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4 4-4-4 4-4"/></symbol>
+		<symbol id="i-message" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v9z"/></symbol>
+		<symbol id="b-discord" viewBox="0 0 24 24"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></symbol>
+		<symbol id="b-github" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+		<symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.2"/><path d="m3.6 7.2 8.4 6 8.4-6"/></symbol>
+		<symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2.2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+		<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+		<symbol id="i-check-circle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.2 9.5"/></symbol>
+		<symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 19 6v5c0 4.4-2.9 8.2-7 10-4.1-1.8-7-5.6-7-10V6l7-3z"/><path d="m9 12 2.2 2.2L15.3 10"/></symbol>
+		<symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+		<symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></symbol>
+		<symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-6-6 6 6 6"/></symbol>
+		<symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+		<symbol id="i-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4 10.5 13.5"/><path d="M18 13.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5.5"/></symbol>
+		<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+		<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+		<symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c.6-4 3.6-6 8-6s7.4 2 8 6"/></symbol>
+		<symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-3.3 2.9-5 6.5-5s6 1.7 6.5 5M16 5.4a3.5 3.5 0 0 1 0 6.8M18 15c2 .5 3.2 2 3.5 4.2"/></symbol>
+		<symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+		<symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9m-3 3 2.5 2.5M14 9l2 2"/></symbol>
+		<symbol id="i-laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2.5 19h19"/></symbol>
+		<symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+		<symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+		<symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4m4-4H9"/></symbol>
+		<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+		<symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></symbol>
+		<symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+		<symbol id="i-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 3 18 18M10.6 5.2A10.8 10.8 0 0 1 12 5c5 0 9 4.5 10 7-.4 1-1.2 2.3-2.4 3.5M6.3 6.8C4.4 8 3.2 9.7 2 12c1 2.5 5 7 10 7 1.4 0 2.7-.3 3.8-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+		<symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.7" r="0.7" fill="currentColor" stroke="none"/></symbol>
+		<symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+		<symbol id="i-hash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 9h14M5 15h14M10 3 8 21M16 3l-2 18"/></symbol>
+		<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+		<symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.1 0l2.4-2.4a5 5 0 0 0-7.1-7.1L11 4.9M14 11a5 5 0 0 0-7.1 0l-2.4 2.4a5 5 0 0 0 7.1 7.1l1.4-1.4"/></symbol>
+		<symbol id="i-id" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.2"/><circle cx="8" cy="11" r="2"/><path d="M5.5 16c.4-1.5 1.3-2.2 2.5-2.2s2.1.7 2.5 2.2M14 10h4M14 14h4"/></symbol>
+		<symbol id="i-server" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01M12 7.5h4M12 16.5h4"/></symbol>
+		<symbol id="i-sliders" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+		<symbol id="i-at" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a2.5 2.5 0 0 0 5 0v-1a9 9 0 1 0-3.5 7.1"/></symbol>
+		<symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></symbol>
+		<symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 21.5 20h-19L12 3.5z"/><path d="M12 10v4"/><circle cx="12" cy="17" r="0.7" fill="currentColor" stroke="none"/></symbol>
+	</defs>
+</svg>
+
+<header class="topbar">
+	<a class="brand" href="#top" aria-label="FLow ID — maquettes v4">
+		<span class="brand-glyph">F</span>
+		<span class="brand-name">FLow</span>
+		<span class="brand-tag">ID · maquettes v4</span>
+	</a>
+	<nav class="topnav" aria-label="Sections">
+		<a href="#auth">01 Auth</a>
+		<a href="#account">02 Compte</a>
+		<a href="#flow-web">03 FLow Web</a>
+		<a href="#public">04 Page publique</a>
+		<a href="#mail">05 Emails</a>
+	</nav>
+</header>
+
+<main class="wrap board" id="top">
+
+	<!-- ============================================================ -->
+	<!-- 01 — AUTH                                                     -->
+	<!-- ============================================================ -->
+	<section class="section" id="auth">
+		<div class="sec-head">
+			<span class="sec-num">01</span>
+			<div class="sec-title"><h2>Connexion</h2></div>
+		</div>
+
+		<div class="stage" id="authStage">
+			<div class="stage-bar">
+				<span class="stage-label">Auth</span>
+				<div class="stage-tools" role="tablist" aria-label="États d'authentification">
+					<button type="button" class="tool-btn is-active" data-auth-state="signin">Sign in</button>
+					<button type="button" class="tool-btn" data-auth-state="signup">Sign up</button>
+					<button type="button" class="tool-btn" data-auth-state="verify">Verify email</button>
+					<button type="button" class="tool-btn" data-auth-state="handle">Choose handle</button>
+					<button type="button" class="tool-btn" data-auth-state="oauth">OAuth handle</button>
+				</div>
+			</div>
+
+			<div class="auth-layout">
+				<div class="auth-stage">
+
+					<!-- Sign in -->
+					<div class="auth-card is-active" data-auth-panel="signin">
+						<div class="auth-brandrow">
+							<span class="flow-glyph">F</span>
+							<span class="wordmark">FLow</span>
+						</div>
+						<h3>Welcome back</h3>
+
+						<div class="oauth-stack">
+							<button type="button" class="oauth-btn">
+								<svg class="brand-ic discord"><use href="#b-discord"/></svg>
+								Continue with Discord
+							</button>
+							<button type="button" class="oauth-btn">
+								<svg class="brand-ic github"><use href="#b-github"/></svg>
+								Continue with GitHub
+							</button>
+						</div>
+
+						<div class="auth-or">or with email</div>
+
+						<label class="field">
+							<span class="field-label">Email</span>
+							<input class="inp" type="email" autocomplete="email" />
+						</label>
+						<label class="field">
+							<span class="field-label field-label-row">
+								<span>Password</span>
+								<a class="field-aside" href="#auth">Forgot password?</a>
+							</span>
+							<input class="inp" type="password" value="correct-horse-battery" autocomplete="current-password" />
+						</label>
+
+						<button type="button" class="btn primary auth-primary">Sign in</button>
+						<button type="button" class="auth-switch" data-auth-jump="signup">Create an account</button>
+					</div>
+
+					<!-- Sign up -->
+					<div class="auth-card" data-auth-panel="signup">
+						<div class="auth-brandrow">
+							<span class="flow-glyph">F</span>
+							<span class="wordmark">FLow</span>
+						</div>
+						<h3>Create an account</h3>
+
+						<div class="oauth-stack">
+							<button type="button" class="oauth-btn" data-auth-jump="oauth">
+								<svg class="brand-ic discord"><use href="#b-discord"/></svg>
+								Continue with Discord
+							</button>
+							<button type="button" class="oauth-btn" data-auth-jump="oauth">
+								<svg class="brand-ic github"><use href="#b-github"/></svg>
+								Continue with GitHub
+							</button>
+						</div>
+
+						<div class="auth-or">or with email</div>
+
+						<label class="field">
+							<span class="field-label">Email</span>
+							<input class="inp" type="email" autocomplete="email" />
+						</label>
+						<label class="field">
+							<span class="field-label">Password</span>
+							<input class="inp" type="password" placeholder="12 characters minimum" autocomplete="new-password" />
+						</label>
+
+						<button type="button" class="btn primary auth-primary" data-auth-jump="verify">Create account</button>
+						<button type="button" class="auth-switch" data-auth-jump="signin">Sign in instead</button>
+					</div>
+
+					<!-- Verify email -->
+					<div class="auth-card narrow" data-auth-panel="verify">
+						<div class="auth-brandrow">
+							<span class="flow-glyph">F</span>
+							<span class="wordmark">FLow</span>
+						</div>
+						<div class="auth-mail-ic"><svg class="ic"><use href="#i-mailbox"/></svg></div>
+						<div class="step-kicker">Step 1 of 2</div>
+						<h3>Check your inbox</h3>
+						<p class="auth-sub">We sent a confirmation link to <b>wixonic@example.com</b>.</p>
+						<div class="verify-actions">
+							<button type="button" class="btn sm" disabled>Resend in 0:42</button>
+							<button type="button" class="btn sm quiet" data-auth-jump="signup">Change email</button>
+						</div>
+					</div>
+
+					<!-- Choose handle (email path) -->
+					<div class="auth-card" data-auth-panel="handle">
+						<div class="auth-brandrow">
+							<span class="flow-glyph">F</span>
+							<span class="wordmark">FLow</span>
+						</div>
+						<div class="step-kicker">Step 2 of 2</div>
+						<h3>Choose your handle</h3>
+						<div class="handle-box">
+							<span class="at">@</span>
+							<input type="text" value="wixonic" aria-label="Handle" spellcheck="false" />
+							<span class="handle-check"><svg class="ic xs"><use href="#i-check"/></svg> available</span>
+						</div>
+						<button type="button" class="btn primary auth-primary">Claim @wixonic</button>
+					</div>
+
+					<!-- Choose handle (OAuth path) -->
+					<div class="auth-card" data-auth-panel="oauth">
+						<div class="auth-brandrow">
+							<span class="flow-glyph">F</span>
+							<span class="wordmark">FLow</span>
+						</div>
+						<div class="verified-pill">
+							<svg class="brand-ic github"><use href="#b-github"/></svg>
+							<span class="txt"><b>wixonic@example.com</b></span>
+							<svg class="ic sm ok-ic"><use href="#i-check-circle"/></svg>
+						</div>
+						<h3>Choose your handle</h3>
+						<div class="handle-box">
+							<span class="at">@</span>
+							<input type="text" value="wixonic" aria-label="Handle" spellcheck="false" />
+							<span class="handle-check"><svg class="ic xs"><use href="#i-check"/></svg> available</span>
+						</div>
+						<button type="button" class="btn primary auth-primary">Claim @wixonic</button>
+					</div>
+				</div>
+
+				<aside class="auth-side">
+					<div class="phone phone-auth" aria-label="Aperçu mobile de la connexion">
+						<div class="phone-screen">
+							<div class="phone-island"></div>
+							<div class="mauth">
+								<div class="auth-brandrow">
+									<span class="flow-glyph sm">F</span>
+									<span class="wordmark" style="font-size:11.5px">FLow</span>
+								</div>
+								<h3>Welcome back</h3>
+								<div class="oauth-stack" style="gap:6px">
+									<button type="button" class="oauth-btn"><svg class="brand-ic discord"><use href="#b-discord"/></svg> Continue with Discord</button>
+									<button type="button" class="oauth-btn"><svg class="brand-ic github"><use href="#b-github"/></svg> Continue with GitHub</button>
+								</div>
+								<div class="auth-or">or with email</div>
+								<label class="field">
+									<span class="field-label">Email</span>
+									<input class="inp" type="email" />
+								</label>
+								<label class="field">
+									<span class="field-label field-label-row">
+										<span>Password</span>
+										<a class="field-aside" href="#auth">Forgot password?</a>
+									</span>
+									<input class="inp" type="password" value="correct-horse-battery" />
+								</label>
+								<button type="button" class="btn primary wide">Sign in</button>
+								<button type="button" class="auth-switch">Create an account</button>
+							</div>
+						</div>
+					</div>
+				</aside>
+			</div>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- 02 — ACCOUNT                                                  -->
+	<!-- ============================================================ -->
+	<section class="section" id="account">
+		<div class="sec-head">
+			<span class="sec-num">02</span>
+			<div class="sec-title"><h2>Compte</h2></div>
+		</div>
+
+		<div class="stage">
+			<div class="stage-bar">
+				<span class="stage-label">id.flow.wixonic.fr / account</span>
+			</div>
+
+			<div class="acc2-stage">
+				<div class="acc2-app">
+					<header class="acc2-top">
+						<div class="acc2-brand">
+							<span class="flow-glyph sm">F</span>
+							<span class="wordmark">FLow</span>
+						</div>
+						<nav class="acc2-tabs" role="tablist" aria-label="Account">
+							<button type="button" class="acc2-tab is-active" data-account-tab="profile">Profile</button>
+							<button type="button" class="acc2-tab" data-account-tab="public">Public page</button>
+							<button type="button" class="acc2-tab" data-account-tab="accounts">Accounts</button>
+							<button type="button" class="acc2-tab" data-account-tab="methods">Sign-in</button>
+							<button type="button" class="acc2-tab" data-account-tab="sessions">Sessions</button>
+						</nav>
+						<div class="acc2-user">
+							<span class="av av-wix xs">W</span>
+							<span>@wixonic</span>
+						</div>
+					</header>
+
+					<div class="acc2-body">
+
+						<!-- Profile -->
+						<section class="acc2-panel is-active" data-account-panel="profile">
+							<div class="acc2-phead">
+								<h3>Profile</h3>
+								<button type="button" class="btn primary sm">Save changes</button>
+							</div>
+
+							<div class="acc2-card acc2-preview">
+								<div class="acc2-preview-ban"></div>
+								<div class="acc2-preview-in">
+									<span class="acc2-preview-av"><span class="av av-wix" data-profile-avatar>W</span></span>
+									<div class="acc2-preview-meta">
+										<div class="acc2-preview-name" data-profile-name-out>Wixonic</div>
+										<div class="acc2-preview-handle">@wixonic</div>
+										<div class="acc2-preview-bio" data-profile-bio-out>Building FLow — Matrix, identity, and one profile that follows you across every homeserver.</div>
+									</div>
+								</div>
+							</div>
+
+							<div class="acc2-card acc2-form">
+								<div class="acc2-avatarline">
+									<span class="av av-wix av-44" data-profile-avatar>W</span>
+									<div class="acc2-avatar-meta">
+										<b>Profile photo</b>
+										<span>PNG, JPG or WebP</span>
+									</div>
+									<div class="acc2-avatar-actions">
+										<button type="button" class="btn xs">Change</button>
+										<button type="button" class="btn xs quiet">Remove</button>
+									</div>
+								</div>
+								<label class="field">
+									<span class="field-label">Display name</span>
+									<input class="inp" type="text" value="Wixonic" maxlength="64" data-profile-name />
+								</label>
+								<label class="field">
+									<span class="field-label field-label-row">
+										<span>Bio</span>
+										<span class="sub"><span data-bio-count>91</span> / 280</span>
+									</span>
+									<textarea class="inp" maxlength="280" data-profile-bio>Building FLow — Matrix, identity, and one profile that follows you across every homeserver.</textarea>
+								</label>
+								<div class="field">
+									<span class="field-label">Handle</span>
+									<div class="locked-handle">
+										@wixonic
+										<span class="lock-note"><svg class="ic"><use href="#i-lock"/></svg> Permanent</span>
+									</div>
+								</div>
+							</div>
+						</section>
+
+						<!-- Public page -->
+						<section class="acc2-panel" data-account-panel="public">
+							<div class="acc2-phead">
+								<h3>Public page</h3>
+								<span class="acc2-url"><svg class="ic xs"><use href="#i-globe-bold"/></svg> flow.wixonic.fr/user/wixonic</span>
+							</div>
+
+							<div class="acc2-card acc2-pubrow">
+								<label class="switch" aria-label="Public page">
+									<input type="checkbox" id="pubToggle" checked />
+									<span class="switch-track"></span>
+								</label>
+								<div class="acc2-pubtxt">
+									<b>Public page</b>
+									<span id="pubToggleLabel">On</span>
+								</div>
+								<button type="button" class="btn sm">Open <svg class="ic xs"><use href="#i-external"/></svg></button>
+							</div>
+
+							<div class="acc2-browser">
+								<div class="acc2-browser-bar">
+									<div class="preview-bar-dots"><i></i><i></i><i></i></div>
+									<div class="addr"><svg class="ic xs"><use href="#i-lock"/></svg> flow.wixonic.fr/user/wixonic</div>
+									<span style="width:24px"></span>
+								</div>
+								<div class="acc2-pubview" id="pubPreview">
+									<div class="acc2-pub-live">
+										<div class="embed" data-embed-route="full">
+											<div class="estack">
+												<article class="ecard eprof-full">
+													<div class="ebanner"><div class="art art-banner"></div></div>
+													<div class="eprof-body">
+														<div class="eprof-top">
+															<span class="eavwrap"><span class="eav">W</span><span class="estatus" title="Online"></span></span>
+															<span class="eflowchip"><b>FLow</b><svg class="ic" aria-hidden="true"><use href="#i-arrow-right"/></svg></span>
+														</div>
+														<div class="eprof-id">
+															<div class="nm">Wixonic</div>
+															<div class="hd">@wixonic:flow.wixonic.fr</div>
+														</div>
+														<p class="ebio">I build <b>FLow</b>, a Matrix homeserver with exclusive features: profiles, FIFO files, embeds and a dedicated assistant. <a href="#public">flow.wixonic.fr</a></p>
+													</div>
+												</article>
+												<article class="ecard enote">
+													<span class="ekick">NOTE</span>
+													<h3>About this space</h3>
+													<p>FLow is a self-hosted Matrix ecosystem: a homeserver, a web and desktop client, and a Discord bridge. Everything here is made in the open, on one machine, with a lot of care for small details.</p>
+												</article>
+											</div>
+										</div>
+									</div>
+									<div class="acc2-pub-off">
+										<div class="code">404</div>
+										<b>This page isn’t available.</b>
+									</div>
+								</div>
+							</div>
+						</section>
+
+						<!-- Accounts -->
+						<section class="acc2-panel" data-account-panel="accounts">
+							<div class="acc2-phead">
+								<h3>Matrix accounts</h3>
+								<a class="btn sm" href="#flow-web" data-open-link-modal><svg class="ic xs"><use href="#i-plus"/></svg> Add account</a>
+							</div>
+
+							<div class="acc2-list">
+								<div class="acc2-row">
+									<span class="acc2-ava"><span class="av av-wix av-36">W</span><span class="hs-badge flow">F</span></span>
+									<div class="acc2-rowmain">
+										<div class="acc2-rowtitle">FLow <span class="mono-tag solid">Default</span></div>
+										<div class="acc2-rowsub">@wixonic:flow.wixonic.fr</div>
+									</div>
+									<span class="mono-tag">Auto</span>
+								</div>
+								<div class="acc2-row">
+									<span class="acc2-ava"><span class="av av-wix av-36">W</span><span class="hs-badge matrix">M</span></span>
+									<div class="acc2-rowmain">
+										<div class="acc2-rowtitle">matrix.org</div>
+										<div class="acc2-rowsub">@wixonic:matrix.org</div>
+									</div>
+									<button type="button" class="btn xs quiet">Unlink</button>
+								</div>
+								<div class="acc2-row">
+									<span class="acc2-ava"><span class="av av-wix av-36">W</span><span class="hs-badge">P</span></span>
+									<div class="acc2-rowmain">
+										<div class="acc2-rowtitle">personal.example</div>
+										<div class="acc2-rowsub">@wix:personal.example</div>
+									</div>
+									<button type="button" class="btn xs quiet">Unlink</button>
+								</div>
+							</div>
+						</section>
+
+						<!-- Sign-in methods -->
+						<section class="acc2-panel" data-account-panel="methods">
+							<div class="acc2-phead">
+								<h3>Sign-in methods</h3>
+							</div>
+
+							<div class="acc2-list">
+								<div class="acc2-row">
+									<span class="acc2-icon"><svg class="ic"><use href="#i-envelope-simple"/></svg></span>
+									<div class="acc2-rowmain">
+										<div class="acc2-rowtitle">wixonic@example.com</div>
+										<div class="acc2-rowsub">Verified via GitHub</div>
+									</div>
+									<button type="button" class="btn xs quiet">Change</button>
+								</div>
+								<div class="acc2-row">
+									<span class="acc2-icon"><svg class="ic"><use href="#i-password"/></svg></span>
+									<div class="acc2-rowmain">
+										<div class="acc2-rowtitle">Password <span class="mono-tag">Not set</span></div>
+									</div>
+									<button type="button" class="btn xs">Add password</button>
+								</div>
+								<div class="acc2-row">
+									<span class="acc2-icon"><svg class="brand-ic github"><use href="#b-github"/></svg></span>
+									<div class="acc2-rowmain">
+										<div class="acc2-rowtitle">GitHub</div>
+										<div class="acc2-rowsub">Wixonic</div>
+									</div>
+									<button type="button" class="btn xs quiet">Unlink</button>
+								</div>
+								<div class="acc2-row">
+									<span class="acc2-icon"><svg class="brand-ic discord"><use href="#b-discord"/></svg></span>
+									<div class="acc2-rowmain">
+										<div class="acc2-rowtitle">Discord</div>
+										<div class="acc2-rowsub">wixonic</div>
+									</div>
+									<button type="button" class="btn xs quiet">Unlink</button>
+								</div>
+							</div>
+						</section>
+
+						<!-- Sessions -->
+						<section class="acc2-panel" data-account-panel="sessions">
+							<div class="acc2-phead">
+								<h3>Sessions</h3>
+								<button type="button" class="btn danger sm">Sign out everywhere</button>
+							</div>
+
+							<div class="acc2-list">
+								<div class="acc2-row is-current">
+									<div class="acc2-rowmain">
+										<div class="acc2-rowtitle">This device</div>
+										<div class="acc2-rowsub">Chrome on macOS · Paris · now</div>
+									</div>
+								</div>
+								<div class="acc2-row">
+									<div class="acc2-rowmain">
+										<div class="acc2-rowtitle">FLow App</div>
+										<div class="acc2-rowsub">macOS · Lyon · 2 hours ago</div>
+									</div>
+									<button type="button" class="btn xs quiet">Revoke</button>
+								</div>
+								<div class="acc2-row">
+									<div class="acc2-rowmain">
+										<div class="acc2-rowtitle">Firefox on Windows</div>
+										<div class="acc2-rowsub">Marseille · 4 days ago</div>
+									</div>
+									<button type="button" class="btn xs quiet">Revoke</button>
+								</div>
+							</div>
+						</section>
+
+					</div>
+				</div>
+			</div>
+
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- 03 — FLOW WEB                                                 -->
+	<!-- ============================================================ -->
+	<section class="section" id="flow-web">
+		<div class="sec-head">
+			<span class="sec-num">03</span>
+			<div class="sec-title"><h2>FLow Web</h2></div>
+		</div>
+
+		<div class="stage">
+			<div class="stage-bar">
+				<span class="stage-label">FLow Web / general</span>
+				<div class="stage-tools" role="tablist" aria-label="Mode de rendu">
+					<button type="button" class="tool-btn is-active" data-compare="flow">FLow Web</button>
+					<button type="button" class="tool-btn" data-compare="native">Element</button>
+				</div>
+			</div>
+
+			<div class="web-stage">
+				<div class="web-app" id="webApp">
+
+					<header class="web-tb">
+						<div class="web-tb-left">
+							<button type="button" class="wiconbtn" aria-label="Navigation"><svg class="ic"><use href="#i-sliders"/></svg></button>
+						</div>
+						<div class="web-tb-title">FLow</div>
+						<div class="web-tb-right">
+							<span class="web-domain"><span class="flow-glyph">F</span> flow.wixonic.fr</span>
+						</div>
+					</header>
+
+					<div class="web-body">
+						<nav class="web-rail" aria-label="Spaces">
+							<div class="wspace active">F</div>
+							<div class="wspace">H</div>
+							<div class="wspace">D</div>
+							<div class="wspace">P</div>
+							<div class="wspace ghost">+</div>
+							<div class="wspace-sep"></div>
+							<div class="wrail-foot">
+								<div class="wrail-dot"><svg class="ic"><use href="#i-search"/></svg></div>
+							</div>
+						</nav>
+
+						<aside class="web-rooms" aria-label="Rooms">
+							<div class="wr-title">Messages <svg class="ic"><use href="#i-plus"/></svg></div>
+							<div class="wr-search"><svg class="ic"><use href="#i-search"/></svg> Search <span class="key">⌘K</span></div>
+
+							<div class="wr-sec">Home</div>
+							<div class="wr-room active">
+								<span class="wr-bridge"><svg><use href="#b-discord"/></svg></span>
+								general
+								<span class="count">3</span>
+							</div>
+							<div class="wr-room"><span class="hash">#</span> design</div>
+							<div class="wr-room"><span class="hash">#</span> dev-log <span class="count dim">12</span></div>
+							<div class="wr-room">
+								<span class="wr-bridge"><svg><use href="#b-discord"/></svg></span>
+								off-topic
+							</div>
+
+							<div class="wr-sec">Spaces</div>
+							<div class="wr-room"><span class="hash">›</span> FLow</div>
+							<div class="wr-room"><span class="hash">›</span> Photography</div>
+							<div class="wr-room"><span class="hash">›</span> Side projects</div>
+
+							<div class="wr-sec">Direct messages</div>
+							<div class="wr-room"><span class="av av-maya xs">M</span> Maya</div>
+
+							<div class="wr-spacer"></div>
+						</aside>
+
+						<main class="web-main">
+							<header class="web-roomhead">
+								<span class="wr-bridge lg"><svg><use href="#b-discord"/></svg></span>
+								<span class="rname">general</span>
+								<span class="wtopic">One profile everywhere</span>
+								<div class="whead-icons">
+									<button type="button" class="wiconbtn" aria-label="Search"><svg class="ic"><use href="#i-search"/></svg></button>
+									<button type="button" class="wiconbtn" aria-label="Members"><svg class="ic"><use href="#i-users"/></svg></button>
+									<button type="button" class="wiconbtn" aria-label="More"><svg class="ic"><use href="#i-more"/></svg></button>
+								</div>
+							</header>
+
+							<div class="web-timeline" id="webTimeline">
+								<div class="wday">Today · December 25</div>
+
+								<div class="wmsg">
+									<div class="wav"><span class="av av-maya">M</span></div>
+									<div class="wbody">
+										<div class="wmeta"><span class="wauthor">Maya</span><span class="wtime">14:28</span></div>
+										<div class="wtxt">One FLow ID, three Matrix accounts — and you still look like one person here?</div>
+									</div>
+								</div>
+
+								<div class="wmsg">
+									<div class="wav cmp-flow"><span class="av av-wix">W</span></div>
+									<div class="wav cmp-native"><span class="av av-wix-native">W</span></div>
+									<div class="wbody">
+										<div class="wmeta cmp-flow"><span class="wauthor">Wixonic</span><span class="wtime">14:30</span></div>
+										<div class="wmeta cmp-native"><span class="wauthor">Wix</span><span class="wnative-tag">@wixonic:matrix.org</span><span class="wtime">14:30</span></div>
+										<div class="wtxt">That’s the idea. FLow Web shows my FLow profile on every linked account.</div>
+									</div>
+								</div>
+
+								<div class="wmsg">
+									<div class="wav cmp-flow"><span class="av av-wix">W</span></div>
+									<div class="wav cmp-native"><span class="av av-ghost"><svg class="ic"><use href="#b-discord"/></svg></span></div>
+									<div class="wbody">
+										<div class="wmeta cmp-flow">
+											<span class="wauthor">Wixonic</span>
+											<span class="wtime">14:31 <span class="dglyph tip-wrap" tabindex="0" aria-label="Sent from Discord"><svg><use href="#b-discord"/></svg><span class="tip">Sent from Discord</span></span></span>
+										</div>
+										<div class="wmeta cmp-native"><span class="wauthor">wix</span><span class="wnative-tag">Discord ghost · @_discord_817…</span><span class="wtime">14:31</span></div>
+										<div class="wtxt">When I answer from Discord, it’s still me — the Discord mark tells you where I wrote it.</div>
+									</div>
+								</div>
+
+								<div class="wmsg">
+									<div class="wav"><span class="av av-maya">M</span></div>
+									<div class="wbody">
+										<div class="wmeta"><span class="wauthor">Maya</span><span class="wtime">14:32</span></div>
+										<div class="wtxt">And on Element?</div>
+									</div>
+								</div>
+
+								<div class="wmsg">
+									<div class="wav"><span class="av av-wix">W</span></div>
+									<div class="wbody">
+										<div class="wmeta cmp-flow"><span class="wauthor">Wixonic</span><span class="wtime">14:33</span></div>
+										<div class="wmeta cmp-native"><span class="wauthor">Wixonic</span><span class="wnative-tag">@wixonic:flow.wixonic.fr</span><span class="wtime">14:33</span></div>
+										<div class="wtxt">On other clients, each account stays separate. The ghost stays a ghost.</div>
+									</div>
+								</div>
+
+								<div class="wmsg">
+									<div class="wav"><span class="av av-nina">N</span></div>
+									<div class="wbody">
+										<div class="wmeta cmp-flow">
+											<span class="wauthor">Nina</span>
+											<span class="wtime">14:34 <span class="dglyph tip-wrap" tabindex="0" aria-label="Sent from Discord"><svg><use href="#b-discord"/></svg><span class="tip">Sent from Discord</span></span></span>
+										</div>
+										<div class="wmeta cmp-native"><span class="wauthor">Nina</span><span class="wnative-tag">Discord ghost</span><span class="wtime">14:34</span></div>
+										<div class="wtxt">I haven’t linked a FLow ID yet, so I keep my Discord look.</div>
+									</div>
+								</div>
+							</div>
+
+							<div class="web-composer">
+								<div class="wcomposer">
+									<span class="ph">Message general…</span>
+									<button type="button" class="icbtn" aria-label="Attach"><svg class="ic"><use href="#i-plus"/></svg></button>
+									<button type="button" class="icbtn send" aria-label="Send"><svg class="ic"><use href="#i-send"/></svg></button>
+								</div>
+							</div>
+						</main>
+
+						<aside class="web-members" aria-label="Members">
+							<div class="wm-title"><svg class="ic"><use href="#i-users"/></svg> Members · 4</div>
+							<div class="wm-sec">Online — 3</div>
+							<div class="wmember is-me">
+								<span class="av av-wix">W</span>
+								<span class="wmember-name">Wixonic <span class="you-tag">you</span></span>
+								<span class="wdot"></span>
+							</div>
+							<div class="wmember">
+								<span class="av av-maya">M</span>
+								<span class="wmember-name">Maya</span>
+								<span class="wdot"></span>
+							</div>
+							<div class="wmember">
+								<span class="av av-nina">N</span>
+								<span class="wmember-name">Nina <span class="dglyph"><svg><use href="#b-discord"/></svg></span></span>
+								<span class="wdot"></span>
+							</div>
+							<div class="wm-sec">Offline — 1</div>
+							<div class="wmember">
+								<span class="av av-leo">L</span>
+								<span class="wmember-name">Léo</span>
+								<span class="wdot off"></span>
+							</div>
+						</aside>
+					</div>
+
+					<!-- Profile panel (YouBar) -->
+					<div class="you-panel is-open" id="youPanel">
+						<div class="yp-head">
+							<span class="av av-wix av-68">W</span>
+							<div class="yp-id"><b>Wixonic</b><span id="ypMx">@wixonic:matrix.org</span></div>
+						</div>
+						<div class="yp-actions">
+							<button type="button" class="yp-primary"><svg class="ic"><use href="#i-message"/></svg> Send a DM</button>
+						</div>
+						<div class="yp-bottom">
+							<button type="button" class="yp-row" id="presenceBtn" aria-expanded="false"><span class="yp-status-dot" id="ypStatusDot"></span><span id="ypStatusLabel">Online</span><svg class="ic chev"><use href="#i-chevron-right"/></svg></button>
+							<button type="button" class="yp-row" id="switchAccountBtn" aria-expanded="true"><svg class="ic lead"><use href="#i-switch"/></svg><span>Switch account</span><svg class="ic chev"><use href="#i-chevron-right"/></svg></button>
+						</div>
+					</div>
+
+					<!-- Presence selector -->
+					<div class="presence-menu" id="presenceMenu" role="menu" aria-label="Presence">
+						<button type="button" class="pm-row is-active" data-status="Online" data-color="#3fb950"><span class="pm-dot" style="background:#3fb950"></span>Online</button>
+						<button type="button" class="pm-row" data-status="Idle" data-color="#f5b83d"><span class="pm-dot" style="background:#f5b83d"></span>Idle</button>
+						<button type="button" class="pm-row" data-status="Do not disturb" data-color="#e5484d"><span class="pm-dot" style="background:#e5484d"></span>Do not disturb</button>
+						<button type="button" class="pm-row" data-status="Invisible" data-color="transparent"><span class="pm-dot hollow"></span>Invisible</button>
+						<button type="button" class="pm-row" data-status="Offline" data-color="rgba(255,255,255,.28)"><span class="pm-dot" style="background:rgba(255,255,255,.28)"></span>Offline</button>
+					</div>
+
+					<!-- YouBar -->
+					<div class="web-youbar">
+						<button type="button" class="wyb-trigger" id="acctTrigger" aria-haspopup="true" aria-expanded="true" aria-label="Profile">
+							<span class="av av-wix">W</span>
+							<span class="wyb-state"><b>Wixonic</b><small id="trigMx">@wixonic:matrix.org</small></span>
+						</button>
+						<button type="button" class="wyb-gear" aria-label="Settings"><svg class="ic"><use href="#i-gear"/></svg></button>
+					</div>
+
+					<!-- Account switcher -->
+					<div class="web-switcher is-open" id="acctSwitcher" role="menu" aria-label="Switch account">
+						<div class="sw-head">
+							<b>Switch account</b>
+						</div>
+						<button type="button" class="sw-row" data-mx="@wixonic:flow.wixonic.fr" role="menuitemradio" aria-checked="false">
+							<span class="av av-wix">W</span>
+							<span class="sw-info">
+								<span class="sw-name">Wixonic <span class="mono-tag solid">FLow</span></span>
+								<span class="sw-mx">@wixonic:flow.wixonic.fr</span>
+							</span>
+							<span class="sw-state"><svg class="ic"><use href="#i-check"/></svg></span>
+						</button>
+						<button type="button" class="sw-row is-active" data-mx="@wixonic:matrix.org" role="menuitemradio" aria-checked="true">
+							<span class="av av-wix">W</span>
+							<span class="sw-info">
+								<span class="sw-name">Wixonic <span class="mono-tag">matrix.org</span></span>
+								<span class="sw-mx">@wixonic:matrix.org</span>
+							</span>
+							<span class="sw-state"><svg class="ic"><use href="#i-check"/></svg></span>
+						</button>
+						<button type="button" class="sw-row" data-mx="@wix:personal.example" role="menuitemradio" aria-checked="false">
+							<span class="av av-wix">W</span>
+							<span class="sw-info">
+								<span class="sw-name">Wixonic <span class="mono-tag">personal.example</span></span>
+								<span class="sw-mx">@wix:personal.example</span>
+							</span>
+							<span class="sw-state"><svg class="ic"><use href="#i-check"/></svg></span>
+						</button>
+						<button type="button" class="sw-row" data-mx="@wixonic:mozilla.org" role="menuitemradio" aria-checked="false" data-new-account hidden>
+							<span class="av av-wix">W</span>
+							<span class="sw-info">
+								<span class="sw-name">Wixonic <span class="mono-tag">mozilla.org</span></span>
+								<span class="sw-mx">@wixonic:mozilla.org</span>
+							</span>
+							<span class="sw-state"><svg class="ic"><use href="#i-check"/></svg></span>
+						</button>
+						<div class="sw-add">
+							<a class="sw-manage" href="#account"><svg class="ic"><use href="#i-gear"/></svg><span>Manage accounts</span></a>
+						</div>
+					</div>
+
+					<!-- Add account -->
+					<div class="web-modal-bg" id="linkModal" aria-hidden="true">
+						<div class="web-modal" role="dialog" aria-modal="true" aria-labelledby="linkModalTitle">
+							<div class="lm-head">
+								<div>
+									<b id="linkModalTitle">Add a Matrix account</b>
+									<span>One profile. Another homeserver.</span>
+								</div>
+								<button type="button" class="lm-close" id="closeLinkModal" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+							</div>
+
+							<div class="lm-steps" aria-hidden="true">
+								<span class="lm-step is-active" data-step-dot="1"><i>1</i> Homeserver</span>
+								<span class="lm-step-line"></span>
+								<span class="lm-step" data-step-dot="2"><i>2</i> Sign in</span>
+								<span class="lm-step-line"></span>
+								<span class="lm-step" data-step-dot="3"><i>3</i> Link</span>
+							</div>
+
+							<div class="lm-body">
+								<div class="lm-pane is-active" data-link-pane="1">
+									<div class="lm-label">Choose a homeserver</div>
+									<button type="button" class="hs-option is-selected" data-hs-option="mozilla.org">
+										<span class="hs-radio"></span>
+										<span class="hs-glyph">m</span>
+										<span class="hs-info"><b>mozilla.org</b><span>Public homeserver</span></span>
+									</button>
+									<div class="hs-option is-disabled" aria-disabled="true">
+										<span class="hs-radio"></span>
+										<span class="hs-glyph flow">F</span>
+										<span class="hs-info"><b>FLow — flow.wixonic.fr</b></span>
+										<span class="mono-tag ok">Linked</span>
+									</div>
+									<div class="hs-option is-disabled" aria-disabled="true">
+										<span class="hs-radio"></span>
+										<span class="hs-glyph">M</span>
+										<span class="hs-info"><b>matrix.org</b></span>
+										<span class="mono-tag">Linked</span>
+									</div>
+									<div class="hs-custom">
+										<span class="prefix">https://</span>
+										<input class="inp" type="text" value="chat.example.org" aria-label="Custom homeserver" readonly />
+									</div>
+									<div class="lm-actions">
+										<button type="button" class="btn sm quiet left" id="cancelLinkModal">Cancel</button>
+										<button type="button" class="btn primary sm" data-link-next="2">Continue</button>
+									</div>
+								</div>
+
+								<div class="lm-pane" data-link-pane="2">
+									<div class="lm-label">Sign in on <span data-hs-label>mozilla.org</span></div>
+									<div class="signin-demo">
+										<span class="av av-wix-native">W</span>
+										<div class="info"><b>@wixonic:<span data-hs-label>mozilla.org</span></b><span><span data-hs-label>mozilla.org</span> · homeserver account</span></div>
+										<span class="ok"><svg class="ic"><use href="#i-check-circle"/></svg> Signed in</span>
+									</div>
+									<div class="lm-note">
+										<svg class="ic"><use href="#i-lock"/></svg>
+										<span>FLow ID never sees this password. Next, FLow Web proves ownership with Matrix OpenID.</span>
+									</div>
+									<div class="lm-actions">
+										<button type="button" class="btn sm quiet left" data-link-back="1">Back</button>
+										<button type="button" class="btn primary sm" data-link-next="3">Verify &amp; link</button>
+									</div>
+								</div>
+
+								<div class="lm-pane" data-link-pane="3">
+									<div class="success-head">
+										<span class="big-ok"><svg class="ic"><use href="#i-check"/></svg></span>
+										<div class="success-info"><b>Account linked</b><span><span data-hs-label>mozilla.org</span> is now part of your FLow identity.</span></div>
+									</div>
+									<div class="proof-list">
+										<div class="proof-item"><span class="pci"><svg class="ic"><use href="#i-check"/></svg></span> Homeserver confirmed <span class="mono" style="color:var(--dim)">@wixonic:<span data-hs-label>mozilla.org</span></span></div>
+										<div class="proof-item"><span class="pci"><svg class="ic"><use href="#i-check"/></svg></span> Ownership verified with Matrix OpenID</div>
+										<div class="proof-item"><span class="pci"><svg class="ic"><use href="#i-check"/></svg></span> No Matrix access token stored by FLow ID</div>
+									</div>
+									<div class="lm-actions">
+										<button type="button" class="btn primary sm" data-link-done>Done</button>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- 04 — PUBLIC PAGE                                              -->
+	<!-- ============================================================ -->
+	<section class="section" id="public">
+		<div class="sec-head">
+			<span class="sec-num">04</span>
+			<div class="sec-title"><h2>Page publique</h2></div>
+		</div>
+		<div class="stage">
+			<div class="stage-bar">
+				<span class="stage-label">flow.wixonic.fr / user</span>
+				<div class="stage-tools" role="tablist" aria-label="États de la page publique">
+					<button type="button" class="tool-btn is-active" data-public-mode="on">Public page</button>
+					<button type="button" class="tool-btn" data-public-mode="off">Off → 404</button>
+					<button type="button" class="tool-btn" data-public-mode="unknown">Unknown → 404</button>
+				</div>
+			</div>
+			<div class="stage-scroll">
+				<div class="pub-layout">
+					<div class="browser pp-browser">
+						<div class="browser-bar">
+							<div class="browser-dots"><i></i><i></i><i></i></div>
+							<div class="browser-url"><svg class="ic"><use href="#i-lock"/></svg> <span data-public-url>flow.wixonic.fr/user/wixonic</span></div>
+							<span class="browser-more"></span>
+						</div>
+						<div class="embed-view" data-public-view>
+<div class="embed" data-embed-route="full">
+	<div class="estack">
+		<article class="ecard eprof-full">
+			<div class="ebanner"><div class="art art-banner"></div></div>
+			<div class="eprof-body">
+				<div class="eprof-top">
+					<span class="eavwrap"><span class="eav">W</span><span class="estatus" title="Online"></span></span>
+					<a class="eflowchip" href="#public"><b>FLow</b><svg class="ic" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="eprof-id">
+					<div class="nm">Wixonic</div>
+					<div class="hd">@wixonic:flow.wixonic.fr</div>
+				</div>
+				<p class="ebio">I build <b>FLow</b>, a Matrix homeserver with exclusive features: profiles, FIFO files, embeds and a dedicated assistant. <a href="#public">flow.wixonic.fr</a></p>
+			</div>
+		</article>
+		<article class="ecard enote">
+			<span class="ekick">NOTE</span>
+			<h3>About this space</h3>
+			<p>FLow is a self-hosted Matrix ecosystem: a homeserver, a web and desktop client, and a Discord bridge. Everything here is made in the open, on one machine, with a lot of care for small details.</p>
+			<ul>
+				<li>Matrix homeserver, federation and E2EE</li>
+				<li>FLow Web, desktop app and Discord bridge</li>
+				<li>Studio notes, photos and occasional music</li>
+			</ul>
+			<blockquote>“Make it work, then make it quiet.”</blockquote>
+		</article>
+		<article class="ecard ecar">
+			<div class="estage">
+				<div class="eslide active">
+					<div class="art art-teal"></div>
+					<span class="ebadge tr">01 / 03</span>
+				</div>
+			</div>
+			<div class="ecarmeta">
+				<div class="txt"><b>Tide line</b><span>Personal work • 2026</span></div>
+				<div class="enav">
+					<button class="earrowbtn" type="button" disabled aria-label="Previous"><svg class="ic"><use href="#i-chevron-right"/></svg></button>
+					<div class="edots"><button class="active" type="button" aria-label="Slide 1"></button><button type="button" aria-label="Slide 2"></button><button type="button" aria-label="Slide 3"></button></div>
+					<button class="earrowbtn" type="button" aria-label="Next"><svg class="ic"><use href="#i-chevron-right"/></svg></button>
+				</div>
+			</div>
+		</article>
+		<a class="ecard eimage" href="#public">
+			<div class="emedia"><div class="art art-rose"></div></div>
+			<div class="ecap">
+				<div class="txt"><b>Late print</b><span>Personal work • 2026</span></div>
+				<span class="go"><svg class="ic"><use href="#i-arrow-right"/></svg></span>
+			</div>
+		</a>
+		<article class="ecard eyt">
+			<div class="estage">
+				<div class="art art-night"></div>
+				<span class="eytmark"><svg class="ic"><use href="#i-yt"/></svg></span>
+				<span class="ebadge br">4:12</span>
+				<button class="eplay" type="button" aria-label="Play video"><svg class="ic"><use href="#i-play-fill"/></svg></button>
+			</div>
+			<div class="eytmeta">
+				<div class="txt"><b>Building FLow • devlog 04</b><span class="sub">Wixonic • 4.2K views</span></div>
+				<a class="ext" href="#public" aria-label="Open on YouTube"><svg class="ic"><use href="#i-external"/></svg></a>
+			</div>
+		</article>
+		<article class="ecard elinks">
+			<div class="ehead"><span class="ekick">LINKS</span></div>
+			<a class="elink" href="#public"><span class="elico fav"><span class="flow-glyph sm">F</span></span><span class="elt"><b>Website</b><span>flow.wixonic.fr</span></span><span class="earr"><svg class="ic"><use href="#i-arrow-right"/></svg></span></a>
+			<a class="elink" href="#public"><span class="elico p-youtube"><svg class="ic"><use href="#i-yt"/></svg></span><span class="elt"><b>YouTube</b><span>Devlogs and studio notes</span></span><span class="earr"><svg class="ic"><use href="#i-arrow-right"/></svg></span></a>
+			<a class="elink" href="#public"><span class="elico p-github"><svg class="ic"><use href="#b-github"/></svg></span><span class="elt"><b>GitHub</b><span>github.com/Wixonic/FLow</span></span><span class="earr"><svg class="ic"><use href="#i-arrow-right"/></svg></span></a>
+			<a class="elink" href="#public"><span class="elico p-twitch"><span class="fallback">T</span></span><span class="elt"><b>Twitch</b><span>Live coding and studio sessions</span></span><span class="earr"><svg class="ic"><use href="#i-arrow-right"/></svg></span></a>
+			<a class="elink" href="#public"><span class="elico p-instagram"><span class="fallback">I</span></span><span class="elt"><b>Instagram</b><span>Film photography and studio life</span></span><span class="earr"><svg class="ic"><use href="#i-arrow-right"/></svg></span></a>
+		</article>
+		<article class="ecard econtact">
+			<div class="econtact-head form-head">
+				<span class="ekick">CONTACT</span>
+				<h3>Send a message</h3>
+				<p>Found a bug, want to say hi, or share a project? This goes straight to Wixonic.</p>
+			</div>
+			<div class="econtact-body">
+				<div class="eacct">
+					<span class="eacct-flabel">Send as</span>
+					<button class="eacct-trigger" type="button" aria-expanded="false">
+						<span class="eavmini">W</span>
+						<span class="eacct-who"><b>Wixonic</b><span>@wixonic:flow.wixonic.fr</span></span>
+						<span class="eacct-caret"><svg class="ic"><use href="#i-chevron-down"/></svg></span>
+					</button>
+				</div>
+				<label class="efield"><span class="flabel">Message</span><textarea placeholder="Write your message…" maxlength="1000"></textarea></label>
+				<div class="econtact-foot">
+					<span class="epriv"><svg class="ic"><use href="#i-lock"/></svg>Only Wixonic reads this.</span>
+					<div class="econtact-actions"><button class="ebtn primary" type="button">Send message</button></div>
+				</div>
+			</div>
+		</article>
+	</div>
+</div>
+<div class="p404">
+	<div class="code">404</div>
+	<h2>This page isn’t available.</h2>
+	<p>The link may be wrong, or this profile isn’t public.</p>
+</div>
+						</div>
+					</div>
+					<div class="phone phone-pub" aria-label="Page publique sur mobile">
+						<div class="phone-screen">
+							<div class="phone-island"></div>
+							<div class="embed-view" data-public-view>
+<div class="embed" data-embed-route="full">
+	<div class="estack">
+		<article class="ecard eprof-full">
+			<div class="ebanner"><div class="art art-banner"></div></div>
+			<div class="eprof-body">
+				<div class="eprof-top">
+					<span class="eavwrap"><span class="eav">W</span><span class="estatus" title="Online"></span></span>
+					<a class="eflowchip" href="#public"><b>FLow</b><svg class="ic" aria-hidden="true"><use href="#i-arrow-right"/></svg></a>
+				</div>
+				<div class="eprof-id">
+					<div class="nm">Wixonic</div>
+					<div class="hd">@wixonic:flow.wixonic.fr</div>
+				</div>
+				<p class="ebio">I build <b>FLow</b>, a Matrix homeserver with exclusive features: profiles, FIFO files, embeds and a dedicated assistant. <a href="#public">flow.wixonic.fr</a></p>
+			</div>
+		</article>
+		<article class="ecard enote">
+			<span class="ekick">NOTE</span>
+			<h3>About this space</h3>
+			<p>FLow is a self-hosted Matrix ecosystem: a homeserver, a web and desktop client, and a Discord bridge. Everything here is made in the open, on one machine, with a lot of care for small details.</p>
+			<ul>
+				<li>Matrix homeserver, federation and E2EE</li>
+				<li>FLow Web, desktop app and Discord bridge</li>
+				<li>Studio notes, photos and occasional music</li>
+			</ul>
+			<blockquote>“Make it work, then make it quiet.”</blockquote>
+		</article>
+		<article class="ecard ecar">
+			<div class="estage">
+				<div class="eslide active">
+					<div class="art art-teal"></div>
+					<span class="ebadge tr">01 / 03</span>
+				</div>
+			</div>
+			<div class="ecarmeta">
+				<div class="txt"><b>Tide line</b><span>Personal work • 2026</span></div>
+				<div class="enav">
+					<button class="earrowbtn" type="button" disabled aria-label="Previous"><svg class="ic"><use href="#i-chevron-right"/></svg></button>
+					<div class="edots"><button class="active" type="button" aria-label="Slide 1"></button><button type="button" aria-label="Slide 2"></button><button type="button" aria-label="Slide 3"></button></div>
+					<button class="earrowbtn" type="button" aria-label="Next"><svg class="ic"><use href="#i-chevron-right"/></svg></button>
+				</div>
+			</div>
+		</article>
+		<a class="ecard eimage" href="#public">
+			<div class="emedia"><div class="art art-rose"></div></div>
+			<div class="ecap">
+				<div class="txt"><b>Late print</b><span>Personal work • 2026</span></div>
+				<span class="go"><svg class="ic"><use href="#i-arrow-right"/></svg></span>
+			</div>
+		</a>
+		<article class="ecard eyt">
+			<div class="estage">
+				<div class="art art-night"></div>
+				<span class="eytmark"><svg class="ic"><use href="#i-yt"/></svg></span>
+				<span class="ebadge br">4:12</span>
+				<button class="eplay" type="button" aria-label="Play video"><svg class="ic"><use href="#i-play-fill"/></svg></button>
+			</div>
+			<div class="eytmeta">
+				<div class="txt"><b>Building FLow • devlog 04</b><span class="sub">Wixonic • 4.2K views</span></div>
+				<a class="ext" href="#public" aria-label="Open on YouTube"><svg class="ic"><use href="#i-external"/></svg></a>
+			</div>
+		</article>
+		<article class="ecard elinks">
+			<div class="ehead"><span class="ekick">LINKS</span></div>
+			<a class="elink" href="#public"><span class="elico fav"><span class="flow-glyph sm">F</span></span><span class="elt"><b>Website</b><span>flow.wixonic.fr</span></span><span class="earr"><svg class="ic"><use href="#i-arrow-right"/></svg></span></a>
+			<a class="elink" href="#public"><span class="elico p-youtube"><svg class="ic"><use href="#i-yt"/></svg></span><span class="elt"><b>YouTube</b><span>Devlogs and studio notes</span></span><span class="earr"><svg class="ic"><use href="#i-arrow-right"/></svg></span></a>
+			<a class="elink" href="#public"><span class="elico p-github"><svg class="ic"><use href="#b-github"/></svg></span><span class="elt"><b>GitHub</b><span>github.com/Wixonic/FLow</span></span><span class="earr"><svg class="ic"><use href="#i-arrow-right"/></svg></span></a>
+			<a class="elink" href="#public"><span class="elico p-twitch"><span class="fallback">T</span></span><span class="elt"><b>Twitch</b><span>Live coding and studio sessions</span></span><span class="earr"><svg class="ic"><use href="#i-arrow-right"/></svg></span></a>
+			<a class="elink" href="#public"><span class="elico p-instagram"><span class="fallback">I</span></span><span class="elt"><b>Instagram</b><span>Film photography and studio life</span></span><span class="earr"><svg class="ic"><use href="#i-arrow-right"/></svg></span></a>
+		</article>
+		<article class="ecard econtact">
+			<div class="econtact-head form-head">
+				<span class="ekick">CONTACT</span>
+				<h3>Send a message</h3>
+				<p>Found a bug, want to say hi, or share a project? This goes straight to Wixonic.</p>
+			</div>
+			<div class="econtact-body">
+				<div class="eacct">
+					<span class="eacct-flabel">Send as</span>
+					<button class="eacct-trigger" type="button" aria-expanded="false">
+						<span class="eavmini">W</span>
+						<span class="eacct-who"><b>Wixonic</b><span>@wixonic:flow.wixonic.fr</span></span>
+						<span class="eacct-caret"><svg class="ic"><use href="#i-chevron-down"/></svg></span>
+					</button>
+				</div>
+				<label class="efield"><span class="flabel">Message</span><textarea placeholder="Write your message…" maxlength="1000"></textarea></label>
+				<div class="econtact-foot">
+					<span class="epriv"><svg class="ic"><use href="#i-lock"/></svg>Only Wixonic reads this.</span>
+					<div class="econtact-actions"><button class="ebtn primary" type="button">Send message</button></div>
+				</div>
+			</div>
+		</article>
+	</div>
+</div>
+<div class="p404">
+	<div class="code">404</div>
+	<h2>This page isn’t available.</h2>
+	<p>The link may be wrong, or this profile isn’t public.</p>
+</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+	<!-- ============================================================ -->
+	<!-- 05 — EMAILS                                                   -->
+	<!-- ============================================================ -->
+	<section class="section email-sec" id="mail">
+		<div class="sec-head">
+			<span class="sec-num">05</span>
+			<div class="sec-title"><h2>Emails</h2></div>
+		</div>
+		<div class="mail-pages">
+			<div class="mail-col">
+				<div class="mail">
+					<div class="mail-top">
+						<span class="wordmark" style="font-size:10.5px"><span class="flow-glyph sm">F</span> FLow</span>
+					</div>
+					<div class="mail-body">
+						<h4>One more step, Wixonic.</h4>
+						<p>Confirm <b>wixonic@example.com</b> to finish creating your account and claim <b>@wixonic</b>.</p>
+						<a class="mail-btn" href="#mail">Confirm email address</a>
+						<div class="mail-url">flow.wixonic.fr/verify-email?token=••••••••••••••••</div>
+					</div>
+					<div class="mail-foot">This link expires in 24 hours. If you didn’t create an account, you can ignore this email.</div>
+				</div>
+			</div>
+			<div class="mail-col">
+				<div class="mail">
+					<div class="mail-top">
+						<span class="wordmark" style="font-size:10.5px"><span class="flow-glyph sm">F</span> FLow</span>
+					</div>
+					<div class="mail-body">
+						<h4>New sign-in</h4>
+						<p>Your FLow ID was just used to sign in.</p>
+						<dl class="mail-details">
+							<div class="mail-detail"><dt>METHOD</dt><dd>GitHub</dd></div>
+							<div class="mail-detail"><dt>DEVICE</dt><dd>Chrome on macOS</dd></div>
+							<div class="mail-detail"><dt>LOCATION</dt><dd>Paris, France</dd></div>
+							<div class="mail-detail"><dt>TIME</dt><dd>Dec 25, 2026 · 14:32 UTC</dd></div>
+						</dl>
+						<a class="mail-btn" href="#account">Review sessions</a>
+						<p>If this wasn’t you, reset your password and sign out everywhere.</p>
+					</div>
+					<div class="mail-foot">Sent because a new session was created.</div>
+				</div>
+			</div>
+			<div class="mail-col">
+				<div class="mail">
+					<div class="mail-top">
+						<span class="wordmark" style="font-size:10.5px"><span class="flow-glyph sm">F</span> FLow</span>
+					</div>
+					<div class="mail-body">
+						<h4>Choose a new password</h4>
+						<p>We received a request to reset the password for <b>@wixonic</b>.</p>
+						<a class="mail-btn" href="#mail">Choose a new password</a>
+						<p>This link expires in 30 minutes. If you didn’t ask for this, ignore this email. Nothing has changed.</p>
+					</div>
+					<div class="mail-foot">This link can only be used once. Resetting your password signs out every FLow ID session.</div>
+				</div>
+			</div>
+		</div>
+	</section>
+
+</main>
+
+<footer class="page-foot">
+	<a class="brand" href="#top"><span class="brand-glyph">F</span><span class="brand-name">FLow</span></a>
+	<span>docs/flow-id-mockup.html</span>
+</footer>
+
+<script src="flow-id-mockup.js?v=10"></script>
+</body>
+</html>

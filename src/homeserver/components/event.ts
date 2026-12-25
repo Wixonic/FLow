@@ -25,6 +25,7 @@ export interface EventRow {
 	sender: string;
 	type: string;
 	state_key: string | null;
+	origin: string | null;
 	origin_server_ts: number;
 	content: string;
 	prev_events: string;
@@ -192,6 +193,7 @@ export class Event extends BaseComponent {
 	readonly sender: string;
 	readonly type: string;
 	readonly stateKey: string | null;
+	readonly origin: string | null;
 	readonly originServerTs: number;
 	readonly content: Record<string, unknown>;
 	readonly prevEvents: string[];
@@ -213,6 +215,7 @@ export class Event extends BaseComponent {
 		this.sender = row.sender;
 		this.type = row.type;
 		this.stateKey = row.state_key;
+		this.origin = row.origin ?? null;
 		this.originServerTs = Number(row.origin_server_ts);
 		this.content = parseStoredJsonObject(row.content);
 		this.prevEvents = Event.parseStringArray(row.prev_events);
@@ -231,7 +234,7 @@ export class Event extends BaseComponent {
 
 	static find(roomIdentifier: string, eventIdentifier: string): Event | undefined {
 		const row = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE room_identifier = ? AND event_identifier = ?
@@ -252,7 +255,7 @@ export class Event extends BaseComponent {
 
 	static findAny(eventIdentifier: string): Event | undefined {
 		const row = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE event_identifier = ?
@@ -263,7 +266,7 @@ export class Event extends BaseComponent {
 
 	static getLatest(roomIdentifier: string): Event | undefined {
 		const row = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE room_identifier = ?
@@ -276,7 +279,7 @@ export class Event extends BaseComponent {
 
 	static getOldest(roomIdentifier: string): Event | undefined {
 		const row = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE room_identifier = ?
@@ -300,7 +303,7 @@ export class Event extends BaseComponent {
 
 	static findAtOrBeforeStreamOrdering(roomIdentifier: string, streamOrdering: number): Event | undefined {
 		const row = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE room_identifier = ? AND stream_ordering <= ?
@@ -313,7 +316,7 @@ export class Event extends BaseComponent {
 
 	static state(roomIdentifier: string): Map<string, Event> {
 		const rows = database.connection.prepare(`
-			SELECT e.event_identifier, e.room_identifier, e.sender, e.type, e.state_key, e.origin_server_ts,
+			SELECT e.event_identifier, e.room_identifier, e.sender, e.type, e.state_key, e.origin, e.origin_server_ts,
 				e.content, e.prev_events, e.auth_events, e.depth, e.stream_ordering, e.redacts, e.unsigned,
 				e.hashes, e.signatures
 			FROM room_state s
@@ -330,7 +333,7 @@ export class Event extends BaseComponent {
 
 	static currentState(roomIdentifier: string): Event[] {
 		const rows = database.connection.prepare(`
-			SELECT e.event_identifier, e.room_identifier, e.sender, e.type, e.state_key, e.origin_server_ts,
+			SELECT e.event_identifier, e.room_identifier, e.sender, e.type, e.state_key, e.origin, e.origin_server_ts,
 				e.content, e.prev_events, e.auth_events, e.depth, e.stream_ordering, e.redacts, e.unsigned,
 				e.hashes, e.signatures
 			FROM room_state s
@@ -379,6 +382,7 @@ export class Event extends BaseComponent {
 			prevEvents
 		}, state);
 
+		const origin = room.room_version !== "11" && room.room_version !== "12" ? configuration.server.name : null;
 		const event: Record<string, unknown> = {
 			sender: options.sender,
 			type: options.type,
@@ -390,6 +394,7 @@ export class Event extends BaseComponent {
 			signatures: {}
 		};
 
+		if (origin !== null) event.origin = origin;
 		// Room-version-12 create events omit room_id and derive both the room ID and event ID from their reference hash.
 		if (!(room.room_version === "12" && options.type === "m.room.create")) event.room_id = options.roomIdentifier;
 		if (stateKey !== null) event.state_key = stateKey;
@@ -423,16 +428,17 @@ export class Event extends BaseComponent {
 
 			database.connection.prepare(`
 				INSERT INTO events (
-					event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+					event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 					prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 				)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			`).run(
 				eventIdentifier,
 				options.roomIdentifier,
 				options.sender,
 				options.type,
 				stateKey,
+				origin,
 				originServerTs,
 				JSON.stringify(content),
 				JSON.stringify(prevEvents),
@@ -519,6 +525,7 @@ export class Event extends BaseComponent {
 			: (roomRow?.room_version ?? options.roomVersion ?? configuration.room.defaultVersion);
 
 		const stateKey = raw.state_key === undefined ? null : Event.validateStateKey(raw.state_key);
+		const origin = raw.origin === undefined ? null : Event.requireString(raw.origin, "origin");
 		const originServerTs = Event.requireSafeInteger(raw.origin_server_ts, "origin_server_ts");
 		const depth = Event.requireSafeInteger(raw.depth, "depth");
 		const prevEvents = Event.readEventIdentifiers(raw.prev_events, "prev_events");
@@ -615,16 +622,17 @@ export class Event extends BaseComponent {
 
 			database.connection.prepare(`
 				INSERT INTO events (
-					event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+					event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 					prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 				)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			`).run(
 				eventIdentifier,
 				roomIdentifier,
 				sender,
 				type,
 				stateKey,
+				origin,
 				originServerTs,
 				JSON.stringify(content),
 				JSON.stringify(prevEvents),
@@ -641,7 +649,14 @@ export class Event extends BaseComponent {
 				UPDATE rooms SET creator = ?, room_version = ?, server_name = ? WHERE room_identifier = ?
 			`).run(sender, roomVersion, roomServerName, roomIdentifier);
 
-			if (stateKey !== null) Event.applyStateEvent(room, Event.require(roomIdentifier, eventIdentifier));
+			if (stateKey !== null) {
+				const stored = Event.require(roomIdentifier, eventIdentifier);
+
+				// Out-of-band invites lack the full DAG/auth chain, so running state
+				// resolution against stale room state could drop the new invite.
+				if (options.skipAuth) Event.setStateEntry(room.room_identifier, stored);
+				else Event.applyStateEvent(room, stored);
+			}
 		});
 
 		if (options.relay && configuration.federation.enabled) FederationOutbox.enqueueRelay({
@@ -767,7 +782,7 @@ export class Event extends BaseComponent {
 		}
 
 		const rows = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE ${conditions.join(" AND ")}
@@ -794,7 +809,7 @@ export class Event extends BaseComponent {
 		const redactedEventIdentifiers = Event.listRedactedEventIdentifiers(roomIdentifier);
 
 		const beforeRows = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE room_identifier = ? AND stream_ordering < ?
@@ -803,7 +818,7 @@ export class Event extends BaseComponent {
 		`).all(roomIdentifier, event.streamOrdering, options.limit) as unknown as EventRow[];
 
 		const afterRows = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE room_identifier = ? AND stream_ordering > ?
@@ -872,7 +887,7 @@ export class Event extends BaseComponent {
 		}
 
 		const rows = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE ${conditions.join(" AND ")}
@@ -1029,6 +1044,7 @@ export class Event extends BaseComponent {
 		};
 
 		if (!omitRoomIdentifier) event.room_id = this.roomIdentifier;
+		if (this.origin !== null) event.origin = this.origin;
 		if (options.includeEventIdentifier) event.event_id = this.eventIdentifier;
 		if (this.stateKey !== null) event.state_key = this.stateKey;
 		if (this.redacts !== null && typeof this.content.redacts !== "string") event.redacts = this.redacts;
@@ -1274,7 +1290,7 @@ export class Event extends BaseComponent {
 
 		if (!state.has(createKey) && roomVersion === "12") {
 			const createRow = database.connection.prepare(`
-				SELECT e.event_identifier, e.room_identifier, e.sender, e.type, e.state_key, e.origin_server_ts,
+				SELECT e.event_identifier, e.room_identifier, e.sender, e.type, e.state_key, e.origin, e.origin_server_ts,
 					e.content, e.prev_events, e.auth_events, e.depth, e.stream_ordering, e.redacts, e.unsigned,
 					e.hashes, e.signatures
 				FROM room_state s
@@ -1296,7 +1312,7 @@ export class Event extends BaseComponent {
 		if (incoming.stateKey === null) return;
 
 		const existingRow = database.connection.prepare(`
-			SELECT e.event_identifier, e.room_identifier, e.sender, e.type, e.state_key, e.origin_server_ts,
+			SELECT e.event_identifier, e.room_identifier, e.sender, e.type, e.state_key, e.origin, e.origin_server_ts,
 				e.content, e.prev_events, e.auth_events, e.depth, e.stream_ordering, e.redacts, e.unsigned,
 				e.hashes, e.signatures
 			FROM room_state s

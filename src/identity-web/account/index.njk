@@ -1,0 +1,236 @@
+---
+layout: main.njk
+product: flow
+title: FLow ID account
+description: Manage your FLow ID.
+styles:
+- /id/auth.css
+- /account/main.css
+scripts:
+- /account/main.js
+---
+
+<div class="flow-id account-page" id="account-page">
+	{% include "../id/icons.html" %}
+
+	<div class="acc2-stage">
+		<div class="acc2-app">
+			<header class="acc2-top">
+				<a class="acc2-brand" href="/id/">
+					<img class="flow-glyph sm" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+					<span class="wordmark">FLow</span>
+				</a>
+				<nav class="acc2-tabs" role="tablist" aria-label="Account">
+					<button type="button" class="acc2-tab is-active" data-account-tab="profile">Profile</button>
+					<button type="button" class="acc2-tab" data-account-tab="public">Public page</button>
+					<button type="button" class="acc2-tab" data-account-tab="accounts">Accounts</button>
+					<button type="button" class="acc2-tab" data-account-tab="methods">Sign-in</button>
+					<button type="button" class="acc2-tab" data-account-tab="sessions">Sessions</button>
+				</nav>
+				<div class="acc2-user">
+					<span class="av av-me xs" data-user-avatar>?</span>
+					<span data-user-handle>@…</span>
+				</div>
+			</header>
+
+			<div class="acc2-body">
+
+				<!-- Profile -->
+				<section class="acc2-panel is-active" data-account-panel="profile">
+					<div class="acc2-phead">
+						<h3>Profile</h3>
+						<button type="button" class="btn primary sm" data-profile-save disabled>Save changes</button>
+					</div>
+
+					<div class="acc2-card acc2-preview">
+						<div class="acc2-preview-ban"></div>
+						<div class="acc2-preview-in">
+							<span class="acc2-preview-av"><span class="av av-me" data-profile-avatar>?</span></span>
+							<div class="acc2-preview-meta">
+								<div class="acc2-preview-name" data-profile-name-out>Your name</div>
+								<div class="acc2-preview-handle" data-profile-handle-out>@handle</div>
+								<div class="acc2-preview-bio" data-profile-bio-out>No bio yet.</div>
+							</div>
+						</div>
+					</div>
+
+					<div class="acc2-card acc2-form">
+						<label class="field">
+							<span class="field-label">Display name</span>
+							<input class="inp" type="text" maxlength="64" data-profile-name autocomplete="name" />
+						</label>
+						<label class="field">
+							<span class="field-label field-label-row">
+								<span>Bio</span>
+								<span class="sub"><span data-bio-count>0</span> / 280</span>
+							</span>
+							<textarea class="inp" maxlength="280" data-profile-bio></textarea>
+						</label>
+						<div class="field">
+							<span class="field-label">Handle</span>
+							<div class="locked-handle">
+								<span data-profile-handle-locked>@handle</span>
+								<span class="lock-note"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> Permanent</span>
+							</div>
+						</div>
+						<div class="auth-error" data-profile-error role="alert" hidden></div>
+					</div>
+				</section>
+
+				<!-- Public page -->
+				<section class="acc2-panel" data-account-panel="public">
+					<div class="acc2-phead">
+						<h3>Public page</h3>
+						<span class="acc2-url"><svg class="ic" aria-hidden="true"><use href="#i-globe-bold"/></svg> <span data-public-url>flow.wixonic.fr/user/</span></span>
+					</div>
+
+					<div class="acc2-card acc2-pubrow">
+						<label class="switch" aria-label="Public page">
+							<input type="checkbox" data-public-toggle />
+							<span class="switch-track"></span>
+						</label>
+						<div class="acc2-pubtxt">
+							<b>Public page</b>
+							<span data-public-label>Off</span>
+						</div>
+						<a class="btn sm" data-public-open target="_blank" rel="noopener noreferrer">Open <svg class="ic xs" aria-hidden="true"><use href="#i-external"/></svg></a>
+					</div>
+
+					<div class="acc2-browser">
+						<div class="acc2-browser-bar">
+							<div class="preview-bar-dots"><i></i><i></i><i></i></div>
+							<div class="addr"><svg class="ic xs" aria-hidden="true"><use href="#i-lock"/></svg> <span data-public-url-2></span></div>
+							<span style="width:24px"></span>
+						</div>
+						<div class="acc2-pubview" data-public-preview>
+							<div class="acc2-pub-live">
+								<div class="embed" data-embed-route="full">
+									<div class="estack" data-preview-card></div>
+								</div>
+							</div>
+							<div class="acc2-pub-off">
+								<div class="code">404</div>
+								<b>This page isn’t available.</b>
+							</div>
+						</div>
+					</div>
+					<div class="auth-error" data-public-error role="alert" hidden></div>
+				</section>
+
+				<!-- Matrix accounts -->
+				<section class="acc2-panel" data-account-panel="accounts">
+					<div class="acc2-phead">
+						<h3>Matrix accounts</h3>
+						<button type="button" class="btn sm" data-open-add-account><svg class="ic xs" aria-hidden="true"><use href="#i-plus"/></svg> Add account</button>
+					</div>
+					<div class="acc2-list" data-matrix-list></div>
+					<div class="auth-error" data-matrix-error role="alert" hidden></div>
+				</section>
+
+				<!-- Sign-in methods -->
+				<section class="acc2-panel" data-account-panel="methods">
+					<div class="acc2-phead">
+						<h3>Sign-in methods</h3>
+					</div>
+					<div class="acc2-list" data-methods-list></div>
+					<div class="auth-error" data-methods-error role="alert" hidden></div>
+				</section>
+
+				<!-- Sessions -->
+				<section class="acc2-panel" data-account-panel="sessions">
+					<div class="acc2-phead">
+						<h3>Sessions</h3>
+						<button type="button" class="btn danger sm" data-signout-all>Sign out everywhere</button>
+					</div>
+					<div class="acc2-list" data-sessions-list></div>
+					<div class="auth-error" data-sessions-error role="alert" hidden></div>
+					<div class="acc2-close">
+						<p class="hint">Closing your account permanently deletes your FLow ID. Your handle stays reserved and cannot be reused.</p>
+						<button type="button" class="btn danger sm" data-close-account>Close account</button>
+						<form class="acc2-inline" data-close-account-form hidden>
+							<input class="inp" type="password" name="currentPassword" placeholder="Current password (if set)" autocomplete="current-password" />
+							<div class="acc2-inline-row">
+								<button type="submit" class="btn danger sm">Close my account permanently</button>
+								<button type="button" class="btn xs quiet" data-close-account-cancel>Cancel</button>
+							</div>
+						</form>
+					</div>
+				</section>
+
+			</div>
+		</div>
+	</div>
+
+	<!-- Add Matrix account -->
+	<div class="web-modal-bg" data-link-modal aria-hidden="true">
+		<div class="web-modal" role="dialog" aria-modal="true" aria-labelledby="linkModalTitle">
+			<div class="lm-head">
+				<div>
+					<b id="linkModalTitle">Add a Matrix account</b>
+					<span>One profile. Another homeserver.</span>
+				</div>
+				<button type="button" class="lm-close" data-close-link-modal aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+			</div>
+
+			<div class="lm-steps" aria-hidden="true">
+				<span class="lm-step is-active" data-step-dot="1"><i>1</i> Homeserver</span>
+				<span class="lm-step-line"></span>
+				<span class="lm-step" data-step-dot="2"><i>2</i> Sign in</span>
+				<span class="lm-step-line"></span>
+				<span class="lm-step" data-step-dot="3"><i>3</i> Link</span>
+			</div>
+
+			<div class="lm-body">
+				<div class="lm-pane is-active" data-link-pane="1">
+					<div class="lm-label">Choose a homeserver</div>
+					<div data-link-linked class="acc2-list"></div>
+					<div class="hs-custom">
+						<span class="prefix">https://</span>
+						<input class="inp" type="text" data-link-homeserver placeholder="matrix.org" aria-label="Homeserver" spellcheck="false" autocapitalize="none" />
+					</div>
+					<div class="auth-error" data-link-error role="alert" hidden></div>
+					<div class="lm-actions">
+						<button type="button" class="btn sm quiet left" data-close-link-modal>Cancel</button>
+						<button type="button" class="btn primary sm" data-link-next="2">Continue</button>
+					</div>
+				</div>
+
+				<div class="lm-pane" data-link-pane="2">
+					<div class="lm-label">Sign in on <span data-hs-label></span></div>
+					<label class="field">
+						<span class="field-label">Matrix user ID</span>
+						<input class="inp" type="text" data-link-user placeholder="@you:example.org" autocomplete="username" spellcheck="false" autocapitalize="none" />
+					</label>
+					<label class="field" style="margin-top:9px">
+						<span class="field-label">Password</span>
+						<input class="inp" type="password" data-link-password autocomplete="current-password" />
+					</label>
+					<div class="lm-note">
+						<svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>
+						<span>FLow ID never sees this password. Next, FLow Web proves ownership with Matrix OpenID.</span>
+					</div>
+					<div class="auth-error" data-link-error-2 role="alert" hidden></div>
+					<div class="lm-actions">
+						<button type="button" class="btn sm quiet left" data-link-back="1">Back</button>
+						<button type="button" class="btn primary sm" data-link-verify>Verify &amp; link</button>
+					</div>
+				</div>
+
+				<div class="lm-pane" data-link-pane="3">
+					<div class="success-head">
+						<span class="big-ok"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>
+						<div class="success-info"><b>Account linked</b><span><span data-hs-label></span> is now part of your FLow identity.</span></div>
+					</div>
+					<div class="proof-list">
+						<div class="proof-item"><span class="pci"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> Homeserver confirmed <span class="mono" style="color:var(--faint)" data-linked-mxid></span></div>
+						<div class="proof-item"><span class="pci"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> Ownership verified with Matrix OpenID</div>
+						<div class="proof-item"><span class="pci"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> No Matrix access token stored by FLow ID</div>
+					</div>
+					<div class="lm-actions">
+						<button type="button" class="btn primary sm" data-link-done>Done</button>
+					</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</div>

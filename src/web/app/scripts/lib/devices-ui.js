@@ -18,13 +18,7 @@ import {
 import { errorMessage, unlockSecretStorage } from "../matrix/client.js";
 
 import { requestDeviceVerificationFlow } from "./verification-ui.js";
-
-const element = (tag, className, text) => {
-	const node = document.createElement(tag);
-	if (className) node.classList.add(...className.split(" "));
-	if (text !== undefined) node.textContent = text;
-	return node;
-};
+import { element } from "./element.js";
 
 // Like showDialog but keeps the settings dialog (and any other dialog)
 // alive underneath: used for QR/password sub-dialogs opened from here.
@@ -49,7 +43,7 @@ export const devicesSettingsSection = async (client, status) => {
 	const section = element("div", "settings-devices");
 
 	if (!client) {
-		section.append(element("p", "media-cache-note", "Non connecté."));
+		section.append(element("p", "media-cache-note", "Not connected."));
 		return section;
 	}
 
@@ -74,14 +68,14 @@ export const devicesSettingsSection = async (client, status) => {
 
 	const renderOnce = async () => {
 		section.replaceChildren();
-		status.textContent = "Chargement des appareils…";
+		status.textContent = "Loading devices…";
 
 		let devices;
 		let currentDeviceId;
 		try {
 			({ devices, currentDeviceId } = await listDevicesWithStatus(client));
 		} catch (error) {
-			status.textContent = `Erreur de chargement des appareils : ${errorMessage(error)}`;
+			status.textContent = `Could not load devices: ${errorMessage(error)}`;
 			section.append(element("p", "media-cache-error", errorMessage(error)));
 			return;
 		}
@@ -98,11 +92,11 @@ export const devicesSettingsSection = async (client, status) => {
 		const bannerText = element("div", "s-dev-banner-text");
 		bannerText.append(
 			element("strong", null, unverified.length
-				? `Appareils non vérifiés (${unverified.length})`
-				: "Tous les appareils sont vérifiés"),
+				? `Unverified devices (${unverified.length})`
+				: "All devices are verified"),
 			element("span", null, unverified.length
-				? "Vérifiez vos appareils pour améliorer la sécurité de votre messagerie, ou supprimez ceux que vous ne reconnaissez plus."
-				: "Votre compte bénéficie d'une sécurité maximale.")
+				? "Verify your devices to better protect your messages, or remove the ones you no longer recognise."
+				: "Your account has the highest level of security.")
 		);
 		banner.append(element("span", "s-dev-banner-icon", unverified.length ? "!" : "✓"), bannerText);
 		section.append(banner);
@@ -115,11 +109,11 @@ export const devicesSettingsSection = async (client, status) => {
 
 		// -- Bulk actions --------------------------------------------------
 		const bulkBar = element("div", "s-row s-dev-bulk-bar");
-		const bulkBtn = element("button", "button s-btn danger sm", "Supprimer la sélection (0)");
+		const bulkBtn = element("button", "button s-btn danger sm", "Remove selected (0)");
 		bulkBtn.type = "button";
 		bulkBtn.disabled = true;
 		const syncBulk = () => {
-			bulkBtn.textContent = `Supprimer la sélection (${selected.size})`;
+			bulkBtn.textContent = `Remove selected (${selected.size})`;
 			bulkBtn.disabled = selected.size === 0;
 		};
 		bulkBtn.addEventListener("click", () => confirmBulkDelete([...selected]));
@@ -130,7 +124,7 @@ export const devicesSettingsSection = async (client, status) => {
 		const listHeader = element("div", "s-dev-list-header");
 		const selectAll = element("input", "s-dev-select");
 		selectAll.type = "checkbox";
-		selectAll.setAttribute("aria-label", "Tout sélectionner");
+		selectAll.setAttribute("aria-label", "Select all");
 		const checkboxes = [];
 		selectAll.addEventListener("change", () => {
 			for (const box of checkboxes) {
@@ -140,30 +134,30 @@ export const devicesSettingsSection = async (client, status) => {
 			}
 			syncBulk();
 		});
-		listHeader.append(selectAll, element("span", null, `Appareils (${devices.length})`));
+		listHeader.append(selectAll, element("span", null, `Devices (${devices.length})`));
 		section.append(listHeader);
 
 		if (devices.length === 0) {
-			section.append(element("p", "media-cache-note", "Aucun appareil trouvé."));
+			section.append(element("p", "media-cache-note", "No devices found."));
 		}
 
 		for (const device of devices) {
 			section.append(buildDeviceItem(device, { currentDeviceId, selected, checkboxes, syncBulk }));
 		}
 
-		status.textContent = "Prêt.";
+		status.textContent = "Ready";
 	};
 
 	const buildDeviceItem = (device, { selected, checkboxes, syncBulk }) => {
 		const item = element("div", `s-dev-item${device.verified ? " verified" : ""}${device.blocked ? " blocked" : ""}`);
 
 		const statusLabel = device.blocked
-			? "Bloqué"
+			? "Blocked"
 			: device.verified
-				? "Vérifié"
+				? "Verified"
 				: device.statusKnown
-					? "Non vérifié"
-					: "Clés non publiées";
+					? "Unverified"
+					: "No published keys";
 		const lastSeen = device.last_seen_ts
 			? new Date(device.last_seen_ts).toLocaleString()
 			: "—";
@@ -176,7 +170,7 @@ export const devicesSettingsSection = async (client, status) => {
 		select.dataset.id = device.device_id;
 		// The current session cannot be bulk-deleted from here.
 		select.disabled = device.isCurrent;
-		select.setAttribute("aria-label", `Sélectionner ${device.display_name || device.device_id}`);
+		select.setAttribute("aria-label", `Select ${device.display_name || device.device_id}`);
 		checkboxes.push(select);
 		select.addEventListener("change", () => {
 			if (select.checked) selected.add(device.device_id);
@@ -187,17 +181,17 @@ export const devicesSettingsSection = async (client, status) => {
 		const info = element("div", "s-dev-info");
 		const nameRow = element("div", "s-dev-name-row");
 		nameRow.append(element("strong", null, device.display_name || device.device_id));
-		if (device.isCurrent) nameRow.append(element("span", "s-dev-badge current", "Actuel"));
-		if (device.signedByOwner) nameRow.append(element("span", "s-dev-badge", "Signé par le propriétaire"));
+		if (device.isCurrent) nameRow.append(element("span", "s-dev-badge current", "Current"));
+		if (device.signedByOwner) nameRow.append(element("span", "s-dev-badge", "Signed by owner"));
 		info.append(
 			nameRow,
-			element("span", "s-dev-sub", `${statusLabel} · Dernière activité : ${lastSeen}`)
+			element("span", "s-dev-sub", `${statusLabel} · Last seen: ${lastSeen}`)
 		);
 		left.append(select, element("span", "s-dev-icon", device.isCurrent ? "💻" : "📱"), info);
 
 		const expandBtn = element("button", "hicon-btn", "▼");
 		expandBtn.type = "button";
-		expandBtn.setAttribute("aria-label", "Détails de l'appareil");
+		expandBtn.setAttribute("aria-label", "Device details");
 		top.append(left, expandBtn);
 
 		// Expandable drawer: id, rename, verify, delete.
@@ -210,37 +204,37 @@ export const devicesSettingsSection = async (client, status) => {
 
 		const idField = element("div", "s-field");
 		idField.append(
-			element("label", null, "Identifiant de l'appareil"),
+			element("label", null, "Device ID"),
 			element("span", "mono", device.device_id)
 		);
 
 		const renameInput = element("input", "s-inp");
 		renameInput.type = "text";
 		renameInput.value = device.display_name ?? "";
-		renameInput.placeholder = "Nom de l'appareil";
+		renameInput.placeholder = "Device name";
 		renameInput.maxLength = 256;
-		const renameBtn = element("button", "button s-btn sm", "Renommer");
+		const renameBtn = element("button", "button s-btn sm", "Rename");
 		renameBtn.type = "button";
 		renameBtn.addEventListener("click", async () => {
 			renameBtn.disabled = true;
 			try {
 				await renameDevice(client, device.device_id, renameInput.value.trim());
-				status.textContent = "Appareil renommé.";
+				status.textContent = "Device renamed.";
 				await render();
 			} catch (error) {
-				status.textContent = `Renommage impossible : ${errorMessage(error)}`;
+				status.textContent = `Could not rename: ${errorMessage(error)}`;
 			} finally {
 				renameBtn.disabled = false;
 			}
 		});
 		const renameRow = element("div", "s-row");
 		renameRow.append(renameInput, renameBtn);
-		const renameField = textField("Nom de l'appareil", renameRow);
+		const renameField = textField("Device name", renameRow);
 
 		const actions = element("div", "s-row s-dev-actions");
 		if (!device.verified) {
 			const verifyBtn = element("button", "button s-btn prim sm",
-				device.isCurrent ? "Vérifier cet appareil" : "Vérifier l'appareil");
+				device.isCurrent ? "Verify this device" : "Verify device");
 			verifyBtn.type = "button";
 			verifyBtn.addEventListener("click", async () => {
 				try {
@@ -249,13 +243,13 @@ export const devicesSettingsSection = async (client, status) => {
 						onDone: () => void render()
 					});
 				} catch (error) {
-					status.textContent = `Vérification impossible : ${errorMessage(error)}`;
+					status.textContent = `Could not verify: ${errorMessage(error)}`;
 				}
 			});
 			actions.append(verifyBtn);
 		}
 		if (!device.isCurrent) {
-			const deleteBtn = element("button", "button s-btn danger sm", "Supprimer cette session");
+			const deleteBtn = element("button", "button s-btn danger sm", "Remove this session");
 			deleteBtn.type = "button";
 			deleteBtn.addEventListener("click", () => confirmSingleDelete(device));
 			actions.append(deleteBtn);
@@ -271,17 +265,17 @@ export const devicesSettingsSection = async (client, status) => {
 	const confirmSingleDelete = (device) => {
 		const dialog = element("dialog", "media-cache-dialog verification-dialog");
 		dialog.append(
-			element("h2", null, "Supprimer cette session ?"),
+			element("h2", null, "Remove this session?"),
 			element("p", "media-cache-note",
-				`« ${device.display_name || device.device_id} » sera déconnecté immédiatement. Cette action est irréversible.`)
+				`“${device.display_name || device.device_id}” will be signed out immediately. This cannot be undone.`)
 		);
 		const errorEl = element("p", "media-cache-error");
 		errorEl.hidden = true;
 		const row = element("div", "media-cache-actions");
-		const cancel = element("button", "button", "Annuler");
+		const cancel = element("button", "button", "Cancel");
 		cancel.type = "button";
 		cancel.addEventListener("click", () => dialog.close());
-		const confirmBtn = element("button", "button media-cache-danger", "Supprimer");
+		const confirmBtn = element("button", "button media-cache-danger", "Remove");
 		confirmBtn.type = "button";
 		confirmBtn.addEventListener("click", async () => {
 			confirmBtn.disabled = true;
@@ -289,7 +283,7 @@ export const devicesSettingsSection = async (client, status) => {
 			try {
 				await deleteDevice(client, device.device_id);
 				dialog.close();
-				status.textContent = "Session supprimée.";
+				status.textContent = "Session removed.";
 				await render();
 			} catch (error) {
 				errorEl.textContent = errorMessage(error);
@@ -307,9 +301,9 @@ export const devicesSettingsSection = async (client, status) => {
 		if (deviceIds.length === 0) return;
 		const dialog = element("dialog", "media-cache-dialog verification-dialog");
 		dialog.append(
-			element("h2", null, `Supprimer ${deviceIds.length} session(s) ?`),
+			element("h2", null, `Remove ${deviceIds.length} session(s)?`),
 			element("p", "media-cache-note",
-				"Ces appareils seront déconnectés immédiatement. Confirmez avec le mot de passe du compte.")
+				"These devices will be signed out immediately. Confirm with your account password.")
 		);
 
 		const form = element("form", "media-cache-controls");
@@ -317,16 +311,16 @@ export const devicesSettingsSection = async (client, status) => {
 		passwordInput.type = "password";
 		passwordInput.autocomplete = "current-password";
 		passwordInput.required = true;
-		form.append(textField("Mot de passe du compte", passwordInput));
+		form.append(textField("Account password", passwordInput));
 
 		const errorEl = element("p", "media-cache-error");
 		errorEl.setAttribute("role", "alert");
 		errorEl.hidden = true;
 		const row = element("div", "media-cache-actions");
-		const cancel = element("button", "button", "Annuler");
+		const cancel = element("button", "button", "Cancel");
 		cancel.type = "button";
 		cancel.addEventListener("click", () => dialog.close());
-		const confirmBtn = element("button", "button media-cache-danger", "Supprimer les sessions");
+		const confirmBtn = element("button", "button media-cache-danger", "Remove sessions");
 		confirmBtn.type = "submit";
 		row.append(confirmBtn, cancel);
 		form.append(errorEl, row);
@@ -340,7 +334,7 @@ export const devicesSettingsSection = async (client, status) => {
 			try {
 				await deleteMultipleDevices(client, deviceIds, passwordInput.value);
 				dialog.close();
-				status.textContent = "Sessions supprimées.";
+				status.textContent = "Sessions removed.";
 				await render();
 			} catch (error) {
 				errorEl.textContent = errorMessage(error);
@@ -358,33 +352,33 @@ export const devicesSettingsSection = async (client, status) => {
 	const buildRecoveryCard = () => {
 		const card = element("div", "s-dev-link-card");
 		card.append(
-			element("h4", null, "Clé de récupération"),
+			element("h4", null, "Recovery key"),
 			element("p", "media-cache-note",
-				"Déverrouillez le stockage secret (sauvegarde des clés de messages) avec votre phrase ou votre clé de récupération.")
+				"Unlock secret storage (message key backup) with your recovery passphrase or key.")
 		);
 		const row = element("div", "media-cache-actions");
-		const unlockBtn = element("button", "button s-btn sm", "Déverrouiller avec la clé de récupération");
+		const unlockBtn = element("button", "button s-btn sm", "Unlock with recovery key");
 		unlockBtn.type = "button";
 		unlockBtn.addEventListener("click", () => {
 			const dialog = element("dialog", "media-cache-dialog verification-dialog");
 			dialog.append(
-				element("h2", null, "Déverrouiller le stockage secret"),
-				element("p", "media-cache-note", "Phrase de récupération ou clé de récupération (affichée lors de la configuration de sécurité).")
+				element("h2", null, "Unlock secret storage"),
+				element("p", "media-cache-note", "Recovery passphrase or recovery key (shown when security was set up).")
 			);
 			const form = element("form", "media-cache-controls");
 			const input = element("input");
 			input.type = "password";
 			input.autocomplete = "current-password";
 			input.required = true;
-			form.append(textField("Phrase ou clé de récupération", input));
+			form.append(textField("Recovery passphrase or key", input));
 			const errorEl = element("p", "media-cache-error");
 			errorEl.hidden = true;
 			const progress = element("p", "media-cache-note");
 			progress.hidden = true;
 			const actions = element("div", "media-cache-actions");
-			const submit = element("button", "button media-cache-primary", "Déverrouiller");
+			const submit = element("button", "button media-cache-primary", "Unlock");
 			submit.type = "submit";
-			const later = element("button", "button", "Annuler");
+			const later = element("button", "button", "Cancel");
 			later.type = "button";
 			later.addEventListener("click", () => dialog.close());
 			actions.append(submit, later);
@@ -395,15 +389,15 @@ export const devicesSettingsSection = async (client, status) => {
 				later.disabled = true;
 				errorEl.hidden = true;
 				progress.hidden = false;
-				progress.textContent = "Déverrouillage…";
+				progress.textContent = "Unlocking…";
 				try {
 					await unlockSecretStorage(client, input.value, {
 						onProgress: (total) => {
-							progress.textContent = total ? `Téléchargement des clés sauvegardées… (${total})` : "Téléchargement des clés sauvegardées…";
+							progress.textContent = total ? `Downloading backed-up keys… (${total})` : "Downloading backed-up keys…";
 						}
 					});
 					dialog.close();
-					status.textContent = "Stockage secret déverrouillé.";
+					status.textContent = "Secret storage unlocked.";
 					await render();
 				} catch (error) {
 					errorEl.textContent = errorMessage(error);
@@ -425,13 +419,13 @@ export const devicesSettingsSection = async (client, status) => {
 	const buildLinkCard = () => {
 		const card = element("div", "s-dev-link-card");
 		card.append(
-			element("h4", null, "Associer un nouvel appareil"),
+			element("h4", null, "Link a new device"),
 			element("p", "media-cache-note",
-				"Scannez un code QR depuis le nouvel appareil pour le connecter et partager vos clés de chiffrement (MSC4108), ou saisissez le code utilisateur affiché par l'autre appareil.")
+				"Scan a QR code from the new device to sign it in and share your encryption keys (MSC4108), or enter the user code it shows.")
 		);
 
 		const qrAvailable = qrLinkingAvailable;
-		const qrBtn = element("button", "button s-btn prim", "Afficher le QR code");
+		const qrBtn = element("button", "button s-btn prim", "Show QR code");
 		qrBtn.type = "button";
 		qrBtn.disabled = !qrAvailable;
 		qrBtn.addEventListener("click", () => void openQrLinkingDialog());
@@ -440,27 +434,27 @@ export const devicesSettingsSection = async (client, status) => {
 		card.append(qrActions);
 		if (!qrAvailable) {
 			card.append(element("p", "media-cache-note",
-				"Non pris en charge par votre fournisseur de compte : utilisez le code utilisateur ci-dessous."));
+				"Your account provider does not support this: use the user code below."));
 		}
 
 		// Manual user-code approval (OAuth2 device authorization).
 		const codeForm = element("form", "media-cache-controls");
 		const codeInput = element("input", "s-inp");
 		codeInput.type = "text";
-		codeInput.placeholder = "Code utilisateur (ex. ABCD-EFGH) ou lien complet";
+		codeInput.placeholder = "User code (e.g. ABCD-EFGH) or full link";
 		codeInput.autocomplete = "off";
 		const codeError = element("p", "media-cache-error");
 		codeError.hidden = true;
 		const codeRow = element("div", "s-row");
-		const approveBtn = element("button", "button s-btn sm prim", "Autoriser");
+		const approveBtn = element("button", "button s-btn sm prim", "Allow");
 		approveBtn.type = "submit";
-		const denyBtn = element("button", "button s-btn sm danger", "Refuser");
+		const denyBtn = element("button", "button s-btn sm danger", "Deny");
 		denyBtn.type = "button";
 		const decide = async (decision) => {
 			const userCode = parseUserCode(codeInput.value);
 			codeError.hidden = true;
 			if (!userCode) {
-				codeError.textContent = "Saisissez d'abord le code utilisateur.";
+				codeError.textContent = "Enter the user code first.";
 				codeError.hidden = false;
 				return;
 			}
@@ -468,7 +462,7 @@ export const devicesSettingsSection = async (client, status) => {
 			denyBtn.disabled = true;
 			try {
 				await decideDeviceAuthorization(client, userCode, decision);
-				status.textContent = decision === "approve" ? "Appareil autorisé." : "Appareil refusé.";
+				status.textContent = decision === "approve" ? "Device allowed." : "Device denied.";
 				codeInput.value = "";
 				await render();
 			} catch (error) {
@@ -485,7 +479,7 @@ export const devicesSettingsSection = async (client, status) => {
 		});
 		denyBtn.addEventListener("click", () => void decide("deny"));
 		codeRow.append(codeInput, approveBtn, denyBtn);
-		codeForm.append(textField("Code utilisateur", codeRow), codeError);
+		codeForm.append(textField("User code", codeRow), codeError);
 		codeForm.addEventListener("submit", (event) => event.preventDefault());
 		card.append(codeForm);
 		return card;
@@ -494,26 +488,26 @@ export const devicesSettingsSection = async (client, status) => {
 	const openQrLinkingDialog = async () => {
 		const dialog = element("dialog", "media-cache-dialog verification-dialog");
 		dialog.append(
-			element("h2", null, "Associer un nouvel appareil"),
-			element("p", "media-cache-note", "Scannez ce code QR depuis votre nouvel appareil (FLow ou Element).")
+			element("h2", null, "Link a new device"),
+			element("p", "media-cache-note", "Scan this QR code from your new device (FLow or Element).")
 		);
 		const qrBox = element("div", "qr-code");
 		const checkCodeEl = element("p", "media-cache-note mono", "");
 		const userCodeEl = element("p", "media-cache-note", "");
 		userCodeEl.hidden = true;
-		const stepEl = element("p", "media-cache-note", "Génération du code QR…");
+		const stepEl = element("p", "media-cache-note", "Generating the QR code…");
 		const errorEl = element("p", "media-cache-error");
 		errorEl.setAttribute("role", "alert");
 		errorEl.hidden = true;
 
 		const actions = element("div", "media-cache-actions");
-		const approveBtn = element("button", "button media-cache-primary", "Autoriser cet appareil");
+		const approveBtn = element("button", "button media-cache-primary", "Allow this device");
 		approveBtn.type = "button";
 		approveBtn.hidden = true;
-		const declineBtn = element("button", "button media-cache-danger", "Refuser");
+		const declineBtn = element("button", "button media-cache-danger", "Deny");
 		declineBtn.type = "button";
 		declineBtn.hidden = true;
-		const cancelBtn = element("button", "button", "Annuler");
+		const cancelBtn = element("button", "button", "Cancel");
 		cancelBtn.type = "button";
 		actions.append(approveBtn, declineBtn, cancelBtn);
 		dialog.append(qrBox, checkCodeEl, userCodeEl, stepEl, errorEl, actions);
@@ -527,7 +521,7 @@ export const devicesSettingsSection = async (client, status) => {
 			if (!dialog.open) return;
 			errorEl.textContent = errorMessage(error);
 			errorEl.hidden = false;
-			stepEl.textContent = "L'association a échoué.";
+			stepEl.textContent = "Linking failed.";
 			approveBtn.hidden = true;
 			declineBtn.hidden = true;
 		};
@@ -548,30 +542,30 @@ export const devicesSettingsSection = async (client, status) => {
 		try {
 			({ flow, controller } = await startQrLinking(client, {
 				onFailure: (reason) => {
-					if (!settled) fail(new Error(`Rendez-vous terminé : ${reason}`));
+					if (!settled) fail(new Error(`Rendezvous ended: ${reason}`));
 				}
 			}));
-			if (!flow.code?.length) throw new Error("Code QR indisponible.");
+			if (!flow.code?.length) throw new Error("QR code unavailable.");
 
 			// Real, scannable QR code carrying the raw MSC4108 bytes
 			// (`flow.code` is a Uint8Array of binary QrCodeData).
 			qrBox.innerHTML = renderSVG(Array.from(flow.code), { ecc: "M", border: 2 });
-			stepEl.textContent = "En attente de l'autre appareil…";
+			stepEl.textContent = "Waiting for the other device…";
 
 			await flow.negotiateProtocols();
 			if (!dialog.open) return;
 			if (flow.checkCode) {
-				checkCodeEl.textContent = `Code de vérification à comparer avec le nouvel appareil : ${flow.checkCode}`;
+				checkCodeEl.textContent = `Check code to compare with the new device: ${flow.checkCode}`;
 			}
-			stepEl.textContent = "Appareil connecté au canal sécurisé. Vérifiez le code de vérification sur les deux appareils.";
+			stepEl.textContent = "Device connected to the secure channel. Compare the check code on both devices.";
 
 			const { verificationUri } = await flow.deviceAuthorizationGrant();
 			if (!dialog.open) return;
 			const userCode = parseUserCode(verificationUri);
-			if (!userCode) throw new Error("Code utilisateur introuvable dans la réponse de l'autre appareil.");
+			if (!userCode) throw new Error("The other device did not send a user code.");
 			userCodeEl.hidden = false;
-			userCodeEl.textContent = `L'autre appareil demande l'accès au compte (code ${userCode}). Autorisez uniquement si vous reconnaissez la demande.`;
-			stepEl.textContent = "En attente de votre confirmation…";
+			userCodeEl.textContent = `The other device is asking to access your account (code ${userCode}). Allow it only if you recognise the request.`;
+			stepEl.textContent = "Waiting for your confirmation…";
 			approveBtn.hidden = false;
 			declineBtn.hidden = false;
 
@@ -589,17 +583,17 @@ export const devicesSettingsSection = async (client, status) => {
 				await flow.declineLoginOnExistingDevice().catch(() => {});
 				settled = true;
 				dialog.close();
-				status.textContent = "Appareil refusé.";
+				status.textContent = "Device denied.";
 				return;
 			}
 
-			stepEl.textContent = "Autorisation OAuth2…";
+			stepEl.textContent = "OAuth2 authorization…";
 			await decideDeviceAuthorization(client, userCode, "approve");
-			stepEl.textContent = "Partage des clés de chiffrement avec le nouvel appareil…";
+			stepEl.textContent = "Sharing encryption keys with the new device…";
 			await flow.shareSecrets();
 			settled = true;
-			stepEl.textContent = "Nouvel appareil associé avec succès !";
-			status.textContent = "Nouvel appareil associé.";
+			stepEl.textContent = "New device linked.";
+			status.textContent = "New device linked.";
 			await render();
 			setTimeout(() => dialog.close(), 1500);
 		} catch (error) {

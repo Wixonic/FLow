@@ -6,6 +6,7 @@ import { versionedThumbnailUrl } from "../../../../scripts/matrix/mapping.js";
 import { store } from "../../../../scripts/matrix/store.js";
 
 import { avatarFallback, userAvatar } from "./user.js";
+import { element } from "../../../../scripts/lib/element.js";
 
 const formatTimestamp = (timestamp) => new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -33,13 +34,6 @@ const formatSize = (bytes) => {
 	return `${value.toFixed(1)} ${unit}`;
 };
 
-const element = (tag, className, text) => {
-	const node = document.createElement(tag);
-	if (className) node.classList.add(...className.split(" "));
-	if (text !== undefined) node.textContent = text;
-	return node;
-};
-
 const mutedLine = (text, title) => {
 	const line = element("span", "muted", text);
 	if (title) line.title = title;
@@ -54,6 +48,7 @@ const ACTION_ICONS = {
 	reply: '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M237.66,117.66l-80,80A8,8,0,0,1,144,192V152.23c-57.1,3.24-96.25,40.27-107.24,52h0a12,12,0,0,1-20.68-9.58c3.71-32.26,21.38-63.29,49.76-87.37,23.57-20,52.22-32.69,78.16-34.91V32a8,8,0,0,1,13.66-5.66l80,80A8,8,0,0,1,237.66,117.66Z" transform="scale(-1 1) translate(-256 0)"/></svg>',
 	edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
 	redact: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>',
+	report: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4m0 0c4-3 9 3 14 0v9c-5 3-10-3-14 0"/></svg>',
 	"react-picker": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24ZM92,96a12,12,0,1,1-12,12A12,12,0,0,1,92,96Zm82.92,60c-10.29,17.79-27.39,28-46.92,28s-36.63-10.2-46.92-28a8,8,0,1,1,13.84-8c7.47,12.91,19.21,20,33.08,20s25.61-7.1,33.08-20a8,8,0,1,1,13.84,8ZM164,120a12,12,0,1,1,12-12A12,12,0,0,1,164,120Z" fill="currentColor"/></svg>'
 };
 
@@ -82,6 +77,8 @@ const renderVideoAttachment = (message) => {
 	const container = element("div", "media-video-card");
 
 	if (file.width && file.height) {
+		const scale = Math.min(1, 440 / file.width, 320 / file.height);
+		container.style.width = `${Math.round(file.width * scale)}px`;
 		container.style.aspectRatio = `${file.width} / ${file.height}`;
 	}
 
@@ -367,7 +364,7 @@ export const buildReactionPills = (reactions, eventId) => {
 // reply:   { author, text } preview of the replied-to message, or null
 // reactions: mapping.js reactionsFor() result for this message
 // canEdit / canRedact: hover actions offered for this message
-export const renderMessage = ({ message, author, grouped, reply, reactions = [], canEdit = false, canRedact = false, encrypted = false }) => {
+export const renderMessage = ({ message, author, grouped, reply, reactions = [], canEdit = false, canRedact = false, canReport = false, encrypted = false }) => {
 	const article = element("article", `message${grouped ? " grouped" : ""}${message.sendFailed ? " failed" : ""}${message.ephemeral ? " ephemeral" : ""}`);
 	article.dataset.messageId = message.id;
 
@@ -411,6 +408,14 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 		const timestamp = element("time", "timestamp", formatTimestamp(message.timestamp));
 		timestamp.dateTime = new Date(message.timestamp).toISOString();
 		header.append(element("span", "author", author?.name ?? message.authorId ?? ""), timestamp);
+		if (author?.ghost) {
+			const glyph = element("span", "dglyph");
+			glyph.setAttribute("role", "img");
+			glyph.setAttribute("aria-label", "Sent from Discord");
+			glyph.setAttribute("tooltip", "Sent from Discord");
+			getIcon("discord").then((svg) => { glyph.innerHTML = svg; });
+			header.append(glyph);
+		}
 		if (encrypted) {
 			const lock = element("span", "message-lock");
 			lock.setAttribute("role", "img");
@@ -513,6 +518,9 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 		if (thumbnailUrl) {
 			const frame = element("div", "message-image-frame");
 			if (message.file.width && message.file.height) {
+				const scale = Math.min(1, 440 / message.file.width, 340 / message.file.height);
+				frame.classList.add("sized");
+				frame.style.width = `${Math.round(message.file.width * scale)}px`;
 				frame.style.aspectRatio = `${message.file.width} / ${message.file.height}`;
 			}
 			const img = element("img", "message-image");
@@ -520,6 +528,9 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 			img.loading = "lazy";
 			img.title = "Click to load the original (cached after first view)";
 			const showRetry = () => {
+				frame.classList.remove("sized");
+				frame.style.width = "";
+				frame.style.aspectRatio = "";
 				const stub = element("button", "message-image-failed", "Image could not be loaded • Retry");
 				stub.type = "button";
 				stub.addEventListener("click", () => {
@@ -648,6 +659,7 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 		actions.append(actionButton("reply", "Reply"));
 		if (canEdit) actions.append(actionButton("edit", "Edit"));
 		if (canRedact) actions.append(actionButton("redact", "Redact"));
+		if (canReport) actions.append(actionButton("report", "Report"));
 		actions.append(element("span", "message-action-sep"));
 		actions.append(actionButton("react-picker", "Add reaction"));
 		article.append(actions);

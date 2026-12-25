@@ -51,6 +51,8 @@ export interface MediaUploadOptions {
 	declaredContentType: string;
 	declaredLength?: number;
 	body: ReadableStream<Uint8Array> | null;
+	// Called with the SHA-256 of the raw written body, before any processing or storage.
+	onBodyWritten?: (bodySha256Hex: string) => void | Promise<void>;
 };
 
 export interface MediaUploadResult {
@@ -181,6 +183,7 @@ export class Media {
 
 		try {
 			await Media.writeBody(options.body, temporaryPath);
+			await options.onBodyWritten?.(await Media.hashFile(temporaryPath));
 
 			const head = await Media.readHead(temporaryPath);
 			const sniffed = Media.sniff(head, options.declaredContentType);

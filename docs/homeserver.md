@@ -40,7 +40,7 @@ Code map:
 | Event | `$reference-hash` | `$base64url` |
 | Media | `mxc://flow.wixonic.fr/identifier` | `mxc://flow.wixonic.fr/AbCdEf` |
 
-Room and media identifiers are opaque random values. Clients must not parse them.
+Room and media identifiers are opaque to clients. v12 room IDs are derived from the create-event reference hash; media identifiers are random. Clients must not parse them.
 
 ### Localparts
 
@@ -85,11 +85,11 @@ Room and media identifiers are opaque random values. Clients must not parse them
 | Kind | Password | Devices | Tokens | E2EE keys | Can log in |
 |---|---|---|---|---|---|
 | `human` | yes | yes | yes | yes | yes |
-| `ghost` | no | no | no | no | no |
+| `ghost` | no | synthetic `__bridge__` device only | no | no | no |
 | `bot` | optional | yes | yes | optional | yes |
 | `remote` | no | no | no | remote only | no |
 
-Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are local virtual users: they cannot authenticate, register, or join encrypted rooms. Only the bridge may send events as a ghost.
+Ghosts represent Discord users as `@_discord_<id>:flow.wixonic.fr`. They are local virtual users: they cannot authenticate, register, or join encrypted rooms. The loopback internal API may create a synthetic `__bridge__` device row for transaction idempotency. Only the bridge may send events as a ghost.
 
 ### Passwords
 
@@ -114,7 +114,7 @@ Parameters are stored with the hash, so they can be raised later without invalid
 - Token format: `flow_` followed by 32 random bytes, base64url.
 - Only the SHA-256 hex digest is stored.
 - Transport: `Authorization: Bearer <token>`, with `?access_token=` as fallback.
-- Tokens do not expire. Refresh tokens are not implemented.
+- Ordinary FLow access tokens do not expire. OAuth/QR login supports refresh-token rotation and revocation with the configured TTL; refresh tokens are separate from ordinary password-login sessions.
 
 ### Login
 
@@ -142,18 +142,20 @@ A login request looks like:
 
 The response contains `user_id`, `access_token`, and `device_id`. Unknown users are checked against a dummy hash to keep timing constant.
 
-`m.login.sso` and `m.login.token` are deferred until FLow ID exists.
+`m.login.sso` and `m.login.token` are not implemented. FLow ID provides separate OpenID account linking and short-lived ownership-proof tokens.
 
 ### Registration
 
-Registration is controlled by `src/homeserver/config.ts` and is disabled by default in production unless `FLOW_REGISTRATION_ENABLED=true` or `CLIENT=dev`:
+Registration is controlled by `src/homeserver/config.ts`. It is enabled by `CLIENT=dev` and disabled by default in production:
 
 ```ts
 registration: {
-  enabled: process.env.FLOW_REGISTRATION_ENABLED === "true" || process.env.CLIENT === "dev",
+  enabled: overrides.registrationEnabled ?? sharedConfiguration.development,
   sessionLifetimeMilliseconds: 10 * 60_000
 }
 ```
+
+Set `registration.enabled` to `true` in that file to open registration in production.
 
 | Method | Path | Authentication |
 |---|---|---|
@@ -189,7 +191,7 @@ UIA sessions live in memory for 10 minutes and are deleted after successful use.
 }
 ```
 
-- The server always revokes other devices. `logout_devices` is accepted but ignored (behaviour is as if it were `true`).
+- By default, the server revokes and deletes other devices. `logout_devices: false` keeps them.
 - The current device stays signed in.
 
 ### Deactivation
@@ -319,7 +321,7 @@ Events are signed (and verified) over this redacted representation using the ser
 
 Version-specific rules:
 
-- Room versions `11` and `12` keep `m.room.create` content and `m.room.power_levels.notifications` on redaction, and place `redacts` inside `m.room.redaction` content.
+- Room versions `11` and `12` keep `m.room.create` content and `m.room.power_levels.notifications` on redaction, place `redacts` inside `m.room.redaction` content, and omit top-level `origin` and `redacts`.
 - Room version `12` supports `additional_creators` (effective infinite power level), omits `m.room.create` from `auth_events`, supports `!hash` opaque room IDs where `m.room.create` omits `room_id`, requires `room_id` on every other PDU, forbids listing room creators in `m.room.power_levels.users`, and authorises redactions with the standard event auth rules instead of the special `redact` power level.
 
 ### Writes
@@ -366,11 +368,11 @@ Room version-specific redaction (`6`–`12`). The original event is kept; the re
 Initial sync returns:
 
 - joined rooms with state, timeline, ephemeral events, account data, and unread counters;
-- invited and left rooms;
+- invited rooms; left rooms are included for incremental sync or when `include_leave` is enabled;
 - global account data;
 - presence (local and federated);
 - to-device events;
-- device list changes.
+- device-list changes are omitted on initial sync; incremental sync returns derived changes restricted to users sharing a room.
 
 Incremental sync:
 
@@ -394,15 +396,15 @@ Limits and features:
 
 Ephemeral events:
 
-- typing (in memory, 30 s expiry);
+- typing (in memory; default 30 s expiry, with request timeouts clamped to 1–120 seconds);
 - receipts;
-- presence (local and federated, from the `presence` table).
+- presence (local and federated, from the `presence` table), including `fr.wixonic.flow.status` (`online`, `idle`, `dnd`) and `fr.wixonic.flow.afk`.
 
 ### Sliding Sync (MSC4186, stable + historical native)
 
 Simplified Sliding Sync (MSC4186) is served in both shapes, sharing one engine: the stable `POST /_matrix/client/v4/sync` (advertised as `org.matrix.simplified_msc3575.stable`) and the historical native endpoint `POST /_matrix/client/unstable/org.matrix.simplified_msc3575/sync` (advertised as `org.matrix.simplified_msc3575`), which is what currently published Element X / matrix-rust-sdk builds send their sync loop to. The old MSC3575 proxy protocol is not implemented. The shapes are not wire-compatible: the unstable shape is translated to the stable shape before the engine runs (query `pos`/`timeout`/`set_presence`, `ranges`, required-state `[type, state_key]` pairs with `*` wildcards and `$LAZY`, `is_invite`, Synapse-shaped extensions) and the response is translated back (`invite_state`, `unstable`-style rooms with unread counts, to-device under `events`, typing/receipts as full ephemeral events). Connections are namespaced per shape, so the same `conn_id` can be used on both endpoints independently; a `pos` from one shape is not valid on the other.
 
-Requests carry `conn_id`, `pos`, `timeout`, and `set_presence` in the JSON body (an omitted `set_presence` means `online`, per the stable spec). Lists support inclusive `range`s and the `is_dm`, `spaces`, `is_encrypted`, `is_invited`, `room_types`/`not_room_types`, and `tags`/`not_tags` filters; rooms are ordered by latest activity and `count` ignores the range. Room subscriptions complement list ranges. At most 100 lists and 100 subscriptions per request; `timeline_limit` is capped at 100.
+Requests carry `conn_id`, `pos`, `timeout`, and `set_presence` in the JSON body. An omitted `set_presence` leaves the current Matrix presence and FLow fields unchanged; an explicit value updates the base state and clears AFK. Lists support inclusive `range`s and the `is_dm`, `spaces`, `is_encrypted`, `is_invited`, `room_types`/`not_room_types`, and `tags`/`not_tags` filters; rooms are ordered by latest activity and `count` ignores the range. Room subscriptions complement list ranges. At most 100 lists and 100 subscriptions per request; `timeline_limit` is capped at 100.
 
 Connection state is persisted (`sliding_sync_connections`, `sliding_sync_rooms`, migration `0010`):
 
@@ -434,7 +436,7 @@ All media uses the standard Matrix media API. There is no custom restore endpoin
 - `GET /_matrix/client/v1/media/config` and `GET /_matrix/media/v3/config` require authentication.
 - Limits: 256 MiB per upload, 100 000 000 pixels, 4096 px maximum dimension.
 
-ImageMagick and ffmpeg run through `execFile`, never a shell, with a hardened `policy.xml`, memory/map/disk limits, a 20 s timeout, and at most 2 concurrent jobs. Binary resolution at startup: `FLOW_IMAGEMAGICK_BINARY` / `FLOW_FFMPEG_BINARY` env vars win, then known absolute locations (e.g. `/opt/homebrew/bin/magick`, `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg`), then bare names on `PATH` — this keeps thumbnails working under `launchd`, whose `PATH` usually excludes Homebrew. If ImageMagick fails, the original file is served and the error is logged. SVG uploads are always rejected (`403 M_FORBIDDEN`); there is no sanitisation path.
+ImageMagick and ffmpeg run through `execFile`, never a shell, with a hardened `policy.xml`, memory/map/disk limits, a 20 s timeout, and at most 2 concurrent jobs. Binary resolution in `src/homeserver/config.ts` checks known absolute locations (e.g. `/opt/homebrew/bin/magick`, `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg`), then bare names on `PATH`. Edit the corresponding `binary` setting for other installations. If ImageMagick fails, the original file is served and the error is logged. SVG uploads are always rejected (`403 M_FORBIDDEN`); there is no sanitisation path.
 
 ### Encrypted media
 
@@ -498,12 +500,12 @@ Delivery semantics:
 - to-device messages are delivered through `/sync` and deleted only up to the client's `since` cursor (at-least-once);
 - device list changes are derived per user and restricted to users sharing a room (`device_lists.left` is always empty, and an initial sync omits device list changes);
 - `user_signing_keys` are returned only to the owning user and never exposed to other users or federation;
-- fallback keys are not managed;
+- fallback keys are uploaded, served when one-time keys are exhausted, marked as used, and reported through `device_unused_fallback_key_types`;
 - key backup uploads/deletions only affect the current version; a non-current `version` returns `403 M_WRONG_ROOM_KEYS_VERSION` with `current_version`, and `count` reports all stored sessions;
 - `POST /_matrix/client/v3/keys/signatures/upload` stores signatures for known local devices, cached remote devices, and cross-signing keys, and reports per-key failures (`M_INVALID_SIGNATURE`, `M_NOT_FOUND`);
 - changing cross-signing keys requires `m.login.password` UIA;
 - `POST /_matrix/client/v3/delete_devices` revokes multiple devices with `m.login.password` UIA.
-- QR-code login (MSC4108) is supported: the rendezvous channel endpoint, `GET /_matrix/client/v1/auth_metadata`, dynamic client registration, the OAuth device authorization grant, the authorization code grant (PKCE S256) and refresh-token rotation/revocation. Consent happens in the web interface (`FLOW_OAUTH_WEB_BASE_URL`, default `https://flow.wixonic.fr/qr-login/` and `/oauth/authorize/`), which calls the authenticated approve/deny/authorize APIs; the core serves no HTML. Issued access tokens are ordinary FLow sessions bound to the device ID requested in the OAuth scope.
+- QR-code login (MSC4108) is supported: the rendezvous channel endpoint, `GET /_matrix/client/v1/auth_metadata`, dynamic client registration, the OAuth device authorization grant, the authorization code grant (PKCE S256) and refresh-token rotation/revocation. Consent happens in the web interface (`client.webOrigin` in `src/config.ts`, default `https://flow.wixonic.fr/qr-login/` and `/oauth/authorize/`), which calls the authenticated approve/deny/authorize APIs; the core serves no HTML. Issued access tokens are ordinary FLow sessions bound to the device ID requested in the OAuth scope.
 
 Ghosts never receive keys. Encrypted rooms cannot be mirrored by the bridge.
 
@@ -598,18 +600,17 @@ Request limits:
 | Room versions | Versions `< 6` are rejected. |
 | Federation | Subset only: no knock-restricted joins, no federated room upgrades. |
 | Sync | Sliding Sync in stable (`/v4/sync`) and historical native shapes; the MSC3575 proxy protocol is not served, the `spaces`/`tags` list filters are dropped in the unstable shape, and the profiles/thread/sticky-events extensions are ignored. |
-| E2EE | Fallback keys are not managed; `device_lists.left` is always empty. |
+| E2EE | `device_lists.left` is always empty. |
 | Remote media | Downloads cached on disk (30-day eviction); thumbnails proxied live. |
 | SSRF | Federation/preview hostnames are resolved and checked before the request, but the HTTP client resolves them again; DNS rebinding is not fully mitigated. |
 | Voice/video | Signaling events are stored, but `/voip/turnServer` is empty. |
-| Presence | Basic local and federated presence; no rich activities or embeds. |
+| Presence | Basic and FLow status/AFK presence are implemented; rich activities, public rich-presence APIs, and embeds remain. |
 | Search | `/search` is not implemented. |
 | Threads | `/rooms/{id}/threads` is not implemented; relations work. |
 | Room settings | `/rooms/{id}/summary` is not implemented. |
 | Push | No pusher endpoints or push gateway, so mobile push notifications are impossible. |
-| Refresh tokens | Not implemented; access tokens are long-lived. |
-| SSO | Not implemented until FLow ID. |
+| SSO | `m.login.sso` and `m.login.token` are not implemented; OAuth/QR login and FLow ID OpenID ownership proofs are implemented separately. |
 | Registration | Username is required; the server never generates one. |
-| Internal API | Not implemented; the bridge cannot create ghosts or provision accounts yet. |
+| Internal API | Loopback HMAC API implemented for bridge system/ghost and FLow ID local provisioning plus mirror writes; general provisioning outside FLow ID, bridge room creation, migration deactivation, and persistent audit remain. |
 
 

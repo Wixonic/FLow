@@ -1,10 +1,9 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import path from "node:path";
 import { Readable } from "node:stream";
 
 import { logger } from "../../shared/logger.ts";
+import { Secrets } from "../../shared/secrets.ts";
 
 import { configuration } from "../config.ts";
 import { Media } from "../components/media.ts";
@@ -36,12 +35,10 @@ interface InternalSettings {
 	port: number;
 }
 
-interface InternalSecretsFile {
-	internal?: {
-		secret?: string;
-		killSwitch?: boolean;
-		port?: number;
-	};
+interface InternalSignatureHeaders {
+	timestamp: string;
+	nonce: string;
+	signature: string;
 }
 
 const internalLogger = logger.clone("[Internal]");
@@ -56,18 +53,11 @@ class InternalError extends Error {
 }
 
 const loadSettings = (overrides: InternalSettingsOverrides = {}): InternalSettings => {
-	let file: InternalSecretsFile = {};
-
-	try {
-		// src/homeserver/lib -> src/secrets.json
-		file = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../secrets.json"), "utf8")) as InternalSecretsFile;
-	} catch {
-		// No secrets file: the internal API stays disabled (see start()).
-	}
+	const file = Secrets.read();
 
 	return {
 		secret: overrides.secret ?? file.internal?.secret,
-		killSwitch: overrides.killSwitch ?? file.internal?.killSwitch === true,
+		killSwitch: overrides.killSwitch ?? (configuration.internal.killSwitch || file.internal?.killSwitch === true),
 		port: overrides.port ?? file.internal?.port ?? configuration.internal.port
 	};
 };
@@ -114,10 +104,20 @@ export class InternalApi {
 
 		InternalApi.server = server;
 
-		await new Promise<void>((resolve, reject) => {
-			server.once("error", reject);
-			server.listen(settings.port, configuration.internal.host, () => resolve());
-		});
+		try {
+			await new Promise<void>((resolve, reject) => {
+				server.once("error", reject);
+				server.listen(settings.port, configuration.internal.host, () => {
+					server.off("error", reject);
+					resolve();
+				});
+			});
+		} catch (error) {
+			InternalApi.server = undefined;
+			throw error;
+		}
+
+		server.on("error", (error) => internalLogger.error("Internal API server failed:", error));
 
 		internalLogger.info(`Internal API listening on ${configuration.internal.host}:${InternalApi.port}${settings.killSwitch ? " (kill switch ON: writes rejected)" : ""}.`);
 	}
@@ -144,10 +144,20 @@ export class InternalApi {
 		if (isHealth) return InternalApi.sendJson(response, 200, { ok: true, killSwitch: settings.killSwitch });
 
 		try {
-			// Media uploads are streamed straight into Media.upload and are not buffered here; their HMAC covers method/path/timestamp/ nonce over an empty body hash (loopback-only endpoint).
+			const signedPath = `${url.pathname}${url.search}`;
 			const isMediaUpload = method === "POST" && url.pathname === "/internal/media";
-			const rawBody = method === "GET" || method === "HEAD" || isMediaUpload ? Buffer.alloc(0) : await InternalApi.readBody(request);
-			InternalApi.verifySignature(settings, method, url.pathname, rawBody, request.headers);
+
+			if (isMediaUpload) {
+				// Media uploads are streamed into Media.upload, so the body hash is only known once
+				// written: verify headers/nonce now, then the signature inside the upload hook.
+				const verified = InternalApi.verifySignatureHeaders(settings, request.headers);
+				if (settings.killSwitch) throw new InternalError("Bridge kill switch is enabled.", 503);
+				await InternalApi.route(method, segments, url.searchParams, Buffer.alloc(0), request, response, verified, signedPath);
+				return;
+			}
+
+			const rawBody = method === "GET" || method === "HEAD" ? Buffer.alloc(0) : await InternalApi.readBody(request);
+			InternalApi.verifySignature(settings, method, signedPath, rawBody, request.headers);
 
 			if (settings.killSwitch) throw new InternalError("Bridge kill switch is enabled.", 503);
 
@@ -167,7 +177,7 @@ export class InternalApi {
 		}
 	}
 
-	private static async route(method: string, segments: string[], searchParams: URLSearchParams, rawBody: Buffer, request: IncomingMessage, response: ServerResponse): Promise<void> {
+	private static async route(method: string, segments: string[], searchParams: URLSearchParams, rawBody: Buffer, request: IncomingMessage, response: ServerResponse, verified?: InternalSignatureHeaders, signedPath?: string): Promise<void> {
 		if (segments[0] !== "internal") throw new InternalError("Not found.", 404);
 
 		// POST /internal/users
@@ -175,6 +185,14 @@ export class InternalApi {
 			const body = InternalApi.parseJson(rawBody);
 			const result = await InternalApi.handleUpsertUser(body);
 			internalLogger.info(`Upserted user ${result.user_id} (${result.kind}).`);
+			return InternalApi.sendJson(response, 200, result);
+		}
+
+		// POST /internal/id/users
+		if (method === "POST" && segments.length === 3 && segments[1] === "id" && segments[2] === "users") {
+			const body = InternalApi.parseJson(rawBody);
+			const result = InternalApi.handleIdUserProvision(body);
+			internalLogger.info(`Provisioned FLow ID Matrix user ${result.user_id}.`);
 			return InternalApi.sendJson(response, 200, result);
 		}
 
@@ -188,7 +206,8 @@ export class InternalApi {
 
 		// POST /internal/media?filename=&content_type=&uploader=
 		if (method === "POST" && segments.length === 2 && segments[1] === "media") {
-			const result = await InternalApi.handleMediaUpload(searchParams, request);
+			if (!verified || !signedPath) throw new InternalError("Missing internal signature headers.", 401);
+			const result = await InternalApi.handleMediaUpload(searchParams, request, verified, signedPath);
 			return InternalApi.sendJson(response, 200, result);
 		}
 
@@ -274,6 +293,36 @@ export class InternalApi {
 		return { user_id: user.userIdentifier, kind: user.kind };
 	}
 
+	private static handleIdUserProvision(body: Record<string, unknown>): { user_id: string; created: boolean } {
+		const localpart = InternalApi.requireString(body.localpart, "localpart").toLowerCase();
+		if (!/^[a-z][a-z0-9_]{2,29}$/.test(localpart)) throw new InternalError("Invalid FLow ID handle.", 400);
+		const requestedDisplayName = typeof body.display_name === "string" ? body.display_name.trim().slice(0, configuration.profile.maximumDisplayNameLength) : null;
+		const displayName = requestedDisplayName && requestedDisplayName !== "" ? requestedDisplayName : localpart;
+
+		const existing = User.findByLocalpart(localpart);
+		if (existing) {
+			if (existing.kind !== "human" || existing.isDeactivated) throw new InternalError("This localpart belongs to a different kind of user.", 409);
+			// A pre-existing human account with a Matrix password was not created by FLow ID (whose accounts are passwordless): refuse instead of claiming or renaming it.
+			if (existing.passwordHash !== null && existing.passwordHash !== "") throw new InternalError("This localpart already belongs to a Matrix account that FLow ID did not create.", 409);
+			if (existing.displayName !== displayName) {
+				User.updateDisplayName(existing.userIdentifier, displayName);
+				const updated = User.require(existing.userIdentifier);
+				Room.updateMemberProfile(updated);
+				return { user_id: updated.userIdentifier, created: false };
+			}
+			return { user_id: existing.userIdentifier, created: false };
+		}
+
+		const user = User.create({
+			localpart,
+			kind: "human",
+			passwordHash: null,
+			displayName
+		});
+		Room.updateMemberProfile(user);
+		return { user_id: user.userIdentifier, created: true };
+	}
+
 	private static handlePresence(userIdentifier: string, body: Record<string, unknown>): { user_id: string; presence: string } {
 		const user = InternalApi.requireBridgeUser(userIdentifier);
 		const presence = Presence.validateState(body.presence);
@@ -290,7 +339,7 @@ export class InternalApi {
 		return { user_id: user.userIdentifier, presence: row.presence };
 	}
 
-	private static async handleMediaUpload(searchParams: URLSearchParams, request: IncomingMessage): Promise<{ content_uri: string; content_type: string }> {
+	private static async handleMediaUpload(searchParams: URLSearchParams, request: IncomingMessage, verified: InternalSignatureHeaders, signedPath: string): Promise<{ content_uri: string; content_type: string }> {
 		const uploaderId = searchParams.get("uploader") ?? "";
 		const user = User.find(uploaderId);
 
@@ -300,12 +349,18 @@ export class InternalApi {
 		if (declaredLength !== undefined && Number.isInteger(declaredLength) && declaredLength > configuration.media.maximumUploadBytes) throw new InternalError("The media file is too large.", 413);
 
 		const filename = searchParams.get("filename");
+		const settings = InternalApi.settings;
+		if (!settings) throw new InternalError("Internal API not started.", 500);
 		const result = await Media.upload({
 			uploader: user.userIdentifier,
 			filename: filename ? Media.validateFilename(filename) : null,
 			declaredContentType: Media.validateDeclaredContentType(searchParams.get("content_type") ?? request.headers["content-type"] ?? null),
 			declaredLength: declaredLength !== undefined && Number.isInteger(declaredLength) && declaredLength >= 0 ? declaredLength : undefined,
-			body: Readable.toWeb(request) as ReadableStream<Uint8Array>
+			body: Readable.toWeb(request) as ReadableStream<Uint8Array>,
+			// Reject (and discard the temporary file) unless the HMAC covers this exact body and query string.
+			onBodyWritten: (bodySha256Hex) => {
+				InternalApi.assertSignature(settings, "POST", signedPath, verified, bodySha256Hex);
+			}
 		});
 
 		internalLogger.info(`Uploaded media ${result.contentUri} as ${user.userIdentifier}.`);
@@ -555,7 +610,7 @@ export class InternalApi {
 		return { event_id: eventIdentifier };
 	}
 
-	private static verifySignature(settings: InternalSettings, method: string, pathname: string, rawBody: Buffer, headers: IncomingMessage["headers"]): void {
+	private static verifySignatureHeaders(settings: InternalSettings, headers: IncomingMessage["headers"]): InternalSignatureHeaders {
 		const timestamp = headers["x-flow-timestamp"];
 		const nonce = headers["x-flow-nonce"];
 		const signature = headers["x-flow-signature"];
@@ -570,12 +625,22 @@ export class InternalApi {
 		if (InternalApi.nonces.has(nonce)) throw new InternalError("Internal request nonce has already been used.", 401);
 		InternalApi.nonces.set(nonce, Date.now() + clockSkewMilliseconds * 2);
 
-		const bodyHash = createHash("sha256").update(rawBody).digest("hex");
-		const expected = createHmac("sha256", settings.secret).update(`${method}\n${pathname}\n${timestamp}\n${nonce}\n${bodyHash}`).digest("hex");
+		return { timestamp, nonce, signature };
+	}
+
+	private static assertSignature(settings: InternalSettings, method: string, signedPath: string, verified: InternalSignatureHeaders, bodyHashHex: string): void {
+		if (!settings.secret) throw new InternalError("Internal API secret is not configured.", 401);
+		const expected = createHmac("sha256", settings.secret).update(`${method}\n${signedPath}\n${verified.timestamp}\n${verified.nonce}\n${bodyHashHex}`).digest("hex");
 		const expectedBuffer = Buffer.from(expected, "utf8");
-		const signatureBuffer = Buffer.from(signature, "utf8");
+		const signatureBuffer = Buffer.from(verified.signature, "utf8");
 
 		if (expectedBuffer.length !== signatureBuffer.length || !timingSafeEqual(expectedBuffer, signatureBuffer)) throw new InternalError("Invalid internal signature.", 401);
+	}
+
+	private static verifySignature(settings: InternalSettings, method: string, signedPath: string, rawBody: Buffer, headers: IncomingMessage["headers"]): void {
+		const verified = InternalApi.verifySignatureHeaders(settings, headers);
+		const bodyHash = createHash("sha256").update(rawBody).digest("hex");
+		InternalApi.assertSignature(settings, method, signedPath, verified, bodyHash);
 	}
 
 	private static pruneNonces(): void {

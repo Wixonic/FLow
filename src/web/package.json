@@ -12,6 +12,8 @@
 	},
 	"scripts": {
 		"start": "npm --prefix ../../../Website run serve",
+		"testbuild": "npm --prefix ../../../Website run testbuild",
+		"publish": "npm --prefix ../../../Website run publish:flow",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {

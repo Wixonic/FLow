@@ -40,12 +40,11 @@ export const avatarFallback = (user) => {
 	return fallback;
 };
 
-const PRESENCE_STATES = ["online", "unavailable", "offline", "live", "busy", "invisible"];
+const PRESENCE_STATES = ["online", "unavailable", "offline", "live", "busy", "dnd", "invisible"];
 
 // Presence dot for a state (full set defined in main.css; the Matrix
-// mapping only emits online/unavailable/offline today, live/busy/
-// invisible arrive with custom presence). Idle renders its crescent
-// as an inline svg: a yellow crescent alone on transparent.
+// mapping emits online/unavailable/offline plus FLow dnd). Idle renders
+// its crescent as an inline svg: a yellow crescent alone on transparent.
 export const presenceDot = (state) => {
 	const dot = document.createElement("span");
 	const resolved = PRESENCE_STATES.includes(state) ? state : "offline";

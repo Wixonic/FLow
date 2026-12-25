@@ -87,5 +87,7 @@ document.addEventListener("focusin", (event) => {
 });
 
 document.addEventListener("focusout", hideTooltip);
+// Activating a control usually moves it or opens something over it.
+document.addEventListener("click", hideTooltip, true);
 window.addEventListener("scroll", hideTooltip, { capture: true, passive: true });
 window.addEventListener("resize", () => { if (tooltipTarget) positionTooltip(tooltipTarget); });

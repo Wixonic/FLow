@@ -1,0 +1,28 @@
+---
+eleventyExcludeFromCollections: true
+---
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<meta name="robots" content="noindex" />
+	<title>FLow ID</title>
+	<link rel="icon" type="image/svg+xml" href="{{ path.flow }}/app/assets/logo.svg" />
+	<style>html,body{margin:0;height:100%;background:#000;color:#fff;font-family:"Open Sans",system-ui,sans-serif}</style>
+</head>
+<body>
+<script>
+	(() => {
+		const params = new URLSearchParams(location.search);
+		const token = params.get("token") || "";
+		const next = new URLSearchParams();
+		if (token) next.set("verify", token);
+		if (params.get("change") === "1") next.set("change", "1");
+		if (params.get("return_to")) next.set("return_to", params.get("return_to"));
+		location.replace(`/id/?${next.toString()}`);
+	})();
+</script>
+<noscript>This link requires JavaScript. Open FLow ID to continue.</noscript>
+</body>
+</html>

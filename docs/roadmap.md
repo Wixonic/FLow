@@ -5,7 +5,7 @@ This document answers two questions:
 1. What is actually done?
 2. What must be finished before building FLow-exclusive features (Discord bridge, anonymous mode, presence, embeds)?
 
-Status legend: **Done**, **Partial**, **Not started**, **Deferred**.
+Status legend: **Done**, **Implemented**, **Partial**, **Prototype**, **Not started**, **Deferred**.
 
 ## Milestones
 
@@ -13,15 +13,15 @@ Status legend: **Done**, **Partial**, **Not started**, **Deferred**.
 |---|---|---|---|
 | M0 | Technical shell | **Done** | Repository layout, symlinks, 11ty/esbuild build |
 | M1 | Homeserver spike | **Done** | Core endpoints validated with Element |
-| M2 | FLow Core MVP | **Partial ~85 %** | Core Client-Server API works (incl. room aliases listing, bulk device deletion, `POST /publicRooms`); `/search`, `/threads`, `/summary`, and the internal API remain |
-| M3 | FLow ID | **Not started** | OIDC, provider linking, Matrix provisioning |
-| M4 | FLow Web MVP | **Partial** | App shell (Mercury port) with real login/session restore and read-only `/sync` (`matrix-js-sdk` + rust-crypto): spaces, DMs, rooms, members, messages, incremental rendering, pagination. Write path, full Matrix rendering, badges pending |
-| M5 | FLow Bridge | **Not started** | Design in [discord-bridge.md](discord-bridge.md) |
+| M2 | FLow Core MVP | **Partial ~85 %** | Core Client-Server API works (incl. room aliases listing, bulk device deletion, `POST /publicRooms`); `/search`, `/threads`, `/summary`, and general internal provisioning remain |
+| M3 | FLow ID | **Partial** | Identity service mounted (`src/modules/id.ts`), auth/account-center/public web UI, Discord/GitHub OAuth, OIDC provider, Matrix OpenID linking, local Matrix provisioning; Matrix SSO/login-token and full Web multi-account switching remain |
+| M4 | FLow Web MVP | **Partial read/write client** | Login/session restore, sync, text/reply/edit sending, reactions/redactions, media upload/rendering, room/space creation, and unread badges are wired. Full Matrix parity and canonical FLow server APIs remain |
+| M5 | FLow Bridge | **Implemented, partial v1** | Channel pairing and partial bidirectional mirroring are implemented, with a Matrix-to-Discord retry queue; reactions, threads, Matrix-to-Discord redactions, migration, reverse-direction durability, and audit remain. See [discord-bridge.md](discord-bridge.md) |
 | M6 | Anonymous mode | **Not started** | Read-only public access and inbox |
-| M7 | Media | **Partial** | Upload, image/video thumbnails, EXIF, retention, orphan cleanup, Range downloads, and remote-media cache done; transcoding, quotas, `.flow` export, and separate download origin not |
-| M8 | Presence and embeds | **Partial** | Local and federated presence in `/sync`; public API, SSE, and embeds remain |
+| M7 | Media | **Partial** | Upload, image/video thumbnails, EXIF, retention, orphan cleanup, Range downloads, and remote-media cache done; server-side transcoding, per-user quotas, `.flow` export, and a separate download origin remain |
+| M8 | Presence and embeds | **Partial** | Local/federated presence, FLow status/AFK/DND fields, and client presence UI are implemented; custom status text handling, public rich-presence API/SSE, activities, and embeds remain |
 | M9 | v1 hardening | **Not started** | GDPR, runbook, security review |
-| M10 | Desktop (Tauri) | **Partial** | Shell + bundled client + media cache in `src/app/`; Keychain tokens, notifications, deep links remain |
+| M10 | Desktop (Tauri) | **Partial** | Shell, bundled client, and media-cache backend in `src/app/`; Keychain tokens, native notifications, and deep links remain. Third-party link embeds can fetch remote assets |
 | M11 | Mobile | **Deferred** | Decision after a crypto spike |
 | M12 | Federation | **Partial** | Joins, invites, backfill, missing-event repair, public rooms directory, E2EE forwarding, presence, media, ACLs; room versions `6`–`12` with redacted signing, custom `StateResolution` (not spec-exact v2), per-destination transaction serialisation |
 
@@ -37,13 +37,13 @@ The base is finished when this checklist is true. Until then, adding bridge or a
 - [ ] Desktop notifications work (local notifications from `/sync` are enough).
 - [ ] No administrative endpoint is publicly reachable.
 
-## Blockers before FLow-exclusive features
+## Remaining integration blockers
 
-Only three things genuinely block the exclusive work:
+The loopback internal API and a read/write web client already exist. Remaining blockers are:
 
-1. **Internal API.** The bridge needs account provisioning and ghost impersonation (`@_discord_*`) over a private, HMAC-protected API.
-2. **FLow ID.** Passwordless sign-in, account linking, and deterministic Matrix provisioning are prerequisites for migration and for the client.
-3. **A client (or an explicit decision to use Element during development).** The exclusive features can be demonstrated in Element, but the product needs FLow Web eventually.
+1. **FLow ID Matrix SSO.** `m.login.sso` / `m.login.token` on FLow Core and full multi-account switching in FLow Web.
+2. **Canonical FLow server APIs.** Profile and Files endpoints needed by the existing client UI.
+3. **Bridge completion.** Reactions, threads, Matrix-to-Discord redactions, reverse-direction durability, and audit.
 
 Everything else is either optional or can land after the first exclusive feature.
 
@@ -51,37 +51,36 @@ Everything else is either optional or can land after the first exclusive feature
 
 ### If the goal is to demo an exclusive feature quickly
 
-1. **Internal API** — smallest change that unlocks the most.
-2. **Discord bridge, read-only** — mirror one Discord channel into one Matrix room; try it in Element.
-3. **FLow ID** — Discord/GitHub/email sign-in and provisioning.
-4. **FLow Web MVP**.
-5. Anonymous mode, presence/embeds, desktop shell.
+1. Complete FLow ID Matrix SSO and Web multi-account switching.
+2. Implement the canonical profile and Files APIs required by the existing client UI.
+3. Finish bridge reactions, threads, and redactions; validate pairing and relay behavior.
+4. Harden desktop notifications and FLow Web Matrix parity.
 
 ### If the goal is the finished product
 
-1. Close the homeserver gaps below.
-2. **FLow ID + Internal API** (the shared foundation).
-3. **FLow Web MVP** (`matrix-js-sdk`, `rust-crypto`, multi-account).
-4. **Discord bridge**.
-5. Anonymous mode, presence/embeds, desktop shell.
+1. Close the homeserver gaps below, including general internal provisioning.
+2. Complete FLow ID Matrix SSO and Web multi-account switching.
+3. Implement the FLow profile and Files server APIs.
+4. Finish bridge reliability and design account migration.
+5. Harden FLow Web/App and federation.
 
 ## FLow-exclusive features
 
 ### FLow ID (M3)
 
-OpenID Connect provider for Discord, GitHub, and email sign-in. Links external identities to one Matrix account, provisions the account deterministically, and later feeds the bridge's account migration. Requires `m.login.sso` / `m.login.token` on the homeserver and the internal API for provisioning.
+Identity service in `src/id/`, mounted on `api.flow.wixonic.fr` (dev `127.0.0.1:3075`), with a separate static site at `id.flow.wixonic.fr`. Account/session, OAuth/OIDC, Matrix OpenID linking, deterministic local provisioning (`/internal/id/users`), SMTP outbox transport and the auth/account/public web UI are implemented. `m.login.sso` / `m.login.token` on FLow Core and complete multi-account switching in FLow Web remain. Local-part ownership and account-closure reconciliation also need work; see [Operations](operations.md#flow-id).
 
 ### FLow Bridge (M5)
 
-Bidirectional Discord mirror. Ghost users, channel-to-room mapping, backfill, edits, deletions, reactions, webhooks, migration. See [discord-bridge.md](discord-bridge.md).
+Implemented partial v1 bridge with ghost users, channel pairing, text/media/edits/deletions/pins, webhooks, selected ephemeral events, and a persistent Matrix-to-Discord retry queue. Reactions, threads, Matrix-to-Discord redactions, automatic backfill, durable Discord-to-Matrix delivery, account migration, and persistent audit remain. See [discord-bridge.md](discord-bridge.md).
 
 ### Anonymous mode (M6)
 
-Read-only public access to rooms marked `world_readable`, plus a contact inbox for visitors without an account. No unauthenticated Matrix writes: anonymous messages are relayed by a `@concierge` identity. Requires Turnstile, per-IP quotas, expiry, and a global kill switch.
+Read-only public access to rooms marked `world_readable`, plus a contact inbox for visitors without an account. No unauthenticated Matrix writes: anonymous messages are relayed by a `@concierge` identity. Requires Turnstile, per-IP quotas, expiry, a global kill switch, and an internal API extension for `@concierge` provisioning.
 
 ### FLow Files (M7)
 
-Media lifecycle beyond the current upload, image/video thumbnails, retention, orphan cleanup, Range downloads, and remote-media cache: video and audio transcoding, client-side compression before encryption, per-user quotas, local `.flow` export and re-import, and a separate download origin with a sandbox CSP.
+Timeline file cards and regular Matrix uploads are implemented, but the large-file deposit bar is a non-functional placeholder. Media lifecycle beyond the current upload, image/video thumbnails, retention, orphan cleanup, Range downloads, and remote-media cache: video and audio transcoding, client-side compression before encryption, per-user quotas, local `.flow` export and re-import, and a separate download origin with a sandbox CSP.
 
 **FIFO sharing, salon-only (decided 2026-12-15).** Replaces the former temporary link-based Onion storage for files above the 256 MiB Matrix limit, reusing its SHA-256 / expiry / FIFO / quota logic:
 
@@ -93,7 +92,7 @@ Media lifecycle beyond the current upload, image/video thumbnails, retention, or
 
 ### FLow Presence (M8)
 
-Rich, opt-in presence (status, activities, visibility, TTL) written by the client and the Discord bridge, exposed through a public API with ETags and SSE, plus embeds for external sites. Needs presence in `/sync` first.
+Basic local/federated presence, FLow status/AFK/DND fields, and the client presence picker are implemented. Rich opt-in presence (status, activities, visibility, TTL), a public API with ETags and SSE, and embeds for external sites remain. Custom status text handling needs correction: current client updates omit `status_msg` and clear an existing value.
 
 **Decided model (2026-12-15).** Presence is: Matrix status (`online` / `unavailable` / `offline`, DND carried by status + custom status), a custom status text, and later activities — music currently listened to, film, current video game. Activity sources (manual entry, Discord bridge, desktop OS detection) are deferred; v1 presence is status + custom status only. The custom status offers several auto-expiry options at once — until changed, 24 h, end of session (default TBD). Visibility defaults to "talkable" peers (same space or same room/channel), with opt-out restrictions to friends (definition TBD) or to nobody, and opt-in publication beyond rooms; the public user page shows the status dot only in v1 (no detailed presence). Global vs per-field levels are decided when activities return. Presence ("currently") is ephemeral and distinct from the durable profile favorites sections (music, films/series, games) on the public page. The server already stores and syncs `status_msg` (255 chars) to co-members; the web client currently drops it. Proposed status set (awaiting validation on the v2 board, 2026-12-15): Online (green, soft pulse ring), Live (red, faster pulse), Idle (a yellow crescent alone on transparent), Busy (a solid red disc with the bar cut through it as a transparent mask slot with square ends, contained inside the disc), Invisible (a thick hollow ring keeping the same outer diameter, the ring extending inward), Offline (no dot, dimmed avatar); indicators are 11px in the you-bar, member list and profile popover (13px on large avatars), their interiors stay transparent where hollow, and the avatar is cut out at the indicator with a mask (a small clearance gap, dots pulled in onto the avatar edge, no black backing disc), and the popover shows the animated dot only (no repeated "Online" text).
 
@@ -109,7 +108,7 @@ Exclusive visual identity, now scoped as the customizable profile. **Correction 
 
 **Public user page and embed.** Opt-in per user (default off), addressed by localpart (`/user/:handle`, local accounts; ghosts excluded in v1). It shows banner, avatar, name colour, gradient, bio and About, then a website quick link at the very bottom of the page (same row design as the popover; other connections such as YouTube, Discord and GitHub planned in the same system later), then the later sections when non-empty (empty sections are absent, never empty boxes). A server-generated OG card (nameplate format, corrected 2026-12-15: wide short content-height plate with tight spacing, avatar, coloured name, handle, one-line bio, flat black over a dot-grid background, no gradient and no top bar) is the link-preview embed; the public page carries no footer tagline, and the anonymous message block copy is kept short. Anonymous messages appear only behind a separate opt-in toggle (default off) and only through the M6 `@concierge` relay (Turnstile, strict per-IP quotas, expiry, global kill switch — never an anonymous profile write). They are **two-way**: the owner replies instantly in a dedicated concierge inbox thread, and the visitor resumes the same thread with a secret follow-up code kept in the public page's browser `localStorage` (the code is a bearer secret — anyone holding it can read/reply as that visitor, with no email/account recovery). When the page is embedded as an `<iframe>` on a third-party site, the host page must preserve/pass that code (storage partitioning may require a postMessage handoff instead of direct iframe storage; exact mechanism TBD with the embed implementation). The status dot is always shown on FLow surfaces including the public page; detailed presence (custom status and activities) is not shown on the public page in v1. When the visitor is signed in, the anonymous form shows their account identity instead of the optional nickname field.
 
-**Onboarding (TODO, parked 2026-12-15 by user decision; animations and detailed design later, with the liquid layer below).** A skippable, interactive **feature presentation** in FLow Web — not a setup wizard: short hands-on steps that present FLow-exclusive features with real choices/buttons (never plain text walls), each step skippable and the whole tour skippable (skip marks it seen; it is never forced again). It can be replayed anytime (Settings entry), and an interrupted tour resumes where it left off, with progress synced per account across devices. The tour does not collect profile fields itself; it ends by linking to Profile settings (tabbed Settings — the gear today opens only the media-cache storage dialog, which becomes the Storage tab). Features that require a local `flow.wixonic.fr` account are not displayed at all when signed in via FLow ID to another homeserver.
+**Onboarding (TODO, parked 2026-12-15 by user decision; animations and detailed design later, with the liquid layer below).** A skippable, interactive **feature presentation** in FLow Web — not a setup wizard: short hands-on steps that present FLow-exclusive features with real choices/buttons (never plain text walls), each step skippable and the whole tour skippable (skip marks it seen; it is never forced again). It can be replayed anytime (Settings entry), and an interrupted tour resumes where it left off, with progress synced per account across devices. The tour does not collect profile fields itself; it ends by linking to Profile settings; Settings already has Profile, Devices, and Storage tabs. Features that require a local `flow.wixonic.fr` account are not displayed at all when signed in via FLow ID to another homeserver.
 
 ### FLow AI assistant (decided 2026-12-15, not in v1)
 
@@ -120,7 +119,7 @@ A dedicated per-user agent, beyond Matrix-standard clients:
 - Models: a decision model routes between tiers — on-device model, hosted cheap FLow LLM, and BYOK (user's own provider key). The routing mode is the **user's choice** (settings), not imposed. Any BYOK send requires a warning that content leaves FLow to the chosen provider. Client↔FLow-server traffic carrying submitted context is encrypted/authenticated in transit; a server-run tier necessarily processes that context in plaintext in memory (see AD-20).
 - **v1 interface only:** a disabled-looking robot button in the composer, immediately before Send — `robot.svg`, 34×36px, opacity .38, `aria-disabled` (focusable, tooltip on hover and focus, cursor not-allowed, click does nothing), tooltip exactly `FLow AI (soon™)`. No functional AI ships in v1.
 
-### FLow Web interface decisions (decided 2026-12-15, not implemented)
+### FLow Web interface decisions (decided 2026-12-15)
 
 Mercury-derived monochrome shell, kept as-is unless listed: pure-black background everywhere (no layered greys), current density (28px room rows, .9rem messages), transparent auth over `background.webp` (no card), and the currently dead buttons (create space, explore, room/section gears) left untouched in this phase.
 
@@ -139,44 +138,43 @@ Mercury-derived monochrome shell, kept as-is unless listed: pure-black backgroun
 - Server detection: the client detects whether the connected homeserver is a FLow server by probing a dedicated public `/_flow/v1/info` marker (works on any domain, not just `flow.wixonic.fr`) and indicates it with a discreet, borderless FLow logo button in the titlebar, just before the homeserver domain at the right, separated by a bullet (logo itself does not exist yet; the user will design and provide FLow logos later). The titlebar shows no connection indicator, no sync text and no space count, and `FLow` is centred with normal letter spacing (absolutely centred in the titlebar, not grid-centred). On a FLow server the logo is white and discreet; clicking it opens the FAQ about FLow's special features (profile, presence, FLow Files FIFO, FLow AI) as an in-app panel rendering the same component as the public FAQ page, one public page shown in-app without leaving the client, no iframe. On any other server the logo is red; when the homeserver is disconnected the logo and domain turn dark red and a hover popover reports the disconnection and retry state. FLow-only features stay hidden on non-FLow servers, per the gating rule above. Motion language is still to be validated component by component (proposals: 150–220ms ease transitions, functional loops only, `prefers-reduced-motion` disables all).
 - Liquid layer (direction chosen 2026-12-15, revised same day after review): morphing is kept for avatars (the agent as a white morphing blob with the black robot icon on top, and the large public-page avatar morphing its shape; not for other surfaces); the liquid-fill button and the liquid file card were rejected and removed. The primary button hover is a simple #fff to #ccc background shift. Logos themselves are user-provided later and may reuse the morph language. Onboarding and FLow ID animations come later.
 
-**Implementation status (2026-12-15, UI phases).** Phase 1 Mercury polish, phase 2 typography freeze/contrast/scrollbars, and phase 3 mobile drawers are implemented in FLow Web. The profile client UI also exists (tabbed Settings with a Profile tab, profile popover, members name colours, batch/cache helpers with graceful degradation), and the Files UI exists (reorganized timeline file card with Download/Copy link/Copy SHA-256 over Matrix media, composer deposit bar with expiry chips for files over 256 MiB). Explicitly deferred by user instruction: every homeserver change (no `/_flow` endpoints exist yet, so the profile API and Files transport are pending server work), the `/features` public page (empty placeholder page only for now) and the titlebar logo probe/FAQ panel (no endpoint to probe yet). Onboarding stays parked as TODO. Logged-in visual captures still require the local dev stack (Website server, homeserver, hosting emulator) to be running. Also implemented since: reply previews with share icon and replied-to avatar (author click opens that profile, preview click jumps to the target message with backwards pagination and a flash), exact mention resolution (full mxid, matrix.to permalinks as mentions, no wrong-profile fallback), E2EE lock by the timestamp, ephemeral/failed message treatments (Resend via `resendEvent`), file-card corner ticks, dot-grid history start, agent morph avatar on the FLow AI DM entry, settings fixes (inputs selectable, label association, Matrix/FLow profile saves decoupled with per-section status, scrollable pitch-black dialog, working Log out), and the titlebar server logo with FAQ panel (client probe of `/_flow/v1/info`; the endpoint itself is still pending homeserver go-ahead, so the logo currently reports non-FLow servers honestly as red). Note: the running homeserver answers the displayname PUT with 200 but does not persist it (verified against the live profile endpoint); the handler in this tree looks correct, so the deployed build needs checking under the same go-ahead. Presence: the client PUTs a minimal `{presence: "online"}` body (extra fields draw a 400 "Unable to parse state" from Synapse) and trusts its own successful declaration for the self dot, since servers do not always echo own presence into the SDK user object; federated peers still show offline when the homeserver has no presence subscription data for them. The global `overflow: hidden` on `.flow-app *` became `overflow: clip` so elements no longer become scroll containers that trap wheel scrolling in WebKit browsers. Encrypted attachments (`content.file`) are now mapped and decrypted in the media cache (AES-CTR, hash verified against plaintext with a ciphertext-hash compat fallback for senders that hash the ciphertext); identical-data signatures stop the rail/room-list/members from rebuilding on every sync event and reaction pills update in place, which removes the flashing on reactions, sends and view switches.
+**Implementation status (current working tree).** Phase 1 Mercury polish, phase 2 typography/contrast/scrollbars, and phase 3 mobile drawers are implemented. FLow Web also includes tabbed profile settings, profile popover and member name colours, a presence picker with FLow status/AFK/DND fields, a moderation prototype, reply previews, exact mention resolution, E2EE lock, ephemeral/failed message treatments, file-card corner ticks, encrypted attachment mapping/decryption, and a titlebar server logo with disconnect popover. The Files timeline card and regular Matrix uploads exist; the large-file deposit bar for files over 256 MiB is a non-functional placeholder. `GET /_flow/v1/info` and room/space moderation endpoints are implemented; canonical profile and Files server APIs remain pending. The `/features` public page and FAQ panel remain pending, and onboarding stays parked. Standard Matrix profile writes exist; verify the deployed build. Current presence updates omit `status_msg`, which clears an existing custom status message; custom status text and public rich-presence APIs remain. The global `overflow: hidden` on `.flow-app *` became `overflow: clip` to avoid scroll containers in WebKit. Encrypted attachments (`content.file`) are mapped and decrypted in the media cache, and identical-data signatures reduce rail/room-list/member rebuilds.
 
 ### Desktop and mobile (M10, M11)
 
-A Tauri v2 shell around the web client. The shell, bundled build (`src/app/build.mjs` → `dist/` + `version.json` manifest), and the media cache below are implemented; Keychain token storage, native notifications, and deep links remain. Fully local bundle preferred: web assets, fonts, icons, and images are packaged at build time, with no remote/CDN asset fetches at runtime (see [Architecture](architecture.md#flow-app-srcapp)). Mobile is deferred until a WASM crypto spike answers whether `matrix-rust-sdk` bindings are required.
+A Tauri v2 shell around the web client. The shell, bundled build (`src/app/build.mjs` → `dist/` + `version.json` manifest), and media-cache backend are implemented; Keychain token storage, native notifications, and deep links remain. Client JS/CSS, icons/images, and WASM are bundled locally, but no font files are currently packaged. Third-party link embeds can fetch remote assets at runtime (see [Architecture](architecture.md#flow-app-srcapp)). Sessions currently use `localStorage`. Mobile is deferred until a WASM crypto spike answers whether `matrix-rust-sdk` bindings are required.
 
 Media cache (anti-spam + archive, the server retention deletes local media):
 
-- [ ] Desktop-first media cache: in-memory request dedup (Mercury `Collection` pattern), blobs under `appData/cache/media/` via Rust commands, web fallback on Cache Storage best-effort. Entries keyed by mxc + variant (thumbnail size/method or original) with an index (size, kind, last access, pinned, server-missing).
-- [ ] User-controlled storage: stats and purge actions (thumbnails, unpinned originals, older-than, per-server, all) in settings; quota default **10 GiB**, LRU eviction on unpinned entries only, pinned entries exempt. Popup when the quota is reached proposing to raise it (20 GiB / 50 GiB / unlimited), purge old unpinned entries, or open storage settings; snoozed 7 days after dismissal, once per session.
-- [ ] Hybrid fetch policy: avatars/thumbnails archived on render, originals on open/play, room-open archival of synced-timeline originals at low priority, paginated history thumbnails only; manual pin forces archival and exempts from quota/purge. Auto-archive toggle.
-- [ ] Encryption at rest, **opt-in** (off by default): compress-then-encrypt pipeline (opportunistic zstd/gzip by mime, AES-GCM via WebCrypto today, streaming Rust format later), master key in the OS keychain, plain → encrypted migration in the background, key export for recovery. Popup proposed once, at the first archival of a decrypted E2EE plaintext blob, offering activation; settings toggle always available.
+- [x] Desktop/web cache primitives: in-memory request dedup, Tauri file storage, Cache Storage fallback, variant keys, and a persistent index with pinned/server-missing fields.
+- [ ] User-controlled storage — partial: stats, quota (default **10 GiB**), LRU, and settings exist. A per-server purge button, 50 GiB/unlimited popup options, and consistent pinned/serverMissing protections remain.
+- [ ] Hybrid fetch policy — partial: the classifier and auto-archive toggle exist. Room-open timeline archival, distinct pagination contexts, manual pinning, and server-missing marking are not wired.
+- [ ] Encryption at rest — partial: gzip/AES-GCM and migration primitives exist. The key is stored in webview `localStorage`, not an OS keychain; recovery export, background migration, and popup trigger remain.
 
 ## Homeserver backlog
 
 | Priority | Item | Why |
 |---|---|---|
-| P0 | Internal API: provisioning, ghost impersonation, HMAC, audit | Unblocks the bridge and FLow ID |
+| P0 | Internal API: general provisioning outside FLow ID, persistent audit | Loopback HMAC API, bridge mirror writes, and FLow ID local provisioning are implemented; migration needs more |
 | P0 | `m.login.sso` / `m.login.token` | Element sign-in through FLow ID |
 | P1 | `/search` | Server-side search (unencrypted rooms) |
 | P1 | `/rooms/{id}/threads` | Thread list in Element |
 | P1 | `/rooms/{id}/summary` | Room tiles and member counts |
 | P1 | Real TURN credentials in `/voip/turnServer` | 1:1 voice/video |
-| P2 | E2EE fallback keys, `device_lists.left` | Device-list correctness across leaves |
+| P2 | `device_lists.left` | Device-list correctness across leaves; fallback keys are implemented |
 | P2 | Pushers (`/pushers`) and push gateway | Mobile notifications |
 | P2 | Presence public API and embeds | Rich presence outside `/sync` |
 | P2 | Room upgrade (`/upgrade`) | Room version migration |
-| P3 | Refresh tokens | Token rotation |
 | P3 | Third-party identifiers (`/account/3pid/*`) | Email/phone linking (FLow ID may replace this) |
 
-## Open decisions
+## Open and resolved decisions
 
 | Decision | Options | Impact |
 |---|---|---|
-| E2EE vs Discord mirror | Unencrypted mirror rooms; encrypted non-mirrored rooms; client-side bot | Determines whether the bridge can read room content at all |
+| Discord mirror E2EE | **Resolved:** mirror rooms must be unencrypted; encrypted rooms are not mirrored | Pairing and internal mirror writes reject encrypted rooms |
 | Remote access | Federation subset plus multi-account client | Federation covers direct joins; multi-account still helps with matrix.org accounts |
 | Voice/video | Legacy 1:1 VoIP only; Element Call + LiveKit later | Not required for v1 |
-| FLow ID provisioning | Deterministic localpart vs user-chosen | Affects migration and the bridge |
+| FLow ID provisioning | **Resolved:** deterministic local `@handle:flow.wixonic.fr` through `/internal/id/users` | Matrix SSO/login tokens and account migration remain |
 | Client scope | Daily driver vs companion app | Affects how much Matrix parity is required |
 | FLow Web artistic direction | Pitch-black base kept; goal is a more technological, code-inflected identity without genre clichés (Wixonic, 2026-12-15) | Liquid layer for FLow surfaces chosen 2026-12-15 (scope: FLow-only vs global, to validate on the v2 board); logos and onboarding/FLow ID animations later, by the user |
 
@@ -200,7 +198,7 @@ Media cache (anti-spam + archive, the server retention deletes local media):
 | Federation correctness | High | Signed events, key checks, conservative join rules |
 | Discord ToS (self-bot) | High | Isolated mode, explicit consent, revocation |
 | E2EE vs compression | Medium | Client-side compression before encryption |
-| Data loss | Critical | Hourly SQLite backup |
+| Data loss | Critical | Hourly backups of homeserver, bridge, and FLow ID databases |
 | Disk exhaustion | High | Retention, quotas, alerts |
 | Single process | High | `launchd` keep-alive, health checks |
 | Scope creep | Medium | This roadmap and the v1 cutline |

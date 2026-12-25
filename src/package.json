@@ -11,19 +11,26 @@
 		"app",
 		"discord",
 		"homeserver",
+		"id",
 		"web"
 	],
 	"engines": {
 		"node": ">=26.13.1"
 	},
 	"scripts": {
-		"homeserver": "npm run start --workspace=homeserver",
+		"start": "npm --prefix ../../Server/src run start",
+		"dev:start": "npm --prefix ../../Server/src run dev:start",
+		"dev": "npm --prefix ../../Server/src run dev",
+		"homeserver": "npm run start",
 		"discord": "npm run start --workspace=flow-bridge",
 		"deploy:discord": "npm run deploy --workspace=flow-bridge",
-		"dev:homeserver": "npm run dev:start --workspace=homeserver",
+		"dev:homeserver": "npm run dev:start",
 		"test": "npm run test --workspace=homeserver",
 		"website": "npm run start --workspace=web",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit",
+		"test:id": "npm run test --workspace=id",
+		"test:web": "node --test client-tests/*.test.js",
+		"test:discord": "npm run test --workspace=flow-bridge"
 	},
 	"dependencies": {},
 	"devDependencies": {

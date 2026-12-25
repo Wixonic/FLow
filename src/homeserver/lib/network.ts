@@ -1,45 +1,12 @@
 import type { LookupAddress } from "node:dns";
 import { lookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
 
 import { ErrorCode } from "../../shared/error.ts";
+import { PublicNetwork } from "../../shared/public-network.ts";
 
 import { configuration } from "../config.ts";
 import { ErrorResponse } from "./route.ts";
-
-const blockedIpv4 = new BlockList();
-blockedIpv4.addSubnet("0.0.0.0", 8);
-blockedIpv4.addSubnet("10.0.0.0", 8);
-blockedIpv4.addSubnet("100.64.0.0", 10);
-blockedIpv4.addSubnet("127.0.0.0", 8);
-blockedIpv4.addSubnet("169.254.0.0", 16);
-blockedIpv4.addSubnet("172.16.0.0", 12);
-blockedIpv4.addSubnet("192.0.0.0", 24);
-blockedIpv4.addSubnet("192.0.2.0", 24);
-blockedIpv4.addSubnet("192.88.99.0", 24);
-blockedIpv4.addSubnet("192.168.0.0", 16);
-blockedIpv4.addSubnet("198.18.0.0", 15);
-blockedIpv4.addSubnet("198.51.100.0", 24);
-blockedIpv4.addSubnet("203.0.113.0", 24);
-blockedIpv4.addSubnet("224.0.0.0", 4);
-blockedIpv4.addSubnet("240.0.0.0", 4);
-
-const blockedIpv6 = new BlockList();
-blockedIpv6.addSubnet("::", 96, "ipv6");
-blockedIpv6.addSubnet("::ffff:0:0", 96, "ipv6");
-blockedIpv6.addSubnet("64:ff9b::", 96, "ipv6");
-blockedIpv6.addSubnet("64:ff9b:1::", 48, "ipv6");
-blockedIpv6.addSubnet("100::", 64, "ipv6");
-blockedIpv6.addSubnet("2001:2::", 48, "ipv6");
-blockedIpv6.addSubnet("2001:10::", 28, "ipv6");
-blockedIpv6.addSubnet("2001:20::", 28, "ipv6");
-blockedIpv6.addSubnet("2001:db8::", 32, "ipv6");
-blockedIpv6.addSubnet("2001:0::", 32, "ipv6");
-blockedIpv6.addSubnet("2002::", 16, "ipv6");
-blockedIpv6.addSubnet("fc00::", 7, "ipv6");
-blockedIpv6.addSubnet("fe80::", 10, "ipv6");
-blockedIpv6.addSubnet("fec0::", 10, "ipv6");
-blockedIpv6.addSubnet("ff00::", 8, "ipv6");
 
 export class Network {
 	// Races a promise against a timeout. The losing promise keeps running
@@ -63,39 +30,15 @@ export class Network {
 	};
 
 	static normalizeHostname(hostname: string): string {
-		return hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+		return PublicNetwork.normalizeHostname(hostname);
 	};
 
 	static isLocalHostname(hostname: string): boolean {
-		const normalized = Network.normalizeHostname(hostname);
-
-		return normalized === "localhost" || normalized.endsWith(".localhost");
+		return PublicNetwork.isLocalHostname(hostname);
 	};
 
 	static isPrivateAddress(address: string): boolean {
-		const version = isIP(address);
-
-		if (version === 4) return blockedIpv4.check(address, "ipv4");
-
-		if (version === 6) {
-			const normalized = address.toLowerCase();
-			const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(normalized);
-
-			if (mappedDotted?.[1]) return Network.isPrivateAddress(mappedDotted[1]);
-
-			const mappedHexadecimal = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(normalized);
-
-			if (mappedHexadecimal?.[1] && mappedHexadecimal[2]) {
-				const high = parseInt(mappedHexadecimal[1], 16);
-				const low = parseInt(mappedHexadecimal[2], 16);
-
-				return Network.isPrivateAddress(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
-			}
-
-			return blockedIpv6.check(normalized, "ipv6");
-		}
-
-		return true;
+		return PublicNetwork.isPrivateAddress(address);
 	};
 
 	static async assertPublicHost(rawHostname: string, context: string = "remote"): Promise<void> {

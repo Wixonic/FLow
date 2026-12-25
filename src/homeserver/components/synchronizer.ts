@@ -229,7 +229,7 @@ export class Synchronizer extends BaseComponent {
 		this.appendTimelineFilter(conditions, parameters, options.filter);
 
 		const rows = database.connection.prepare(`
-			SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+			SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 				prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 			FROM events
 			WHERE ${conditions.join(" AND ")}
@@ -417,7 +417,7 @@ export class Synchronizer extends BaseComponent {
 
 		const rows = options.since === undefined
 			? database.connection.prepare(`
-				SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+				SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 					prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 				FROM events
 				WHERE room_identifier = ? AND stream_ordering <= ?
@@ -425,7 +425,7 @@ export class Synchronizer extends BaseComponent {
 				LIMIT ?
 			`).all(roomIdentifier, until, options.filter.timelineLimit) as unknown as EventRow[]
 			: database.connection.prepare(`
-				SELECT event_identifier, room_identifier, sender, type, state_key, origin_server_ts, content,
+				SELECT event_identifier, room_identifier, sender, type, state_key, origin, origin_server_ts, content,
 					prev_events, auth_events, depth, stream_ordering, redacts, unsigned, hashes, signatures
 				FROM events
 				WHERE room_identifier = ? AND stream_ordering > ? AND stream_ordering <= ?

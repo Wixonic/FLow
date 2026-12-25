@@ -221,21 +221,6 @@ const resolveBaseUrl = async (rawValue) => {
 	return base;
 };
 
-const buildIdentifier = (rawUserId, baseUrl) => {
-	const trimmed = rawUserId.trim();
-	if (trimmed.startsWith("@")) return trimmed;
-
-	let host = "";
-	try {
-		host = new URL(baseUrl).hostname;
-	} catch {
-		// Keep localpart-only identifier below.
-	}
-
-	if (!host || host === "localhost" || host === "127.0.0.1") return trimmed;
-	return `@${trimmed}:${host}`;
-};
-
 const localpartOf = (rawUserId) => {
 	const trimmed = rawUserId.trim();
 	if (!trimmed.startsWith("@")) return trimmed;
@@ -275,10 +260,11 @@ const finishAuth = async (baseUrl, response) => {
 
 export const loginToHomeserver = async ({ server, userId, password }) => {
 	const baseUrl = await resolveBaseUrl(server);
-	const identifier = buildIdentifier(userId, baseUrl);
+	const trimmed = userId.trim();
+	const identifierUser = trimmed.includes(":") ? trimmed : `@${trimmed.replace(/^@/, "")}:${new URL(baseUrl).host}`;
 	const unauthenticated = createClient({ baseUrl });
 	const response = await unauthenticated.login("m.login.password", {
-		identifier: { type: "m.id.user", user: identifier },
+		identifier: { type: "m.id.user", user: identifierUser },
 		password,
 		initial_device_display_name: "FLow Web"
 	});

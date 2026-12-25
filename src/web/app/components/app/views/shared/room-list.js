@@ -1,5 +1,7 @@
+import { element as el } from "../../../../scripts/lib/element.js";
 import { getIcon } from "../../../../scripts/lib/icon.js";
 import { closeAllDrawers } from "../../../../scripts/lib/drawers.js";
+import { closeModerationPanel, createSpaceModerationButton, decorateRoomModerationRow } from "../../../../scripts/lib/moderation.js";
 import { store, uiState } from "../../../../scripts/matrix/store.js";
 import { openCreateRoomDialog, openRoomSettingsDialog, openSpaceSettingsDialog } from "../../../../scripts/lib/space-room-ui.js";
 
@@ -16,15 +18,9 @@ export const cleanupRoomList = () => {
 	currentCleanup = null;
 };
 
-const el = (tag, className, text) => {
-	const element = document.createElement(tag);
-	if (className) element.classList.add(...className.split(" "));
-	if (text !== undefined) element.textContent = text;
-	return element;
-};
-
 export const selectRoom = (container, roomId) => {
 	if (!roomId) return;
+	closeModerationPanel(container);
 	currentCleanup?.();
 	currentCleanup = displayRoom(container, roomId);
 	closeAllDrawers(container);
@@ -40,6 +36,7 @@ export const selectRoom = (container, roomId) => {
 };
 
 export const clearSelectedRoom = (container) => {
+	closeModerationPanel(container);
 	currentCleanup?.();
 	currentCleanup = null;
 	uiState.roomId = null;
@@ -69,6 +66,9 @@ const roomIcon = (room) => {
 		const avatar = el("span", "avatar");
 		avatar.append(avatarFallback({ id: room.id, name: room.name, avatarUrl: room.avatarUrl }));
 		icon.append(avatar);
+	} else if (room.bridged) {
+		icon.classList.add("bridged");
+		getIcon("discord").then((svg) => { icon.innerHTML = svg; });
 	} else {
 		getIcon(room.encrypted ? "lock-key-open" : "hash").then((svg) => { icon.innerHTML = svg; });
 	}
@@ -108,6 +108,7 @@ const roomRow = (room) => {
 		});
 	});
 	row.append(settings);
+	decorateRoomModerationRow(row, store.client, room.id);
 
 	return row;
 };
@@ -346,7 +347,9 @@ export const renderRoomList = (container) => {
 			});
 		});
 
-		spaceHeader.append(el("span"), spaceNameEl, spaceSettings, spaceCreateRoom);
+		const spaceModeration = createSpaceModerationButton(store.client, space.id);
+		if (spaceModeration) spaceHeader.classList.add("has-moderation");
+		spaceHeader.append(el("span"), spaceNameEl, ...(spaceModeration ? [spaceModeration] : []), spaceSettings, spaceCreateRoom);
 		list.append(spaceHeader);
 	}
 

@@ -54,7 +54,7 @@ const STRUCTURE_STATE_TYPES = new Set([
 ]);
 
 let client = null;
-let declaredSelfPresence = null;
+let selfPresenceOverride = null;
 let started = false;
 let ready = false;
 let syncState = null;
@@ -91,21 +91,6 @@ const attachListeners = () => {
 		syncState = state;
 		if (state === SyncState.Prepared) {
 			ready = true;
-			// Declare ourselves online once ready: nothing else in
-			// the client sets presence, and every dot showed offline.
-			// Some servers never echo our own presence back into the
-			// SDK user object, so a successful PUT is remembered and
-			// used for our own dot (see getUserView).
-			// Minimal body only: Synapse rejects extra fields with a
-			// 400 ("Unable to parse state") on some deployments.
-			client?.setPresence?.({ presence: "online" })
-				?.then(() => {
-					declaredSelfPresence = "online";
-					// Refresh self-dependent views (you-bar, members
-					// count) now that our own dot flips to online.
-					notify({ type: "user", userId: client.getUserId?.() });
-				})
-				?.catch(() => {});
 		}
 		syncError = state === SyncState.Error ? (data?.error ?? syncError) : syncError;
 		notify({ type: "sync", state });
@@ -166,6 +151,15 @@ const attachListeners = () => {
 			if (user) notify({ type: "user", userId: user.userId });
 		});
 	}
+	// SDK only emits UserEvent.Presence when the standard Matrix state
+	// changes. FLow status changes (DND while still "online", AFK marker,
+	// ...) keep the same base state, so refresh users from raw presence
+	// events too.
+	on(ClientEvent.Event, (event) => {
+		if (event?.getType?.() !== "m.presence") return;
+		const userId = event.getSender?.();
+		if (userId) notify({ type: "user", userId });
+	});
 	for (const eventType of [MatrixEventEvent.Decrypted, MatrixEventEvent.Replaced]) {
 		on(eventType, (event) => {
 			const roomId = event.getRoomId?.();
@@ -227,6 +221,7 @@ export const store = {
 		bindings = [];
 		queue = [];
 		client = null;
+		selfPresenceOverride = null;
 		started = false;
 		ready = false;
 		syncState = null;
@@ -282,15 +277,22 @@ export const store = {
 		return roomView(client, room, directPeersByRoom(client).get(roomId) ?? null);
 	},
 
+	// Local presentation for our own presence (chosen FLow status, AFK,
+	// client-side Invisible), independent of what the server echoes.
+	setSelfPresence(presence) {
+		const next = presence ?? null;
+		if (selfPresenceOverride === next) return;
+		selfPresenceOverride = next;
+		notify({ type: "user", userId: this.selfId });
+	},
+
 	getMembers(roomId) {
 		const room = this.getRoom(roomId);
 		if (!room || !client) return [];
 		const views = memberViews(client, room);
-		// Same self-presence correction as getUserView: the members
-		// panel (and its online count) must not show us offline.
-		if (!declaredSelfPresence) return views;
-		return views.map((view) => (view.id === this.selfId && view.presence === "offline"
-			? { ...view, presence: declaredSelfPresence }
+		if (!selfPresenceOverride) return views;
+		return views.map((view) => (view.id === this.selfId
+			? { ...view, presence: selfPresenceOverride }
 			: view));
 	},
 
@@ -299,10 +301,8 @@ export const store = {
 		const room = roomId ? this.getRoom(roomId) : null;
 		if (client) {
 			const view = userView(client, room, userId);
-			// Our own SDK user presence may stay "offline" when the
-			// server does not echo our declared presence back.
-			if (view && userId === this.selfId && declaredSelfPresence && view.presence === "offline") {
-				return { ...view, presence: declaredSelfPresence };
+			if (view && userId === this.selfId && selfPresenceOverride) {
+				return { ...view, presence: selfPresenceOverride };
 			}
 			return view;
 		}

@@ -1,4 +1,5 @@
-import type { BridgeConfig } from "../config.ts";
+import { bridgeConfiguration, type BridgeConfig } from "../config.ts";
+import { HttpBody } from "../../shared/http-body.ts";
 
 export interface MatrixProfile {
 	displayname?: string | null;
@@ -7,15 +8,27 @@ export interface MatrixProfile {
 
 export interface MatrixSync {
 	next_batch?: string;
+	account_data?: { events?: unknown[] };
 	rooms?: {
 		invite?: Record<string, unknown>;
 		join?: Record<string, {
-			timeline?: { events?: any[] };
-			state?: { events?: any[] };
-			account_data?: { events?: any[] };
+			timeline?: { events?: unknown[] };
+			state?: { events?: unknown[] };
+			account_data?: { events?: unknown[] };
 		}>;
 	};
 	[key: string]: unknown;
+}
+
+export class MatrixApiError extends Error {
+	readonly status: number;
+	readonly errcode: string | undefined;
+
+	constructor(message: string, status: number, errcode?: string) {
+		super(message);
+		this.status = status;
+		this.errcode = errcode;
+	}
 }
 
 // Minimal Matrix client for the @system bot: login, long-poll /sync, join on invite and media download. All mirrored message writes go through the internal API instead, and pairing replies are posted directly in the room chat (no DMs).
@@ -32,25 +45,34 @@ export class MatrixSystemClient {
 		return this.config.systemUserId;
 	}
 
-	async login(password: string): Promise<void> {
+	async login(password: string, signal?: AbortSignal): Promise<void> {
 		const result = await this.rawRequest<any>("POST", "/_matrix/client/v3/login", {
 			type: "m.login.password",
 			identifier: { type: "m.id.user", user: this.config.systemUserId },
 			password,
 			device_id: "FLOW_BRIDGE",
 			initial_device_display_name: "FLow Bridge (Discord)"
-		}, false);
+		}, false, undefined, signal);
 
 		if (typeof result.access_token !== "string") throw new Error("Matrix login did not return an access token.");
 		this.accessToken = result.access_token;
 	}
 
-	async sync(since: string | undefined, timeoutMilliseconds: number): Promise<MatrixSync> {
+	async sync(since: string | undefined, timeoutMilliseconds: number, signal?: AbortSignal): Promise<MatrixSync> {
 		const query = new URLSearchParams({ timeout: String(timeoutMilliseconds) });
 		if (since !== undefined) query.set("since", since);
 		// The homeserver may hold the request for the full long-poll
 		// window, so the client timeout must exceed it.
-		return this.rawRequest<MatrixSync>("GET", `/_matrix/client/v3/sync?${query.toString()}`, undefined, true, timeoutMilliseconds + 15_000);
+		return this.rawRequest<MatrixSync>("GET", `/_matrix/client/v3/sync?${query.toString()}`, undefined, true, timeoutMilliseconds + bridgeConfiguration.sync.requestGraceMilliseconds, signal);
+	}
+
+	async directRooms(signal?: AbortSignal): Promise<Record<string, unknown>> {
+		try {
+			return await this.rawRequest<Record<string, unknown>>("GET", `/_matrix/client/v3/user/${encodeURIComponent(this.userId)}/account_data/m.direct`, undefined, true, undefined, signal);
+		} catch (error) {
+			if (error instanceof MatrixApiError && error.status === 404) return {};
+			throw error;
+		}
 	}
 
 	async joinRoom(roomId: string): Promise<void> {
@@ -66,7 +88,7 @@ export class MatrixSystemClient {
 		return this.rawRequest<MatrixProfile>("GET", `/_matrix/client/v3/profile/${encodeURIComponent(userId)}`, undefined, true);
 	}
 
-	async downloadMedia(contentUri: string): Promise<{ bytes: Buffer; contentType: string }> {
+	async downloadMedia(contentUri: string, maximumBytes: number = bridgeConfiguration.maximumAttachmentBytes): Promise<{ bytes: Buffer; contentType: string }> {
 		const match = /^mxc:\/\/([^/]+)\/(.+)$/.exec(contentUri);
 		if (!match) throw new Error(`Invalid mxc URI: ${contentUri}`);
 
@@ -74,17 +96,17 @@ export class MatrixSystemClient {
 		const mediaId = match[2] ?? "";
 		const response = await fetch(`${this.config.homeserverUrl}/_matrix/client/v1/media/download/${encodeURIComponent(serverName)}/${encodeURIComponent(mediaId)}`, {
 			headers: this.accessToken ? { authorization: `Bearer ${this.accessToken}` } : undefined,
-			signal: AbortSignal.timeout(120_000)
+			signal: AbortSignal.timeout(bridgeConfiguration.matrixMediaTimeoutMilliseconds)
 		});
 
 		if (!response.ok) throw new Error(`Media download failed (${response.status}).`);
 		return {
-			bytes: Buffer.from(await response.arrayBuffer()),
+			bytes: await HttpBody.read(response, maximumBytes),
 			contentType: response.headers.get("content-type") ?? "application/octet-stream"
 		};
 	}
 
-	private async rawRequest<T = any>(method: string, pathname: string, body: unknown, authenticated: boolean, timeoutMilliseconds: number = 30_000): Promise<T> {
+	private async rawRequest<T = any>(method: string, pathname: string, body: unknown, authenticated: boolean, timeoutMilliseconds: number = bridgeConfiguration.matrixRequestTimeoutMilliseconds, signal?: AbortSignal): Promise<T> {
 		let response: Response;
 
 		try {
@@ -95,7 +117,7 @@ export class MatrixSystemClient {
 					...(authenticated && this.accessToken ? { authorization: `Bearer ${this.accessToken}` } : {})
 				},
 				body: body === undefined ? undefined : JSON.stringify(body),
-				signal: AbortSignal.timeout(timeoutMilliseconds)
+				signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMilliseconds)]) : AbortSignal.timeout(timeoutMilliseconds)
 			});
 		} catch (error) {
 			throw new Error(
@@ -116,7 +138,7 @@ export class MatrixSystemClient {
 			}
 		}
 
-		if (!response.ok) throw new Error(`Matrix request ${method} ${pathname} failed (${response.status})${payload.errcode ? ` ${payload.errcode}` : ""}: ${payload.error ?? text}`);
+		if (!response.ok) throw new MatrixApiError(`Matrix request ${method} ${pathname} failed (${response.status})${payload.errcode ? ` ${payload.errcode}` : ""}: ${payload.error ?? text}`, response.status, typeof payload.errcode === "string" ? payload.errcode : undefined);
 		return payload as T;
 	}
 }
