@@ -14,7 +14,6 @@ export const configuration = Freezer.deepFreeze({
 	client: {
 		webOrigin: development ? "http://127.0.0.1:2011" : `https://${serverName}`
 	},
-	// id.<serverName> is the static FLow ID website: the identity API shares the homeserver domain.
 	identity: {
 		domain: development ? "127.0.0.1:3075" : `api.${serverName}`,
 		issuer: development ? "http://127.0.0.1:3075" : `https://api.${serverName}`,

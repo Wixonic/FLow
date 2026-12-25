@@ -3,6 +3,7 @@ storage/
 
 secrets.js*
 secrets.ts
+!/src/shared/secrets.ts
 
 *.log
 .DS_Store
