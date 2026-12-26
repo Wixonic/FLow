@@ -84,8 +84,8 @@
 
 .flow-app .message-header {
 	display: flex;
-	align-items: baseline;
-	gap: 7px;
+	align-items: center;
+	gap: 6px;
 
 	margin-bottom: 2px;
 }
@@ -97,6 +97,7 @@
 .flow-app .author {
 	font-weight: 600;
 	font-size: 13.5px;
+	line-height: 1;
 
 	cursor: pointer;
 }
@@ -109,6 +110,7 @@
 .flow-app .timestamp {
 	font-family: var(--font-mono);
 	font-size: 10px;
+	line-height: 1;
 
 	color: hsla(var(--text), 60%);
 }
@@ -946,7 +948,6 @@
 .flow-app .message-lock {
 	display: inline-flex;
 	align-items: center;
-	align-self: center;
 	flex: none;
 
 	width: 11px;
@@ -963,7 +964,6 @@
 .flow-app .message .chip {
 	display: inline-flex;
 	align-items: center;
-	align-self: center;
 
 	font-family: var(--font-mono);
 	font-size: 9px;
@@ -1432,11 +1432,9 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	align-self: center;
 	flex: none;
 	width: 11px;
 	height: 11px;
-	margin-left: 4px;
 	color: rgba(255, 255, 255, 0.42);
 }
 
