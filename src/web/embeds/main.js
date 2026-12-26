@@ -177,9 +177,6 @@ import { fetchPublicProfile, renderPublicProfileCard } from "../shared/public-pr
 	const profileBlock = (profileData, { card = false } = {}) => {
 		const tag = card ? "article" : "div";
 		const classes = `${card ? "ecard " : ""}eprof-full${hasBanner(profileData) ? "" : " nobanner"}`;
-		const roles = Array.isArray(profileData.roles) && profileData.roles.length
-			? `<div class="eroles">${profileData.roles.map((role) => `<span class="erole"><i>${esc(role.icon)}</i>${esc(role.label)}</span>`).join("")}</div>`
-			: "";
 		const bio = profileData.bio ? `<p class="ebio">${formatInline(profileData.bio, "b")}</p>` : "";
 		return `<${tag} class="${classes}">
 			${bannerHtml(profileData)}
@@ -192,7 +189,6 @@ import { fetchPublicProfile, renderPublicProfileCard } from "../shared/public-pr
 					<div class="nm">${esc(profileData.displayName)}</div>
 					<div class="hd">${esc(profileData.handle)}</div>
 				</div>
-				${roles}
 				${bio}
 			</div>
 		</${tag}>`;

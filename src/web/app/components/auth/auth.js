@@ -1,6 +1,6 @@
 import { errorMessage, loginToHomeserver, registerToHomeserver } from "../../scripts/matrix/client.js";
 
-export const renderAuth = (container, { onSuccess } = {}) => {
+export const renderAuth = (container, { onSuccess, onCancel } = {}) => {
 	const auth = container.querySelector(".auth");
 	const form = container.querySelector("#auth-form");
 	if (!auth || !form) return null;
@@ -17,6 +17,7 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 	const confirm = form.querySelector("#auth-password-confirm");
 	const submit = form.querySelector("#auth-submit");
 	const toggle = form.querySelector("#auth-toggle");
+	const cancel = form.querySelector("#auth-cancel");
 
 	let mode = "login";
 
@@ -44,6 +45,13 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 
 	const onToggle = () => setMode(mode === "login" ? "register" : "login");
 	toggle.addEventListener("click", onToggle);
+
+	// Shown only when adding an account from inside the app: dropping
+	// back out reloads into the previously active account.
+	if (cancel && onCancel) {
+		cancel.hidden = false;
+		cancel.addEventListener("click", () => onCancel());
+	}
 
 	const selectedServer = () => form.querySelector('input[name="homeserver"]:checked')?.value;
 	const homeserverValue = () => (selectedServer() === "custom" ? customHomeserver.value.trim() : selectedServer() ?? "");
@@ -165,6 +173,7 @@ export const renderAuth = (container, { onSuccess } = {}) => {
 		customHomeserver.removeEventListener("input", syncUserIdAffixes);
 		window.removeEventListener("resize", syncUserIdAffixes);
 		toggle.removeEventListener("click", onToggle);
+		cancel?.replaceWith(cancel.cloneNode(true));
 		form.removeEventListener("submit", handleSubmit);
 		auth.remove();
 	};

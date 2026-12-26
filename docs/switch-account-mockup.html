@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FLow — Switch account · prototype</title>
+<style>
+:root {
+	--page: #050506;
+	--panel: #0c0d10;
+	--line: rgba(255, 255, 255, 0.16);
+	--line-soft: rgba(255, 255, 255, 0.10);
+	--text: #fff;
+	--dim: rgba(255, 255, 255, 0.62);
+	--faint: rgba(255, 255, 255, 0.42);
+	--hover: rgba(255, 255, 255, 0.055);
+	--active: rgba(255, 255, 255, 0.10);
+	--green: #3fb950;
+	--mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+	--sans: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+svg { display: block; }
+.page { max-width: 900px; margin: 0 auto; padding: 40px 20px 80px; }
+.eyebrow { font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--faint); }
+h1 { margin: 8px 0 6px; font-size: 24px; letter-spacing: -0.01em; }
+.lede { margin: 0 0 28px; color: var(--dim); font-size: 13.5px; max-width: 62ch; }
+h1 span { color: var(--faint); font-weight: 400; }
+
+/* Stage : coin bas-gauche de l'app (rail + you-bar), comme la capture */
+.stage { position: relative; height: 560px; border: 1px solid var(--line); border-radius: 16px; background: #000; overflow: clip; }
+.stage .chat { position: absolute; inset: 0 0 0 64px; padding: 28px 36px; opacity: 0.5; }
+.stage .chat i { display: block; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.07); margin-bottom: 18px; }
+.stage .chat i:nth-child(1) { width: 34%; } .stage .chat i:nth-child(2) { width: 52%; }
+.stage .chat i:nth-child(3) { width: 28%; } .stage .chat i:nth-child(4) { width: 44%; }
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 64px; border-right: 1px solid var(--line-soft); padding: 14px 10px; display: flex; flex-direction: column; gap: 10px; }
+.rail span { width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line-soft); background: rgba(255, 255, 255, 0.03); }
+.rail span.on { border-color: rgba(255, 255, 255, 0.45); }
+.you-bar { position: absolute; left: 8px; bottom: 8px; width: 286px; height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7); }
+.you-bar .avatar, .yp-head .avatar, .sw-row .avatar { position: relative; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; }
+.you-bar .avatar { width: 34px; height: 34px; font-size: 13px; }
+.you-bar b { display: block; font-size: 13px; line-height: 1.15; }
+.you-bar small { display: block; font-size: 11px; color: var(--dim); line-height: 1.2; }
+.presence-dot { position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2.5px var(--panel); }
+
+/* You panel (inchangé, contexte) */
+.you-panel { position: absolute; left: 8px; bottom: 64px; width: 286px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 26px 70px rgba(0, 0, 0, 0.8); overflow: clip; }
+.yp-head { display: flex; align-items: center; gap: 12px; padding: 16px 14px 12px; }
+.yp-head .avatar { width: 56px; height: 56px; font-size: 19px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
+.yp-head b { display: block; font-size: 15px; line-height: 1.2; }
+.yp-head span { display: block; margin-top: 2px; font-family: var(--mono); font-size: 11px; color: rgba(255, 255, 255, 0.55); }
+.yp-actions { padding: 0 12px 12px; }
+.yp-primary { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; height: 34px; border: 1px solid #fff; border-radius: 9px; background: #fff; color: #000; font-size: 11.5px; font-weight: 700; }
+.yp-primary:hover { background: #dcdcdc; }
+.yp-primary svg { width: 14px; height: 14px; }
+.yp-bottom { display: flex; flex-direction: column; gap: 1px; padding: 5px 6px 6px; border-top: 1px solid var(--line-soft); }
+.yp-row { display: flex; align-items: center; gap: 9px; width: 100%; height: 34px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--dim); font-size: 11px; font-weight: 600; text-align: left; transition: background 0.15s ease, color 0.15s ease; }
+.yp-row:hover { color: #fff; background: var(--hover); }
+.yp-row[aria-expanded="true"] { color: #fff; background: var(--active); }
+.yp-row .lead, .yp-row .chev { width: 15px; height: 15px; flex: none; }
+.yp-row .lead { color: var(--dim); }
+.yp-row[aria-expanded="true"] .lead { color: #fff; }
+.yp-row .chev { width: 12px; height: 12px; margin-left: auto; color: var(--faint); }
+.yp-status { width: 14px; height: 14px; flex: none; border-radius: 50%; background: var(--green); }
+
+/* Switcher affiné */
+.web-switcher { position: absolute; left: 302px; bottom: 64px; width: 286px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8); transform-origin: bottom left; }
+.web-switcher[hidden] { display: none; }
+.web-switcher:not([hidden]) { animation: rise 0.18s ease both; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.sw-list { display: flex; flex-direction: column; gap: 1px; }
+.sw-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 9px; background: transparent; text-align: left; transition: background 0.14s ease; }
+.sw-row:hover { background: var(--hover); }
+.sw-row.is-active { background: var(--active); }
+.sw-row .avatar { width: 32px; height: 32px; font-size: 12px; }
+.sw-info { flex: 1; min-width: 0; }
+.sw-name { display: block; font-size: 13px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sw-mx { display: block; margin-top: 1px; font-family: var(--mono); font-size: 11px; color: rgba(255, 255, 255, 0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sw-state { display: none; place-items: center; width: 16px; height: 16px; flex: none; color: rgba(255, 255, 255, 0.55); }
+.sw-state svg { width: 15px; height: 15px; }
+.sw-row.is-active .sw-state { display: grid; }
+.sw-add { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 1px; }
+.sw-foot { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--dim); font-size: 11.5px; font-weight: 600; text-align: left; text-decoration: none; transition: background 0.15s ease, color 0.15s ease; }
+.sw-foot:hover { color: #fff; background: var(--hover); }
+.sw-foot svg { width: 16px; height: 16px; flex: none; }
+
+/* Notes */
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 22px; }
+.note { border: 1px solid var(--line-soft); border-radius: 12px; padding: 14px 16px; background: rgba(255, 255, 255, 0.02); }
+.note b { display: block; font-size: 12.5px; margin-bottom: 4px; }
+.note p { margin: 0; font-size: 12px; color: var(--dim); }
+.try { margin-top: 18px; font-size: 12px; color: var(--faint); }
+.try b { color: var(--dim); }
+@media (max-width: 640px) { .web-switcher { left: 8px; bottom: 360px; width: min(286px, calc(100% - 16px)); } }
+@media (prefers-reduced-motion: reduce) { .web-switcher:not([hidden]) { animation: none; } }
+</style>
+</head>
+<body>
+<div class="page">
+	<p class="eyebrow">FLow Web · You panel</p>
+	<h1>Switch account <span>— prototype sous-menu affiné</span></h1>
+	<p class="lede">Même position (flyout à droite du profil), icônes Phosphor partout, hiérarchie lisible. Cliquer un compte inactif le bascule (check + nom du panel suivent), « Add account » ajoute un compte de démo.</p>
+
+	<div class="stage">
+		<div class="chat"><i></i><i></i><i></i><i></i></div>
+		<div class="rail"><span class="on"></span><span></span><span></span></div>
+
+		<div class="you-panel">
+			<div class="yp-head">
+				<span class="avatar" id="panelAvatar" style="background:hsl(222 45% 40%)">W</span>
+				<div><b id="panelName">Wixonic</b><span id="panelMxid">@wixonic:flow.wixonic.fr</span></div>
+			</div>
+			<div class="yp-actions">
+				<button type="button" class="yp-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>Edit profile</button>
+			</div>
+			<div class="yp-bottom">
+				<button type="button" class="yp-row"><span class="yp-status"></span><span>Online</span><svg class="chev" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,122.34l-80-80A8,8,0,0,1,88,48V208a8,8,0,0,0,13.66,5.66l80-80A8,8,0,0,0,181.66,122.34Z"/></svg></button>
+				<button type="button" class="yp-row" id="switchButton" aria-expanded="true">
+					<svg class="lead" viewBox="0 0 256 256" fill="currentColor"><path d="M84,120a44,44,0,1,1,44,44A44,44,0,0,1,84,120Zm126.16,57.18a8.21,8.21,0,0,0-10.86,2.41,87.42,87.42,0,0,1-5.52,6.85A79.76,79.76,0,0,0,172,165.1a4,4,0,0,0-4.84.32,59.8,59.8,0,0,1-78.26,0A4,4,0,0,0,84,165.1a79.71,79.71,0,0,0-21.79,21.31A87.66,87.66,0,0,1,40.37,136h15.4a8.2,8.2,0,0,0,6.69-3.28,8,8,0,0,0-.8-10.38l-24-24a8,8,0,0,0-11.32,0l-24,24a8,8,0,0,0-.8,10.38A8.2,8.2,0,0,0,8.23,136H24.3a104,104,0,0,0,188.18,52.67A8,8,0,0,0,210.16,177.18Zm45.23-52.24A8,8,0,0,0,248,120H231.7A104,104,0,0,0,43.52,67.33a8,8,0,0,0,13,9.34A88,88,0,0,1,215.63,120H200a8,8,0,0,0-5.66,13.66l24,24a8,8,0,0,0,11.32,0l24-24A8,8,0,0,0,255.39,124.94Z"/></svg>
+					<span>Switch account</span>
+					<svg class="chev" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,122.34l-80-80A8,8,0,0,1,88,48V208a8,8,0,0,0,13.66,5.66l80-80A8,8,0,0,0,181.66,122.34Z"/></svg>
+				</button>
+			</div>
+		</div>
+
+		<div class="web-switcher" id="switcher" role="menu" aria-label="Switch account">
+			<div class="sw-list" id="accountList"></div>
+			<div class="sw-add">
+				<button type="button" class="sw-foot" id="addAccount">
+					<svg viewBox="0 0 256 256" fill="currentColor"><path d="M256,136a8,8,0,0,1-8,8H232v16a8,8,0,0,1-16,0V144H200a8,8,0,0,1,0-16h16V112a8,8,0,0,1,16,0v16h16A8,8,0,0,1,256,136ZM144,157.68a68,68,0,1,0-71.9,0c-20.65,6.76-39.23,19.39-54.17,37.17A8,8,0,0,0,24,208H192a8,8,0,0,0,6.13-13.15C183.18,177.07,164.6,164.44,144,157.68Z"/></svg>
+					<span>Add account</span>
+				</button>
+				<a class="sw-foot" href="#" onclick="return false">
+					<svg viewBox="0 0 256 256" fill="currentColor"><path d="M198.13,194.85A8,8,0,0,1,192,208H24a8,8,0,0,1-6.12-13.15c14.94-17.78,33.52-30.41,54.17-37.17a68,68,0,1,1,71.9,0C164.6,164.44,183.18,177.07,198.13,194.85ZM255.18,154a8,8,0,0,1-6.94,4,7.92,7.92,0,0,1-4-1.07l-4.67-2.7a23.92,23.92,0,0,1-7.58,4.39V164a8,8,0,0,1-16,0v-5.38a23.92,23.92,0,0,1-7.58-4.39l-4.67,2.7a7.92,7.92,0,0,1-4,1.07,8,8,0,0,1-4-14.93l4.66-2.69a23.6,23.6,0,0,1,0-8.76l-4.66-2.69a8,8,0,1,1,8-13.86l4.67,2.7a23.92,23.92,0,0,1,7.58-4.39V108a8,8,0,0,1,16,0v5.38a23.92,23.92,0,0,1,7.58,4.39l4.67-2.7a8,8,0,1,1,8,13.86l-4.66,2.69a23.6,23.6,0,0,1,0,8.76l4.66,2.69A8,8,0,0,1,255.18,154ZM224,144a8,8,0,1,0-8-8A8,8,0,0,0,224,144Z"/></svg>
+					<span>Manage accounts</span>
+				</a>
+			</div>
+		</div>
+
+		<div class="you-bar">
+			<span class="avatar" id="barAvatar" style="background:hsl(222 45% 40%)"><span id="barInitial">W</span><span class="presence-dot"></span></span>
+			<span><b id="barName">Wixonic</b><small>Online</small></span>
+		</div>
+	</div>
+
+	<p class="try"><b>À essayer :</b> basculer de compte, replier le sous-menu via le bouton, ajouter le compte de démo.</p>
+
+	<div class="notes">
+		<div class="note"><b>Titre supprimé, hôte dédupliqué</b><p>Plus de « Switch account » en double ni de pill <code>flow.wixonic.fr</code> : le MXID suffit.</p></div>
+		<div class="note"><b>Actif discret</b><p>Simple check gris sans cercle + fond marqué ; avatar 32px, nom 13px, MXID 11px. Présence uniquement sur la you-bar et la ligne « Online ».</p></div>
+		<div class="note"><b>Icônes cohérentes</b><p><code>user-switch</code>, <code>user-plus</code>, <code>user-gear</code>, <code>check</code> — tout en Phosphor, plus aucun SVG inline.</p></div>
+		<div class="note"><b>Largeur alignée</b><p>Le flyout fait la même largeur que le panel (286px) : les MXIDs longs ne sont plus tronqués.</p></div>
+	</div>
+</div>
+
+<script>
+const accounts = [
+	{ name: "Wixonic", mxid: "@wixonic:flow.wixonic.fr", hue: 222 },
+	{ name: "Wixonic", mxid: "@wixonic:matrix.org", hue: 222 },
+	{ name: "Léo", mxid: "@leo:personal.example", hue: 280 }
+];
+let activeIndex = 0;
+let demoAdded = false;
+
+const CHECK_SVG = '<svg viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="24"><polyline points="40 144 96 200 224 72"/></svg>';
+
+const initialsOf = (name) => name.trim().charAt(0).toUpperCase() || "?";
+
+const renderAccounts = () => {
+	const list = document.querySelector("#accountList");
+	list.replaceChildren(...accounts.map((account, index) => {
+		const row = document.createElement("button");
+		row.type = "button";
+		row.className = `sw-row${index === activeIndex ? " is-active" : ""}`;
+		row.setAttribute("role", "menuitemradio");
+		row.setAttribute("aria-checked", String(index === activeIndex));
+		const avatar = document.createElement("span");
+		avatar.className = "avatar";
+		avatar.style.background = `hsl(${account.hue} 45% 40%)`;
+		avatar.textContent = initialsOf(account.name);
+		const info = document.createElement("span");
+		info.className = "sw-info";
+		const nameLine = document.createElement("span");
+		nameLine.className = "sw-name";
+		nameLine.textContent = account.name;
+		const mxidLine = document.createElement("span");
+		mxidLine.className = "sw-mx";
+		mxidLine.textContent = account.mxid;
+		info.append(nameLine, mxidLine);
+		const state = document.createElement("span");
+		state.className = "sw-state";
+		state.innerHTML = CHECK_SVG;
+		row.append(avatar, info, state);
+		row.addEventListener("click", () => { activeIndex = index; renderAccounts(); syncIdentity(); });
+		return row;
+	}));
+};
+
+const syncIdentity = () => {
+	const account = accounts[activeIndex];
+	const background = `hsl(${account.hue} 45% 40%)`;
+	for (const id of ["#panelAvatar", "#barAvatar"]) document.querySelector(id).style.background = background;
+	document.querySelector("#panelAvatar").textContent = initialsOf(account.name);
+	document.querySelector("#panelName").textContent = account.name;
+	document.querySelector("#panelMxid").textContent = account.mxid;
+	document.querySelector("#barName").textContent = account.name;
+	document.querySelector("#barInitial").textContent = initialsOf(account.name);
+};
+
+const switchButton = document.querySelector("#switchButton");
+const switcher = document.querySelector("#switcher");
+switchButton.addEventListener("click", () => {
+	const open = switcher.hidden;
+	switcher.hidden = !open;
+	switchButton.setAttribute("aria-expanded", String(open));
+});
+
+document.querySelector("#addAccount").addEventListener("click", () => {
+	if (demoAdded) return;
+	demoAdded = true;
+	accounts.push({ name: "Wix", mxid: "@wix:mozilla.org", hue: 160 });
+	activeIndex = accounts.length - 1;
+	renderAccounts();
+	syncIdentity();
+});
+
+renderAccounts();
+</script>
+</body>
+</html>

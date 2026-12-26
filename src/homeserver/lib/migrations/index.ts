@@ -19,6 +19,7 @@ import { migration0016 } from "./0016-presence-flow-fields.ts";
 import { migration0017 } from "./0017-moderation.ts";
 import { migration0018 } from "./0018-event-origin.ts";
 import { migration0019 } from "./0019-openid-tokens.ts";
+import { migration0020 } from "./0020-media-thumbnail-extent-background.ts";
 
 export const migrations: readonly Migration[] = [
 	migration0001,
@@ -39,5 +40,6 @@ export const migrations: readonly Migration[] = [
 	migration0016,
 	migration0017,
 	migration0018,
-	migration0019
+	migration0019,
+	migration0020
 ];

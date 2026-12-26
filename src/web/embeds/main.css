@@ -153,13 +153,6 @@ a { color: inherit; }
 .eflowchip:hover { color: var(--et); border-color: var(--eline2); background: var(--es2); }
 .eflowchip b { font-weight: 800; }
 .eflowchip .ic { width: 11px; height: 11px; }
-.eroles { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
-.erole {
-	display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px;
-	border: 1px solid var(--eline); border-radius: 6px; background: var(--es2);
-	font-size: 10.5px; font-weight: 600; color: var(--edim);
-}
-.erole i { font-family: var(--mono); font-style: normal; font-size: 9.5px; font-weight: 700; color: var(--ea); }
 .ebio { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--ebody); }
 .ebio b, .ebio strong { color: var(--et); font-weight: 700; }
 .ebio a, .enote a {

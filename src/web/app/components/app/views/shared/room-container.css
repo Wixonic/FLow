@@ -1,11 +1,72 @@
 .flow-app .room-container {
+	position: relative;
+
 	display: grid;
-	grid-template-columns: var(--room-list-width) 1fr var(--members-width);
+	/* Tablet/phone: members is a fixed drawer (see members.css). Desktop
+	   adds an in-flow third column below so messages reflow beside it. */
+	grid-template-columns: var(--room-list-width) 1fr;
 	grid-template-rows: var(--room-header-height) 1fr auto;
 
 	width: 100%;
 	height: 100%;
 	min-height: 0;
+}
+
+@media (min-width: 50.01rem) {
+	.flow-app .room-container {
+		grid-template-columns: var(--room-list-width) minmax(0, 1fr) minmax(0, min(var(--members-width), var(--members-max-width), calc(100% - var(--room-list-width) - var(--members-min-channel-width))));
+
+		transition: grid-template-columns 0.22s cubic-bezier(0.2, 0.8, 0.25, 1);
+	}
+
+	.flow-app .room-container.members-collapsed {
+		grid-template-columns: var(--room-list-width) minmax(0, 1fr) minmax(0, 0px);
+	}
+}
+
+/* Shared desktop drag handles for the room-list and members widths: an
+   8px hit-area whose only visual feedback is a 1px line (centred on the
+   panel edge) fading in on hover/drag. Per-panel rules keep only the
+   positioning (see room-list.css and members.css). */
+.flow-app .panel-resizer {
+	position: fixed;
+
+	width: 8px;
+
+	cursor: ew-resize;
+
+	touch-action: none;
+}
+
+.flow-app .panel-resizer::before {
+	content: "";
+
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 50%;
+
+	width: 1px;
+
+	background: hsla(var(--text), 18%);
+
+	opacity: 0;
+
+	transform: translateX(-50%);
+
+	transition: opacity 0.15s ease;
+}
+
+.flow-app .panel-resizer:hover::before,
+.flow-app .members-dragging .members-resizer::before,
+.flow-app .rooms.rooms-dragging .rooms-resizer::before {
+	opacity: 1;
+}
+
+/* The column transition must not trail the pointer while either panel
+   is being dragged. */
+.flow-app .room-container:has(> .rooms.rooms-dragging) {
+	transition: none;
 }
 
 /* Drawer backdrop: covers the content area right of the rail (spaces
@@ -110,9 +171,10 @@
 	overflow: clip;
 }
 
-/* Members toggle: drawer modes only (tablet/phone). */
+/* Members toggle: visible at every width. Desktop collapses the panel
+   column; tablet/phone toggle the drawer (see room.js). */
 .flow-app .room-container .header .header-members-button {
-	display: none;
+	display: flex;
 	justify-content: center;
 	align-items: center;
 
@@ -140,15 +202,15 @@
 	border-color: hsla(var(--text), 18%);
 }
 
+.flow-app .room-container .header .header-members-button[aria-expanded="true"] {
+	background: hsla(var(--text), 8%);
+	color: hsl(var(--text));
+	border-color: hsla(var(--text), 25%);
+}
+
 .flow-app .room-container .header .header-members-button svg {
 	width: 15px;
 	height: 15px;
-}
-
-@media (max-width: 50rem) {
-	.flow-app .room-container .header .header-members-button {
-		display: flex;
-	}
 }
 
 .flow-app .room-container .header .spacer {
@@ -193,6 +255,12 @@
 
 .flow-app .room-container .actionbar {
 	position: relative;
+	/* Own stacking context so absolutely-positioned children (mention
+	   suggestions) paint above the scrolling message list. Overflow must
+	   stay visible: the host's global clip would otherwise cut off any
+	   child extending above the actionbar (the suggestions dropdown). */
+	z-index: 6;
+	overflow: visible;
 
 	grid-row: 3;
 	grid-column: 2;
@@ -362,6 +430,100 @@
 .flow-app .room-container .actionbar .composer-shell:focus-within {
 	border-color: hsla(var(--text), 55%);
 	background: hsla(var(--text), 6%);
+}
+
+/* Mention autocomplete, anchored above the composer shell (outside it:
+   the shell clips overflow). */
+.flow-app .room-container .actionbar .mention-suggestions {
+	position: absolute;
+	left: 14px;
+	right: 14px;
+	bottom: calc(100% + 6px);
+	z-index: 5;
+
+	max-height: 15rem;
+
+	background: #0a0a0a;
+
+	border: var(--line-strong);
+	border-radius: var(--radius-md);
+
+	overflow-x: hidden;
+	overflow-y: auto;
+
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7);
+}
+
+.flow-app .room-container .actionbar .mention-suggestions[hidden] {
+	display: none;
+}
+
+.flow-app .room-container .actionbar .mention-option {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+
+	padding: 7px 10px;
+
+	cursor: pointer;
+}
+
+.flow-app .room-container .actionbar .mention-option.active {
+	background: hsla(var(--text), 8%);
+}
+
+.flow-app .room-container .actionbar .mention-option .avatar {
+	flex: none;
+
+	width: 28px;
+	height: 28px;
+
+	font-size: 10px;
+}
+
+.flow-app .room-container .actionbar .mention-option-texts {
+	min-width: 0;
+}
+
+.flow-app .room-container .actionbar .mention-option-name {
+	display: block;
+
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.25;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: clip;
+}
+
+.flow-app .room-container .actionbar .mention-option-id {
+	display: block;
+
+	color: hsla(var(--text), 60%);
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	line-height: 1.3;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
+
+	overflow: clip;
+}
+
+.flow-app .room-container .actionbar .mention-option .discord-glyph {
+	display: inline-flex;
+	flex: none;
+
+	margin-left: auto;
+
+	color: hsla(var(--text), 60%);
+}
+
+.flow-app .room-container .actionbar .mention-option .discord-glyph svg {
+	width: 18px;
+	height: 18px;
 }
 
 /* Reply/edit context and FLow Files deposit notice integrated in the
@@ -599,18 +761,34 @@
 	margin: 0;
 	padding: 6px 6px;
 
-	resize: none;
-
 	overflow-y: auto;
 	overscroll-behavior: contain;
 
 	outline: none;
 
 	cursor: text;
+
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
-.flow-app .room-container .actionbar .input-bar .message-input::placeholder {
+/* Rich composer: placeholder is pseudo-content on <div>, links are
+   decoration only, and spoilers stay readable while editing. */
+.flow-app .room-container .actionbar .input-bar .message-input:empty::before {
+	content: attr(data-placeholder);
+
 	color: hsla(var(--text), 60%);
+
+	pointer-events: none;
+}
+
+.flow-app .room-container .actionbar .input-bar .message-input a {
+	pointer-events: none;
+}
+
+.flow-app .room-container .actionbar .input-bar .message-input .mx-spoiler {
+	background: hsla(var(--text), 18%);
+	color: inherit;
 }
 
 .flow-app .room-container .actionbar .input-bar .message-input:disabled {

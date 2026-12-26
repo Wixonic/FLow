@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>FLow — prototype chat</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --fg:rgba(255,255,255,.94); --muted:hsla(0,0%,100%,.6); --line:1px solid hsla(0,0%,100%,.16); --line-strong:1px solid hsla(0,0%,100%,.28); --radius-md:10px; --radius-sm:6px; --link:#7dd3fc; }
+* { box-sizing:border-box; }
+html, body { overflow-x:hidden; }
+* { scrollbar-width:none; }
+*::-webkit-scrollbar { display:none; }
+body { margin:0; background:radial-gradient(hsla(0,0%,100%,.08) 1px, transparent 1px) 0 0/22px 22px, #050505; color:var(--fg); font:14px system-ui, sans-serif; }
+main { max-width:760px; margin:0 auto; padding:18px 16px 130px; }
+.message { display:grid; grid-template-columns:38px minmax(0,1fr); column-gap:12px; margin:0 -10px; padding:7px 10px; border-radius:var(--radius-sm); }
+.message:hover { background:rgba(255,255,255,.025); }
+.avatar { width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:#222; border:var(--line-strong); font-weight:700; font-size:12.5px; flex:none; }
+.message.grouped .avatar { visibility:hidden; }
+.author { font-weight:600; font-size:13.5px; } .timestamp { font-family:ui-monospace, monospace; font-size:10px; color:var(--muted); margin-left:6px; }
+.dglyph { color:var(--muted); font-size:14px; margin-left:6px; display:inline-flex; vertical-align:-2px; }
+.content { font-size:13.5px; line-height:1.45; overflow-wrap:anywhere; }
+.content a.link { color:var(--link); text-decoration:underline; text-underline-offset:3px; }
+.content code { background:hsla(0,0%,100%,.08); border:1px solid hsla(0,0%,100%,.12); border-radius:4px; padding:.05em .3em; font-family:ui-monospace, monospace; }
+.content blockquote { border-left:2px solid hsla(0,0%,100%,.28); color:rgba(255,255,255,.8); margin:4px 0; padding-left:9px; }
+.content .footnote { color:var(--muted); font-size:11.5px; margin-top:3px; }
+.content pre { background:#000; border:var(--line-strong); border-radius:var(--radius-md); margin:6px 0; padding:10px 12px; overflow-x:auto; }
+.content pre code { background:transparent; border:none; padding:0; }
+.mx-spoiler { background:hsla(0,0%,100%,.18); color:transparent; border-radius:4px; padding:0 4px; cursor:pointer; user-select:none; }
+.mx-spoiler.revealed { background:hsla(0,0%,100%,.1); color:inherit; }
+.mention { background:rgba(255,255,255,.12); border-radius:4px; padding:0 4px; font-weight:600; cursor:pointer; }
+.mention:hover { background:rgba(255,255,255,.2); }
+.editor-note { display:block; color:var(--muted); font-size:11px; margin-top:2px; }
+.link-embeds { display:flex; flex-direction:column; gap:6px; margin-top:6px; }
+.link-embed { max-width:460px; background:#000; border:var(--line); border-radius:var(--radius-md); overflow:hidden; }
+.link-embed-og { display:flex; justify-content:space-between; gap:12px; padding:10px 12px; }
+.embed-site { font-family:ui-monospace, monospace; font-size:10px; font-weight:700; letter-spacing:.04em; color:var(--muted); text-transform:uppercase; }
+.embed-title { display:block; color:#fff; font-size:13px; font-weight:600; text-decoration:none; margin-top:2px; }
+.embed-title:hover { text-decoration:underline; }
+.embed-desc { color:hsla(0,0%,100%,.7); font-size:12px; margin-top:2px; }
+.embed-og-thumb { flex:none; width:72px; height:72px; border:var(--line); border-radius:var(--radius-sm); background:linear-gradient(135deg,#334155,#0f172a); display:flex; align-items:center; justify-content:center; font-weight:700; color:#fff; }
+.embed-video-stage { position:relative; aspect-ratio:16/9; background:linear-gradient(135deg,#450a0a,#111827); }
+.embed-video-thumb { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:rgba(255,255,255,.92); font-size:44px; }
+.embed-badge, .media-badge { position:absolute; top:8px; left:8px; z-index:1; background:rgba(0,0,0,.78); color:#fff; font-family:ui-monospace, monospace; font-size:9.5px; font-weight:700; letter-spacing:.06em; border:var(--line-strong); border-radius:4px; padding:2px 6px; }
+.embed-meta { border-top:var(--line); padding:8px 12px; }
+.media-video { position:relative; max-width:440px; margin-top:4px; border:var(--line); border-radius:var(--radius-md); overflow:hidden; background:#000; }
+.media-video canvas { display:block; width:100%; max-height:320px; background:#000; }
+.composer-shell { position:fixed; left:0; right:0; bottom:0; background:rgba(0,0,0,.94); border-top:var(--line); }
+.composer { position:relative; max-width:760px; margin:0 auto; padding:12px 16px 16px; }
+.input-bar { display:flex; gap:8px; align-items:flex-end; background:#111; border:var(--line-strong); border-radius:var(--radius-md); padding:6px; }
+textarea { flex:1; resize:none; max-height:160px; background:transparent; border:none; outline:none; color:var(--fg); font:inherit; padding:6px 8px; }
+.send-btn { background:#fff; color:#000; border:1px solid #fff; border-radius:var(--radius-sm); padding:6px 14px; font-weight:600; cursor:pointer; }
+.mention-suggestions { position:absolute; left:16px; right:16px; bottom:calc(100% - 4px); background:#0d0d0d; border:var(--line-strong); border-radius:var(--radius-md); overflow:hidden; box-shadow:0 12px 32px rgba(0,0,0,.7); }
+.mention-suggestions[hidden] { display:none; }
+.mention-option { display:flex; align-items:center; gap:10px; width:100%; padding:8px 12px; cursor:pointer; color:var(--fg); }
+.mention-option.active { background:hsla(0,0%,100%,.1); }
+.mention-option .avatar { width:28px; height:28px; font-size:10px; }
+.mention-option .option-id { color:var(--muted); font-size:11px; font-family:ui-monospace, monospace; }
+.mention-option .option-ghost { color:var(--muted); font-size:18px; display:inline-flex; margin-left:auto; }
+.profile-popover { position:fixed; z-index:5; background:#0d0d0d; border:var(--line-strong); border-radius:var(--radius-md); padding:12px 14px; box-shadow:0 12px 32px rgba(0,0,0,.7); max-width:280px; }
+.profile-popover .option-id { color:var(--muted); font-size:11px; font-family:ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<main id="messages" aria-label="Messages du prototype"></main>
+<div class="composer-shell">
+	<div class="composer">
+		<div class="mention-suggestions" id="suggestions" hidden role="listbox" aria-label="Suggestions de mention"></div>
+		<div class="input-bar">
+			<textarea id="input" rows="1" aria-label="Message input" placeholder="Message #général — tapez @ pour mentionner un membre, **markdown** supporté" title="Entrée : envoyer · Maj+Entrée : retour ligne · <https://…> : lien sans embed (comme sur Discord)"></textarea>
+			<button class="send-btn" id="send" type="button">Envoyer</button>
+		</div>
+	</div>
+</div>
+<script>
+const messagesEl = document.querySelector("#messages");
+const inputEl = document.querySelector("#input");
+const suggestionsEl = document.querySelector("#suggestions");
+const MEMBERS = [
+	{ id: "@alice:flow.local", localpart: "alice", label: "Alice" },
+	{ id: "@bob:flow.local", localpart: "bob", label: "Bob" },
+	{ id: "@_discord_987:flow.local", localpart: "_discord_987", label: "Nora", ghost: true },
+	{ id: "@_discord_555:flow.local", localpart: "_discord_555", label: "Alice (ghost)", ghost: true }
+];
+const DISCORD_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" fill="currentColor"/></svg>';
+const memberByLocalpart = (localpart, server) => MEMBERS.find((m) => m.localpart === localpart && (!server || m.id.endsWith(`:${server}`)))
+	?? (server ? MEMBERS.find((m) => m.localpart === localpart) : null);
+const escapeHtml = (text = "") => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const URL_PATTERN = /((?:https?:\/\/|www\.)[^\s<]+)/g;
+const cleanUrl = (raw) => raw.replace(/[.,;:!?]+$/, "").replace(/\)$/, (m, offset, s) => s.includes("(") ? m : "");
+const hrefFor = (url) => url.startsWith("www.") ? `https://${url}` : url;
+const mentionSpan = (member) => `<span class="mention" data-user-id="${escapeHtml(member.id)}" data-localpart="${escapeHtml(member.localpart)}" role="button" tabindex="0">@${escapeHtml(member.label)}</span>`;
+
+// Embed detection: URLs wrapped in <…> never embed (Discord behaviour, still clickable); code is ignored.
+const extractUrls = (text = "") => {
+	const withoutAngles = String(text).replace(/<((?:https?:\/\/|www\.)[^\s>]+)>/g, " ");
+	const stripped = withoutAngles.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]+`/g, " ");
+	const unique = [];
+	for (const match of stripped.matchAll(URL_PATTERN)) {
+		const url = cleanUrl(match[1]);
+		const href = hrefFor(url);
+		if (/^https:\/\/matrix\.to\//.test(href) || unique.includes(url) || unique.length >= 2) continue;
+		unique.push(url);
+	}
+	return unique;
+};
+const emphasis = (value) => value
+	.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+	.replace(/__([^_]+)__/g, "<u>$1</u>")
+	.replace(/~~([^~]+)~~/g, "<del>$1</del>")
+	.replace(/\*([^*]+)\*/g, "<i>$1</i>")
+	.replace(/\|\|([^|]+)\|\|/g, '<span class="mx-spoiler" role="button" tabindex="0" aria-label="Spoiler, click to reveal">$1</span>');
+// Markdown -> HTML for outgoing FLow messages and plain incoming bodies (subset matching formatting.js).
+const renderInline = (text) => {
+	const placeholders = [];
+	const stash = (html) => { placeholders.push(html); return `\u0000PLH${placeholders.length - 1}\u0000`; };
+	let work = escapeHtml(text);
+	work = work.replace(/`([^`]+)`/g, (_m, code) => stash(`<code>${code}</code>`));
+	work = work.replace(/&lt;((?:https?:\/\/|www\.)[^\s&]+)&gt;/g, (_m, url) => {
+		const clean = cleanUrl(url);
+		return stash(`<a class="link" href="${hrefFor(clean)}" target="_blank" rel="noopener noreferrer">${clean}</a>`);
+	});
+	work = work.replace(/\[([^\]]+)\]\(((?:https?:\/\/|www\.)[^\s)]+)\)/g, (_m, label, url) =>
+		stash(`<a class="link" href="${hrefFor(cleanUrl(url))}" target="_blank" rel="noopener noreferrer">${emphasis(label)}</a>`));
+	work = work.replace(/((?:https?:\/\/|www\.)[^\s<]+)|(?<![\w.-])@([\w.-]+)(?::([\w.-]+))?/g, (match, url, user, server) => {
+		if (user) {
+			const member = memberByLocalpart(user, server);
+			return member ? stash(mentionSpan(member)) : match;
+		}
+		const clean = cleanUrl(url);
+		const permalink = clean.match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
+		if (permalink) {
+			const member = memberByLocalpart(permalink[1], permalink[2]);
+			return member ? stash(mentionSpan(member)) + url.slice(clean.length) : match;
+		}
+		return stash(`<a class="link" href="${escapeHtml(hrefFor(clean))}" target="_blank" rel="noopener noreferrer">${clean}</a>`) + escapeHtml(url.slice(clean.length));
+	});
+	work = emphasis(work);
+	return work.replace(/\u0000PLH(\d+)\u0000/g, (_m, index) => placeholders[Number(index)] ?? _m);
+};
+const renderRich = (text = "") => {
+	const lines = String(text).split("\n");
+	let html = "", quote = [], codeBlock = null, codeLang = "";
+	const flushQuote = () => { if (quote.length) { html += `<blockquote>${quote.map(renderInline).join("<br>")}</blockquote>`; quote = []; } };
+	const flushCode = () => { if (codeBlock !== null) { html += `<pre><code${codeLang ? ` class="language-${escapeHtml(codeLang)}"` : ""}>${escapeHtml(codeBlock.join("\n"))}</code></pre>`; codeBlock = null; codeLang = ""; } };
+	for (const line of lines) {
+		const fence = line.match(/^```([\w.+-]*)\s*$/);
+		if (fence) { if (codeBlock === null) { flushQuote(); codeBlock = []; codeLang = fence[1] ?? ""; } else flushCode(); continue; }
+		if (codeBlock !== null) { codeBlock.push(line); continue; }
+		if (line.startsWith(">")) { quote.push(line.replace(/^>\s?/, "")); continue; }
+		flushQuote();
+		html += line.startsWith("-#") ? `<div class="footnote">${renderInline(line.slice(2).trim())}</div>` : `${renderInline(line)}<br>`;
+	}
+	flushQuote(); flushCode();
+	return html.replace(/<br>$/, "");
+};
+const youtubeId = (url) => { try { const p = new URL(hrefFor(url)); const id = p.hostname === "youtu.be" ? p.pathname.slice(1) : p.searchParams.get("v") ?? p.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{11})/)?.[1]; return id && /^[\w-]{11}$/.test(id) ? id : null; } catch { return null; } };
+const hostnameOf = (url) => { try { return new URL(hrefFor(url)).hostname.replace(/^www\./, ""); } catch { return url; } };
+const makeEmbed = (rawUrl, onFailure) => {
+	const url = hrefFor(rawUrl);
+	if (/fail/i.test(url)) { onFailure?.(); return null; } // prototype-only: simule une preview vide
+	const card = document.createElement("div");
+	const yt = youtubeId(url);
+	if (yt) {
+		card.className = "link-embed";
+		card.innerHTML = `<div class="embed-video-stage"><div class="embed-video-thumb">▶</div><span class="embed-badge">YOUTUBE</span></div><div class="embed-meta"><span class="embed-site">youtube.com</span><a class="embed-title" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></div>`;
+		return card;
+	}
+	card.className = "link-embed link-embed-og";
+	card.innerHTML = `<div><span class="embed-site">${escapeHtml(hostnameOf(url))}</span><a class="embed-title" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(hostnameOf(url))}</a><div class="embed-desc">Aperçu OpenGraph (mock du prototype — en réel : preview_url du homeserver).</div></div><div class="embed-og-thumb">${escapeHtml(hostnameOf(url).slice(0, 1).toUpperCase())}</div>`;
+	return card;
+};
+const animateGifCanvas = (canvas) => {
+	const ctx = canvas?.getContext("2d");
+	if (!ctx) return;
+	const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+	let frame = 0;
+	const draw = () => {
+		const w = canvas.width, h = canvas.height, t = frame / 50;
+		ctx.fillStyle = "#0b1020"; ctx.fillRect(0, 0, w, h);
+		for (let i = 0; i < 5; i++) {
+			ctx.fillStyle = ["#f87171", "#fbbf24", "#34d399", "#60a5fa", "#c084fc"][i];
+			ctx.beginPath();
+			ctx.arc(80 + i * 120 + Math.sin(t + i) * 26, h / 2 + Math.cos(t * 1.4 + i) * 70, 34, 0, Math.PI * 2);
+			ctx.fill();
+		}
+		ctx.fillStyle = "#fff"; ctx.font = "700 22px system-ui"; ctx.textAlign = "center";
+		ctx.fillText("GIF Discord en lecture vidéo", w / 2, h - 28);
+		if (!reduced) { frame++; requestAnimationFrame(draw); }
+	};
+	draw();
+};
+let groupedNext = false;
+const appendMessage = ({ author = "Vous", ghost = false, html, text = "", gifVideo = false } = {}) => {
+	const article = document.createElement("article");
+	article.className = `message${groupedNext ? " grouped" : ""}`;
+	groupedNext = false;
+	article.innerHTML = `<span class="avatar">${escapeHtml(author.replace(/^@/, "").slice(0, 2).toUpperCase())}</span>`;
+	const body = document.createElement("div");
+	const header = document.createElement("div");
+	header.innerHTML = `<span class="author">${escapeHtml(author)}</span><time class="timestamp">${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>${ghost ? `<span class="dglyph" title="Sent from Discord" role="img" aria-label="Sent from Discord">${DISCORD_ICON}</span>` : ""}`;
+	const content = document.createElement("div");
+	content.className = "content";
+	const urls = extractUrls(text);
+	const soleBareUrl = urls.length === 1 && text.trim() === urls[0];
+	const textEl = document.createElement("div");
+	textEl.innerHTML = html !== undefined ? html : renderRich(text);
+	if (soleBareUrl) textEl.hidden = true;
+	content.append(textEl);
+	if (gifVideo) {
+		const frame = document.createElement("div");
+		frame.className = "media-video";
+		// Mock animé du prototype ; en réel : <video autoplay muted loop playsinline> sur le mp4 gifv Discord.
+		frame.innerHTML = `<span class="media-badge">GIF → VIDEO</span><canvas width="640" height="360" aria-label="Aperçu animé d’un GIF Discord lu comme une vidéo"></canvas><span class="editor-note" style="padding:6px 10px">Prototype : aperçu canvas — réel : la source mp4/webm gifv de Discord en autoplay muet bouclé.</span>`;
+		content.append(frame);
+		animateGifCanvas(frame.querySelector("canvas"));
+	}
+	if (urls.length > 0) {
+		const embeds = document.createElement("div");
+		embeds.className = "link-embeds";
+		for (const url of urls) {
+			const card = makeEmbed(url, () => { textEl.hidden = false; });
+			if (card) embeds.append(card);
+		}
+		if (embeds.children.length > 0) content.append(embeds);
+		else textEl.hidden = false;
+	}
+	body.append(header, content);
+	article.append(body);
+	messagesEl.append(article);
+	return article;
+};
+
+// --- Exemples ---
+appendMessage({ author: "Alice", text: "Regarde **ce gras**, `ce code` et @bob : https://example.com/test — le lien est détecté, cliquable, et l’embed apparaît dessous." });
+groupedNext = true;
+appendMessage({ author: "Vous", text: "Et un ||spoiler||, une citation suit :\n> @alice a dit ceci\n-# note de bas de page" });
+appendMessage({ author: "Bob", html: '<b>Gras reçu</b>, <code>code reçu</code> et <span class="mention" data-user-id="@alice:flow.local" data-localpart="alice" role="button" tabindex="0">@Alice</span> — via formatted_body (cliquez la mention).' });
+appendMessage({ author: "Alice", text: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
+appendMessage({ author: "Bob", text: "Lien sans embed, comme sur Discord avec <https://example.com/doc> : les chevrons désactivent l’embed, le lien reste cliquable." });
+appendMessage({ author: "Nora", ghost: true, html: '<span class="mention" data-user-id="@_discord_555:flow.local" data-localpart="_discord_555" role="button" tabindex="0">@Alice</span> tu as vu ? (mention Discord → mention du ghost d’Alice, cliquable).' });
+appendMessage({ author: "Nora", ghost: true, text: "", gifVideo: true });
+
+// --- Suggestion de mentions dans l'input ---
+let activeSuggestion = 0;
+let currentSuggestions = [];
+const closeSuggestions = () => { suggestionsEl.hidden = true; suggestionsEl.replaceChildren(); currentSuggestions = []; };
+const mentionQueryAtCaret = () => {
+	const caret = inputEl.selectionStart ?? inputEl.value.length;
+	const upto = inputEl.value.slice(0, caret);
+	const match = upto.match(/(^|\s)@([\w.-]*)$/);
+	return match ? { start: caret - match[2].length - 1, query: match[2].toLowerCase(), caret } : null;
+};
+const openSuggestions = () => {
+	const found = mentionQueryAtCaret();
+	if (!found) { closeSuggestions(); return; }
+	currentSuggestions = MEMBERS.filter((m) => m.label.toLowerCase().includes(found.query) || m.localpart.includes(found.query));
+	if (currentSuggestions.length === 0) { closeSuggestions(); return; }
+	activeSuggestion = Math.min(activeSuggestion, currentSuggestions.length - 1);
+	suggestionsEl.replaceChildren(...currentSuggestions.map((member, index) => {
+		const option = document.createElement("div");
+		option.className = `mention-option${index === activeSuggestion ? " active" : ""}`;
+		option.setAttribute("role", "option");
+		option.innerHTML = `<span class="avatar">${escapeHtml(member.label.slice(0, 2).toUpperCase())}</span><span><strong>${escapeHtml(member.label)}</strong><br><span class="option-id">${escapeHtml(member.id)}</span></span>${member.ghost ? `<span class="option-ghost" title="ghost Discord" role="img" aria-label="ghost Discord">${DISCORD_ICON}</span>` : ""}`;
+		option.addEventListener("mousedown", (event) => { event.preventDefault(); insertSuggestion(member); });
+		return option;
+	}));
+	suggestionsEl.hidden = false;
+};
+const insertSuggestion = (member) => {
+	const found = mentionQueryAtCaret();
+	if (!found) return closeSuggestions();
+	const value = inputEl.value;
+	inputEl.value = `${value.slice(0, found.start)}${member.id} ${value.slice(found.caret)}`;
+	const caret = found.start + member.id.length + 1;
+	inputEl.selectionStart = inputEl.selectionEnd = caret;
+	closeSuggestions();
+	inputEl.focus();
+	autoresize();
+};
+const autoresize = () => { inputEl.style.height = "auto"; inputEl.style.height = `${Math.min(inputEl.scrollHeight, 160)}px`; };
+inputEl.addEventListener("input", () => { activeSuggestion = 0; autoresize(); openSuggestions(); });
+inputEl.addEventListener("click", openSuggestions);
+inputEl.addEventListener("blur", () => setTimeout(closeSuggestions, 120));
+
+// --- Envoi ---
+const send = () => {
+	const text = inputEl.value.trim();
+	if (!text) return;
+	const article = appendMessage({ author: "Vous", text });
+	article.scrollIntoView({ block: "end" });
+	inputEl.value = "";
+	closeSuggestions();
+	autoresize();
+	inputEl.focus();
+};
+document.querySelector("#send").addEventListener("click", send);
+inputEl.addEventListener("keydown", (event) => {
+	if (!suggestionsEl.hidden && currentSuggestions.length > 0) {
+		if (event.key === "ArrowDown") { event.preventDefault(); activeSuggestion = (activeSuggestion + 1) % currentSuggestions.length; openSuggestions(); return; }
+		if (event.key === "ArrowUp") { event.preventDefault(); activeSuggestion = (activeSuggestion - 1 + currentSuggestions.length) % currentSuggestions.length; openSuggestions(); return; }
+		if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); insertSuggestion(currentSuggestions[activeSuggestion]); return; }
+		if (event.key === "Escape") { closeSuggestions(); return; }
+	}
+	if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); }
+});
+
+// --- Clics mentions / spoilers dans les messages ---
+messagesEl.addEventListener("click", (event) => {
+	document.querySelector(".profile-popover")?.remove();
+	const spoiler = event.target.closest(".mx-spoiler");
+	if (spoiler) { spoiler.classList.toggle("revealed"); return; }
+	const mention = event.target.closest(".mention");
+	if (!mention) return;
+	const member = MEMBERS.find((m) => m.id === mention.dataset.userId) ?? MEMBERS.find((m) => m.localpart === mention.dataset.localpart);
+	const popover = document.createElement("div");
+	popover.className = "profile-popover";
+	const rect = mention.getBoundingClientRect();
+	popover.style.left = `${Math.min(rect.left, innerWidth - 300)}px`;
+	popover.style.top = `${rect.bottom + 6}px`;
+	popover.innerHTML = `<strong>${escapeHtml(member?.label ?? mention.textContent)}</strong>${member?.ghost ? ` <span class="option-ghost" title="ghost Discord" role="img" aria-label="ghost Discord">${DISCORD_ICON}</span>` : ""}<br><span class="option-id">${escapeHtml(member?.id ?? mention.dataset.userId ?? "")}</span><br><span class="editor-note">Prototype : en réel, popover profil FLow.</span>`;
+	document.body.append(popover);
+});
+inputEl.focus();
+</script>
+</body>
+</html>

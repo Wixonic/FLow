@@ -6,22 +6,36 @@ import { store } from "../matrix/store.js";
 const MAX_EMBEDS_PER_MESSAGE = 2;
 const previewCache = new Map();
 
-const extractUrls = (text = "") => {
-	if (!text) return [];
-	// Ignore fenced code blocks and inline code spans.
-	const stripped = String(text)
-		.replace(/```[\s\S]*?```/g, " ")
-		.replace(/`[^`]+`/g, " ");
-	const matches = stripped.match(/https?:\/\/[^\s<>()]+/g) ?? [];
+const hrefFor = (url) => String(url).startsWith("www.") ? `https://${url}` : String(url);
+
+// Embeddable URLs from the plain body plus the <a href> targets of a
+// formatted_body (a markdown link's body may only carry its label).
+// URLs wrapped in <…> never embed (Discord behaviour), and code is ignored.
+export const extractUrls = (text = "", formattedBody = null) => {
 	const unique = [];
 	const seen = new Set();
-	for (const raw of matches) {
-		const clean = raw.replace(/[.,;:!?)\]]+$/, "");
-		if (seen.has(clean)) continue;
-		if (/^https:\/\/matrix\.to\//.test(clean)) continue;
-		seen.add(clean);
+	const push = (raw) => {
+		if (unique.length >= MAX_EMBEDS_PER_MESSAGE) return;
+		const clean = String(raw).trim().replace(/[.,;:!?)\]]+$/, "");
+		const href = hrefFor(clean);
+		if (!/^https?:\/\//i.test(href) || /^https:\/\/matrix\.to\//i.test(href) || seen.has(href)) return;
+		seen.add(href);
 		unique.push(clean);
-		if (unique.length >= MAX_EMBEDS_PER_MESSAGE) break;
+	};
+	if (text) {
+		const stripped = String(text)
+			.replace(/<((?:https?:\/\/|www\.)[^\s>]+)>/g, " ")
+			.replace(/```[\s\S]*?```/g, " ")
+			.replace(/`[^`]+`/g, " ");
+		for (const raw of stripped.match(/(?:https?:\/\/|www\.)[^\s<>()]+/g) ?? []) push(raw);
+	}
+	if (formattedBody && typeof DOMParser !== "undefined") {
+		try {
+			const parsed = new DOMParser().parseFromString(formattedBody, "text/html");
+			for (const anchor of parsed.querySelectorAll("a[href]")) push(anchor.getAttribute("href") ?? "");
+		} catch {
+			// Malformed formatted_body: the plain-body URLs above still apply.
+		}
 	}
 	return unique;
 };
@@ -224,7 +238,7 @@ const renderAppleMusicCard = (url, embedUrl) => {
 	return card;
 };
 
-const renderOpenGraphCard = (url) => {
+const renderOpenGraphCard = (url, onNoVisibleEmbed = null) => {
 	const card = el("div", "link-embed link-embed-og");
 	card.hidden = true;
 
@@ -232,12 +246,12 @@ const renderOpenGraphCard = (url) => {
 	try { hostname = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep raw */ }
 
 	void fetchPreview(url).then((preview) => {
-		if (!card.isConnected || !preview) return;
+		if (!card.isConnected || !preview) { onNoVisibleEmbed?.(); return; }
 		const title = typeof preview["og:title"] === "string" ? preview["og:title"].trim() : "";
 		const description = typeof preview["og:description"] === "string" ? preview["og:description"].trim() : "";
 		const siteName = typeof preview["og:site_name"] === "string" ? preview["og:site_name"].trim() : hostname;
 		const image = typeof preview["og:image"] === "string" ? preview["og:image"].trim() : "";
-		if (!title && !description && !image) return;
+		if (!title && !description && !image) { onNoVisibleEmbed?.(); return; }
 
 		const body = el("div", "embed-og-body");
 		body.append(el("div", "embed-site", siteName || hostname));
@@ -265,11 +279,12 @@ const renderOpenGraphCard = (url) => {
 	return card;
 };
 
-export const renderLinkEmbeds = (text) => {
-	const urls = extractUrls(text);
+export const renderLinkEmbeds = (text, { formattedBody = null, onNoVisibleEmbed = null } = {}) => {
+	const urls = extractUrls(text, formattedBody);
 	if (urls.length === 0) return null;
 	const container = el("div", "link-embeds");
-	for (const url of urls) {
+	for (const rawUrl of urls) {
+		const url = hrefFor(rawUrl);
 		const ytId = parseYouTubeId(url);
 		if (ytId) {
 			container.append(renderYouTubeCard(url, ytId));
@@ -280,7 +295,7 @@ export const renderLinkEmbeds = (text) => {
 			container.append(renderAppleMusicCard(url, appleEmbed));
 			continue;
 		}
-		container.append(renderOpenGraphCard(url));
+		container.append(renderOpenGraphCard(url, onNoVisibleEmbed));
 	}
 	return container;
 };

@@ -120,7 +120,7 @@ export const sortSpaceChildren = (children) => [...children].sort((a, b) => {
 // clients would keep serving previously generated (e.g. garbled
 // animated) thumbnails indefinitely. Media endpoints ignore the extra
 // query parameter.
-export const THUMBNAIL_URL_VERSION = "3";
+export const THUMBNAIL_URL_VERSION = "4";
 
 export const versionedThumbnailUrl = (url) => {
 	if (!url) return null;
@@ -408,6 +408,55 @@ export const stripReplyFallback = (body) => {
 	return text.trim() ? text : body;
 };
 
+// Room/member state changes rendered as discreet system lines. Returns
+// null for events that are not (meaningfully) a change.
+const systemViewFor = (event) => {
+	if (event.isRedacted?.() === true) return null;
+	const type = event.getType();
+	const content = event.getContent?.() ?? {};
+	const prev = event.getPrevContent?.() ?? {};
+	const senderId = event.getSender?.() ?? null;
+	const make = (system) => ({ ...baseMessage(event), system });
+	const reason = (value) => typeof value === "string" && value ? value : null;
+
+	if (type === EVENT_TYPE.roomMember) {
+		const targetId = event.getStateKey?.() ?? senderId;
+		const membership = content.membership ?? null;
+		const prevMembership = prev.membership ?? null;
+		const actorTarget = { actorId: senderId, targetId };
+		if (membership === "join" && prevMembership !== "join") return make({ ...actorTarget, kind: "member-join" });
+		if (membership === "join" && prevMembership === "join") {
+			if ((prev.displayname ?? "") !== (content.displayname ?? "")) {
+				return make({ ...actorTarget, kind: "member-name", fromText: prev.displayname ?? "", toText: content.displayname ?? "" });
+			}
+			if ((prev.avatar_url ?? null) !== (content.avatar_url ?? null)) return make({ ...actorTarget, kind: "member-avatar" });
+			return null;
+		}
+		if (membership === "leave") return make({ ...actorTarget, kind: senderId === targetId ? "member-leave" : "member-kick", reason: reason(content.reason) });
+		if (membership === "ban") return make({ ...actorTarget, kind: "member-ban", reason: reason(content.reason) });
+		if (membership === "invite") return make({ ...actorTarget, kind: "member-invite" });
+		if (membership === "knock") return make({ ...actorTarget, kind: "member-knock" });
+		return null;
+	}
+	if (type === EVENT_TYPE.roomName) {
+		const toText = typeof content.name === "string" ? content.name : "";
+		if (toText === (prev.name ?? "")) return null;
+		return make({ actorId: senderId, targetId: null, kind: "room-name", fromText: prev.name ?? "", toText });
+	}
+	if (type === EVENT_TYPE.roomAvatar) {
+		const fromText = typeof prev.url === "string" ? prev.url : null;
+		const toText = typeof content.url === "string" ? content.url : null;
+		if (fromText === toText) return null;
+		return make({ actorId: senderId, targetId: null, kind: "room-avatar", fromText, toText });
+	}
+	if (type === EVENT_TYPE.roomTopic) {
+		const toText = typeof content.topic === "string" ? content.topic : "";
+		if (toText === (prev.topic ?? "")) return null;
+		return make({ actorId: senderId, targetId: null, kind: "room-topic", fromText: prev.topic ?? "", toText });
+	}
+	return null;
+};
+
 export const messageView = (event) => {
 	if (!event?.getId?.() || !event?.getType?.()) return null;
 
@@ -418,6 +467,8 @@ export const messageView = (event) => {
 	if (isEncryptedMessage && event.isDecryptionFailure?.()) {
 		return baseMessage(event, { decryptionFailure: true });
 	}
+	const systemView = systemViewFor(event);
+	if (systemView) return systemView;
 	if (event.getType() !== EVENT_TYPE.roomMessage) return null;
 
 	const content = event.getContent?.() ?? {};
@@ -455,6 +506,8 @@ export const messageView = (event) => {
 			height: Number.isFinite(info.h) ? info.h : null,
 			durationMs,
 			waveform,
+			// Discord gifv embeds relayed as video by the bridge.
+			gifv: content["fr.wixonic.flow.gifv"] === true || info.gifv === true,
 			thumbnailUrl: (typeof info.thumbnail_url === "string" && info.thumbnail_url) || thumbnailFile?.url || null,
 			thumbnailEncryptedFile: thumbnailFile,
 			thumbnailMimetype: typeof info.thumbnail_info?.mimetype === "string" ? info.thumbnail_info.mimetype : null,
@@ -492,6 +545,7 @@ const baseMessage = (event, extra = {}) => ({
 	timestamp: event.getTs?.() ?? 0,
 	msgtype: null,
 	text: "",
+	system: null,
 	format: null,
 	formattedBody: null,
 	replyToId: null,

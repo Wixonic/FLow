@@ -37,6 +37,10 @@
 	--rail-width: 3.5rem;
 	--room-list-width: 14rem;
 	--members-width: 13.125rem;
+	--members-max-width: 20rem;
+	/* Minimum visible channel strip beside the members panel
+	   (matches MEMBERS_MIN_CHANNEL_WIDTH_PX in room.js). */
+	--members-min-channel-width: 20rem;
 
 	--you-bar-width: calc(var(--rail-width) + var(--room-list-width) - 1rem);
 	--you-bar-height: 3.25rem;

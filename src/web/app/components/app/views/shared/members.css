@@ -1,11 +1,15 @@
+/* Desktop: in-flow grid column below the room header, beside the channel
+   (see room-container.css) — no shadow, as it lays out beside the messages
+   instead of covering them. Tablet/phone turn it into a fixed drawer
+   below, which does overlay the channel and keeps the shadow. */
 .flow-app .room-container .members {
-	grid-row: 2 / -1;
-	grid-column: 3;
-
 	min-height: 0;
+
+	background: hsl(var(--background));
 
 	border-left: var(--line);
 
+	overflow-x: hidden;
 	overflow-y: auto;
 	scrollbar-width: thin;
 
@@ -14,6 +18,26 @@
 	scrollbar-color: hsla(var(--text), 18%) transparent;
 
 	overscroll-behavior: contain;
+
+	z-index: 4;
+}
+
+@media (min-width: 50.01rem) {
+	.flow-app .room-container .members {
+		grid-row: 2 / -1;
+		grid-column: 3;
+
+		min-width: 0;
+	}
+
+	.flow-app .room-container.members-collapsed .members {
+		opacity: 0;
+		visibility: hidden;
+	}
+
+	.flow-app .room-container.members-collapsed .members-resizer {
+		display: none;
+	}
 }
 
 .flow-app .room-container .members::-webkit-scrollbar {
@@ -100,6 +124,21 @@
 	overflow: clip;
 }
 
+.flow-app .room-container .members .member .discord-ghost {
+	display: flex;
+	flex: none;
+
+	width: 13px;
+	height: 13px;
+
+	opacity: 0.65;
+}
+
+.flow-app .room-container .members .member .discord-ghost svg {
+	width: 100%;
+	height: 100%;
+}
+
 .flow-app .room-container .members .member .power-level {
 	display: flex;
 
@@ -121,34 +160,25 @@
 	gap: 6px;
 }
 
-.flow-app .room-container .members .members-close {
-	display: none;
-	justify-content: center;
-	align-items: center;
+/* Desktop drag handle for the members panel width (shared .panel-resizer
+   visual in room-container.css). Fixed-positioned so it does not scroll
+   with the list; hidden in drawer modes. */
+.flow-app .room-container .members-resizer {
+	top: calc(var(--titlebar-height) + var(--room-header-height));
+	/* Fixed positioning resolves % against the viewport: subtract the rail
+	   too so this tracks the panel edge even when its width clamps it. */
+	right: calc(min(var(--members-width), var(--members-max-width), calc(100% - var(--rail-width) - var(--room-list-width) - var(--members-min-channel-width))) - 4px);
+	bottom: 0;
 
-	width: 28px;
-	height: 28px;
-
-	background: transparent;
-
-	border: var(--line);
-	border-radius: var(--radius-sm);
-
-	margin: 0 0 0 auto;
-	padding: 0;
-
-	cursor: pointer;
+	z-index: 5;
 }
 
-.flow-app .room-container .members .members-close:hover {
-	background: hsla(var(--text), 8%);
-	color: hsl(var(--text));
-	border-color: hsla(var(--text), 25%);
-}
-
-.flow-app .room-container .members .members-close svg {
-	width: 0.9375rem;
-	height: 0.9375rem;
+/* No transition lag while dragging the panel (it would trail the pointer):
+   the grid track follows --members-width, so the container's column
+   transition has to be off too. */
+.flow-app .room-container.members-dragging,
+.flow-app .room-container.members-dragging .members {
+	transition: none;
 }
 
 /* Tablet: members become a right-side drawer (~270px). */
@@ -160,9 +190,13 @@
 		bottom: 0;
 
 		width: min(17rem, 85vw);
+		max-width: none;
 		height: auto;
 
 		background: hsl(var(--background));
+
+		/* Drawer overlays the channel here, unlike the desktop column. */
+		box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
 
 		transform: translateX(105%);
 		transition: transform 0.2s ease-in-out;
@@ -174,8 +208,8 @@
 		transform: translateX(0);
 	}
 
-	.flow-app .room-container .members .members-close {
-		display: flex;
+	.flow-app .room-container .members-resizer {
+		display: none;
 	}
 }
 

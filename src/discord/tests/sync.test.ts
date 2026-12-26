@@ -5,13 +5,13 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 
-import type { TextChannel } from "discord.js";
+import type { Message, TextChannel } from "discord.js";
 
 import { HttpBody } from "../../shared/http-body.ts";
 import type { Logger } from "../../shared/logger.ts";
 import type { BridgeContext } from "../lib/context.ts";
 import { bridgeConfiguration } from "../config.ts";
-import { backfillChannel } from "../lib/bridge.ts";
+import { backfillChannel, discordMessageToMatrix } from "../lib/bridge.ts";
 import { BridgeDatabase } from "../lib/database.ts";
 import { RemoteMedia } from "../lib/remote-media.ts";
 import { BridgeSynchronizer } from "../lib/sync.ts";
@@ -399,5 +399,87 @@ test("remote media validates each redirect before issuing the next request", asy
 		assert.equal(requests, 4);
 	} finally {
 		media.request = originalRequest;
+	}
+});
+
+test("Discord gif-provider embeds relay their video source as a gifv video", async () => {
+	const database = new BridgeDatabase(":memory:");
+	const context = createContext(database, new Set(), []);
+	const sent: Record<string, unknown>[] = [];
+	context.config.serverName = "test";
+	(context.discord as unknown as { user: { id: string } }).user = { id: "999" };
+	context.internal.ensureGhost = async () => "@_discord_123:test";
+	context.internal.uploadMedia = async () => ({ contentUri: "mxc://test/gifv", contentType: "video/mp4" });
+	context.internal.sendMessage = async (_roomId, _userId, content) => {
+		sent.push(content);
+		return "$gifv";
+	};
+	const remoteMedia = RemoteMedia as unknown as { download: typeof RemoteMedia.download };
+	const originalDownload = RemoteMedia.download;
+	remoteMedia.download = async () => Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0]);
+
+	try {
+		linkRoom(database, "!room:test", "channel");
+		const message = {
+			id: "200", guildId: "guild", channelId: "channel", channel: { isTextBased: () => true },
+			author: { id: "123", username: "Alice", globalName: undefined, avatar: null, displayAvatarURL: () => "" },
+			member: null, webhookId: null, content: "https://tenor.com/view/cat-123", mentions: { users: new Map(), everyone: false },
+			attachments: new Map(), reference: null,
+			embeds: [{
+				provider: { name: "Tenor" },
+				data: { type: "rich" },
+				url: "https://tenor.com/view/cat-123",
+				title: "funny cat",
+				description: null,
+				fields: [],
+				video: { url: "https://media1.tenor.com/m/abcXYZ", width: 498, height: 280 },
+				image: { url: "https://media1.tenor.com/m/abc.gif", width: 498, height: 280 },
+				thumbnail: { url: "https://media1.tenor.com/m/abc.gif", width: 498, height: 280 }
+			}]
+		} as unknown as Message;
+		await discordMessageToMatrix(context, message, { syncReadState: false });
+	} finally {
+		remoteMedia.download = originalDownload;
+		database.close();
+	}
+
+	assert.equal(sent.length, 1);
+	assert.equal(sent[0]?.msgtype, "m.video");
+	assert.equal(sent[0]?.["fr.wixonic.flow.gifv"], true);
+	assert.equal((sent[0]?.info as { mimetype: string }).mimetype, "video/mp4");
+	assert.match(String(sent[0]?.body), /\.mp4$/);
+});
+
+test("Matrix reply fallbacks are not relayed on top of the Discord reply", async () => {
+	const database = new BridgeDatabase(":memory:");
+	const deliveries: Delivery[] = [];
+	const context = createContext(database, new Set(), deliveries);
+	const synchronizer = new BridgeSynchronizer(context);
+
+	try {
+		linkRoom(database, "!plain:test", "plain-channel");
+		linkRoom(database, "!formatted:test", "formatted-channel");
+		database.rememberMessage({ discord_message_id: "discord-orig", matrix_event_id: "$orig", discord_channel_id: "plain-channel", matrix_room_id: "!plain:test", origin: "matrix" });
+		database.rememberMessage({ discord_message_id: "discord-orig-fmt", matrix_event_id: "$orig-fmt", discord_channel_id: "formatted-channel", matrix_room_id: "!formatted:test", origin: "matrix" });
+		const replyEvent = (eventId: string, repliedId: string, content: Record<string, unknown>) => ({
+			event_id: eventId, type: "m.room.message", sender: "@alice:test",
+			content: { msgtype: "m.text", "m.relates_to": { "m.in_reply_to": { event_id: repliedId } }, ...content }
+		});
+		await synchronizer.process({
+			next_batch: "reply-fallbacks",
+			rooms: { join: {
+				"!plain:test": { timeline: { events: [replyEvent("$reply-plain", "$orig", { body: "> Quoted text\n\nReal reply" })] } },
+				"!formatted:test": { timeline: { events: [replyEvent("$reply-fmt", "$orig-fmt", {
+					body: "> Quoted text\n\nReal reply",
+					format: "org.matrix.custom.html",
+					formatted_body: "<mx-reply><blockquote>Quoted text</blockquote></mx-reply>Real reply"
+				})] } }
+			} }
+		});
+
+		assert.deepEqual(deliveries.map((delivery) => delivery.content).sort(), ["**Alice** : Real reply", "**Alice** : Real reply"]);
+	} finally {
+		await synchronizer.stop();
+		database.close();
 	}
 });

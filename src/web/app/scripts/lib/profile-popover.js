@@ -5,11 +5,11 @@
 // The status icon reflects presence (always shown; detailed presence
 // such as custom status is not shown in v1).
 
-import { getIcon } from "./icon.js";
 import { getFlowProfiles, renderFlowAbout } from "./flow-profile.js";
 import { store } from "../matrix/store.js";
 import { mxcToHttp } from "../matrix/mapping.js";
 import { mediaCache } from "./media-cache.js";
+import { getIcon } from "./icon.js";
 
 import { hueOf, userAvatar } from "../../components/app/views/shared/user.js";
 import { element } from "./element.js";
@@ -66,19 +66,6 @@ export const openProfilePopover = async ({ anchor, userId, roomId }) => {
 	const name = element("div", "profile-popover-name", user.name);
 	body.append(name, element("div", "profile-popover-handle", userId));
 
-	if (user.powerLevel >= 100 || user.ghost) {
-		const roles = element("div", "profile-popover-roles");
-		if (user.powerLevel >= 100) {
-			const chip = element("span", "profile-role-chip");
-			const icon = element("span", "profile-role-icon admin");
-			getIcon("shield").then((svg) => { icon.innerHTML = svg; });
-			chip.append(icon, element("span", null, "Administrator"));
-			roles.append(chip);
-		}
-		if (user.ghost) roles.append(element("span", "profile-role-chip", "Discord ghost"));
-		body.append(roles);
-	}
-
 	const actions = element("div", "profile-popover-actions");
 	const selfId = client.getUserId?.() ?? store.selfId;
 	if (userId === selfId) {
@@ -89,6 +76,17 @@ export const openProfilePopover = async ({ anchor, userId, roomId }) => {
 			document.dispatchEvent(new CustomEvent("flow:open-profile-settings"));
 		});
 		actions.append(edit);
+		body.append(actions);
+	} else if (user.ghost) {
+		// Ghosts are mirror accounts: they cannot receive DMs. Say so in
+		// the bio area, with the Discord icon instead of a text badge.
+		const note = element("div", "profile-popover-bio profile-popover-ghost-note");
+		const icon = element("span", "profile-popover-ghost-icon");
+		icon.setAttribute("role", "img");
+		icon.setAttribute("aria-label", "Discord ghost");
+		getIcon("discord").then((svg) => { if (icon.isConnected) icon.innerHTML = svg; });
+		note.append(icon, document.createTextNode("Discord ghost: this message was sent by a Discord user on the mirror."));
+		body.append(note);
 	} else {
 		const dm = element("button", "button profile-popover-primary", "Send a DM");
 		dm.type = "button";
@@ -100,9 +98,8 @@ export const openProfilePopover = async ({ anchor, userId, roomId }) => {
 			document.dispatchEvent(new CustomEvent("flow:open-dm", { detail: { userId, roomId: existing?.roomId ?? null } }));
 		});
 		actions.append(dm);
+		body.append(actions);
 	}
-
-	body.append(actions);
 
 	root.append(body);
 
@@ -194,6 +191,7 @@ export const openProfilePopover = async ({ anchor, userId, roomId }) => {
 			page.target = "_blank";
 			page.rel = "noopener noreferrer";
 			actions.append(page);
+			if (!actions.isConnected) body.append(actions);
 		}
 
 		if (record?.website) {

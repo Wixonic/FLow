@@ -214,6 +214,12 @@ const discordMarkdownToHtml = (html: string): string => {
 		}
 		flushQuote();
 
+		if (line.startsWith("-#")) {
+			flushList();
+			out.push(`<div class="footnote">${line.slice(2).trim()}</div>`);
+			continue;
+		}
+
 		const heading = /^(#{1,6})\s+(.*)$/.exec(line);
 		if (heading) {
 			flushList();
@@ -327,6 +333,9 @@ interface EmbedMedia {
 	width: number | null;
 	height: number | null;
 	title: string | null;
+	// The chosen video source replaces a GIF (gifv/provider embed or a
+	// .gif still): the client plays it looped/muted like a GIF.
+	gifv: boolean;
 }
 
 const mediaUrlExtension = /\.(gif|png|jpe?g|webp|avif|mp4|webm|mov)(?:[?#].*)?$/i;
@@ -351,8 +360,12 @@ const extractEmbedMedia = (message: Message): { media: EmbedMedia[]; embedIndexe
 
 		const embedType = embed.data.type ?? "";
 		let chosen: { url: string; width?: number; height?: number } | null = null;
-		if (video && (embedType === "gifv" || mediaUrlExtension.test(video.url))) {
+		let gifv = false;
+		// GIF providers serve the animation as a video file (often without
+		// a media extension in the URL): prefer it over the .gif still.
+		if (video && (isGifProvider || embedType === "gifv" || mediaUrlExtension.test(video.url))) {
 			chosen = video;
+			gifv = isGifProvider || embedType === "gifv" || (image !== null && /\.gif(?:[?#].*)?$/i.test(image.url));
 		} else if (image && (embedType === "image" || embedType === "gifv" || isGifProvider)) {
 			chosen = image;
 		} else if (thumbnail && (embedType === "gifv" || isGifProvider) && mediaUrlExtension.test(thumbnail.url)) {
@@ -364,7 +377,7 @@ const extractEmbedMedia = (message: Message): { media: EmbedMedia[]; embedIndexe
 		seen.add(chosen.url);
 		embedIndexes.add(index);
 		if (embed.url) pageUrls.add(embed.url);
-		media.push({ url: chosen.url, width: chosen.width ?? null, height: chosen.height ?? null, title: embed.title });
+		media.push({ url: chosen.url, width: chosen.width ?? null, height: chosen.height ?? null, title: embed.title, gifv });
 	});
 
 	return { media, embedIndexes, pageUrls };
@@ -378,6 +391,7 @@ interface RemoteMediaSource {
 	declaredContentType?: string | null;
 	size?: number;
 	durationMs?: number;
+	gifv?: boolean;
 }
 
 const mediaEventContent = async (
@@ -427,7 +441,11 @@ const mediaEventContent = async (
 	if (source.height) info.h = source.height;
 
 	if (storedContentType.startsWith("image/")) return { msgtype: "m.image", body: name, url: contentUri, info };
-	if (storedContentType.startsWith("video/")) return { msgtype: "m.video", body: name, url: contentUri, info };
+	if (storedContentType.startsWith("video/")) {
+		const content: Record<string, unknown> = { msgtype: "m.video", body: name, url: contentUri, info };
+		if (source.gifv) content["fr.wixonic.flow.gifv"] = true;
+		return content;
+	}
 	if (storedContentType.startsWith("audio/")) {
 		const content: Record<string, unknown> = { msgtype: "m.audio", body: name, url: contentUri, info };
 		if (source.durationMs !== undefined) {
@@ -496,7 +514,8 @@ const embedMediaEventContent = async (
 		name: sanitizeMediaName(media.title ?? "", sanitizeMediaName(baseName, "media")),
 		width: media.width,
 		height: media.height,
-		declaredContentType
+		declaredContentType,
+		gifv: media.gifv
 	});
 };
 
@@ -903,6 +922,10 @@ const matrixUserToDiscord = (ctx: BridgeContext, userId: string): string => {
 };
 
 const matrixHtmlToDiscord = async (ctx: BridgeContext, html: string): Promise<string> => {
+	// Reply quotes are rendered by Discord itself (native reply or the
+	// webhook quote built in matrixMessageToDiscord): drop the Matrix
+	// <mx-reply> subtree instead of re-quoting the replied-to text.
+	html = html.replace(/<mx-reply\b[^>]*>[\s\S]*?<\/mx-reply>/gi, "");
 	// Resolve room aliases in matrix.to links up front (async lookup
 	// cannot run inside a regex replacement).
 	const aliasChannels = new Map<string, string | undefined>();
@@ -982,12 +1005,31 @@ const matrixPlainToDiscord = async (ctx: BridgeContext, body: string): Promise<s
 	return text.replace(/(?<![\w.-])@(?:_discord_\d+|[\w.-]+):[\w.-]+/g, (whole) => matrixUserToDiscord(ctx, whole));
 };
 
+// Matrix replies carry the quoted parent as leading "> " lines in the
+// plain body (the client's own rendering strips them). Discord shows
+// the reply itself, so the fallback must not be relayed as a quote too.
+const stripMatrixReplyFallback = (body: string): string => {
+	const lines = body.split("\n");
+	let index = 0;
+	let line = lines[index] as string | undefined;
+	while (line === ">" || line?.startsWith("> ")) {
+		index++;
+		line = lines[index] as string | undefined;
+	}
+	if (index === 0) return body;
+	if (lines[index] === "") index++;
+	const text = lines.slice(index).join("\n");
+	return text.trim() ? text : body;
+};
+
 const matrixContentToDiscordText = async (ctx: BridgeContext, content: Record<string, any>): Promise<string> => {
 	const formatted = typeof content.formatted_body === "string" ? content.formatted_body : "";
 	if (content.format === "org.matrix.custom.html" && formatted.trim() !== "") {
 		return matrixHtmlToDiscord(ctx, formatted);
 	}
-	return matrixPlainToDiscord(ctx, typeof content.body === "string" ? content.body : "");
+	const body = typeof content.body === "string" ? content.body : "";
+	const inReply = typeof content["m.relates_to"]?.["m.in_reply_to"]?.event_id === "string";
+	return matrixPlainToDiscord(ctx, inReply ? stripMatrixReplyFallback(body) : body);
 };
 
 const escapeDiscordMarkdown = (value: string): string =>

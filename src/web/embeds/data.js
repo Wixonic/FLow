@@ -17,10 +17,6 @@ export const DEMO_PROFILE = {
 		text: "#ffffff",
 		accent: "#7dd3fc"
 	},
-	roles: [
-		{ icon: "</>", label: "Developer" },
-		{ icon: "◆", label: "Administrator" }
-	],
 	bio: "I build **FLow**, a Matrix homeserver with exclusive features: profiles, FIFO files, embeds and a dedicated assistant. [flow.wixonic.fr](https://flow.wixonic.fr)",
 	accounts: [
 		{ id: "wixonic", name: "Wixonic", handle: "@wixonic:flow.wixonic.fr", initial: "W", avatarClass: "", lastUsed: true },

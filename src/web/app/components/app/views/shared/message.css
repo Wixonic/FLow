@@ -84,7 +84,7 @@
 
 .flow-app .message-header {
 	display: flex;
-	align-items: center;
+	align-items: baseline;
 	gap: 6px;
 
 	margin-bottom: 2px;
@@ -108,11 +108,94 @@
 }
 
 .flow-app .timestamp {
-	font-family: var(--font-mono);
 	font-size: 10px;
 	line-height: 1;
 
 	color: hsla(var(--text), 60%);
+}
+
+/* Dateline (Today/Yesterday/JJ/MM/AAAA and the time) only appears
+   on hover/focus; the full datetime is in its tooltip. */
+.flow-app .message .dateline-label,
+.flow-app .message .dateline-time {
+	display: none;
+}
+
+.flow-app .message:hover .dateline-label,
+.flow-app .message:focus-within .dateline-label,
+.flow-app .message:hover .dateline-time,
+.flow-app .message:focus-within .dateline-time {
+	display: inline;
+}
+
+/* Grouped messages have no header: their time shows in the avatar
+   gutter on hover instead. */
+.flow-app .message.grouped .avatar {
+	position: relative;
+}
+
+.flow-app .message.grouped:hover .avatar {
+	opacity: 1;
+}
+
+.flow-app .message.grouped .grouped-timestamp {
+	position: absolute;
+	/* Aligns the small time with the first text line's optical centre. */
+	top: 6px;
+	left: 0;
+
+	display: none;
+
+	width: 36px;
+
+	color: hsla(var(--text), 60%);
+	font-size: 8.5px;
+	line-height: 1;
+	text-align: center;
+	white-space: nowrap;
+}
+
+.flow-app .message.grouped:hover .grouped-timestamp,
+.flow-app .message.grouped:focus-within .grouped-timestamp {
+	display: block;
+}
+
+/* Time-gap separator between message groups. */
+.flow-app .time-divider {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+
+	margin: 12px 0 2px;
+
+	color: hsla(var(--text), 55%);
+	font-size: 10.5px;
+	line-height: 1.4;
+}
+
+.flow-app .time-divider::before,
+.flow-app .time-divider::after {
+	content: "";
+
+	flex: 1;
+
+	border-top: var(--line);
+}
+
+/* System events and redactions: one discreet muted line. */
+.flow-app .message.system-message {
+	display: block;
+
+	padding-top: 2px;
+	padding-bottom: 2px;
+}
+
+.flow-app .message .system-line {
+	padding-left: 50px;
+
+	color: hsla(var(--text), 55%);
+	font-size: 11.5px;
+	line-height: 1.4;
 }
 
 /* The header row (author/timestamp) and reply preview must not trap
@@ -498,7 +581,6 @@
 .flow-app .link-embed-og {
 	display: flex;
 	gap: 12px;
-	border-left: 2px solid hsla(var(--text), 26%);
 	padding: 10px 12px;
 }
 

@@ -1,14 +1,29 @@
 import { renderFormattedInto } from "../../../../scripts/lib/formatting.js";
 import { getIcon } from "../../../../scripts/lib/icon.js";
-import { renderLinkEmbeds } from "../../../../scripts/lib/link-embeds.js";
+import { extractUrls, renderLinkEmbeds } from "../../../../scripts/lib/link-embeds.js";
 import { mediaCache } from "../../../../scripts/lib/media-cache.js";
 import { versionedThumbnailUrl } from "../../../../scripts/matrix/mapping.js";
-import { store } from "../../../../scripts/matrix/store.js";
+import { store, uiState } from "../../../../scripts/matrix/store.js";
 
 import { avatarFallback, userAvatar } from "./user.js";
 import { element } from "../../../../scripts/lib/element.js";
 
-const formatTimestamp = (timestamp) => new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+export const formatTimestamp = (timestamp) => new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+export const formatDate = (timestamp) => {
+	const date = new Date(timestamp);
+	return `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${date.getFullYear()}`;
+};
+export const formatDateTime = (timestamp) => `${formatDate(timestamp)} ${formatTimestamp(timestamp)}`;
+export const dayLabel = (timestamp) => {
+	const date = new Date(timestamp);
+	const today = new Date();
+	const yesterday = new Date(today);
+	yesterday.setDate(today.getDate() - 1);
+	const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+	if (sameDay(date, today)) return "Today";
+	if (sameDay(date, yesterday)) return "Yesterday";
+	return formatDate(timestamp);
+};
 
 const formatDuration = (seconds) => {
 	if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -38,6 +53,13 @@ const mutedLine = (text, title) => {
 	const line = element("span", "muted", text);
 	if (title) line.title = title;
 	return line;
+};
+
+// Link embeds under a media caption (captions stay visible; only the
+// bare-URL text-message case below can hide its body behind the embed).
+const appendCaptionEmbeds = (content, message) => {
+	const embeds = renderLinkEmbeds(message.text, { formattedBody: message.formattedBody });
+	if (embeds) content.append(embeds);
 };
 
 const PLAY_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
@@ -110,11 +132,14 @@ const renderVideoAttachment = (message) => {
 	if (file.durationMs != null) {
 		stage.append(element("span", "media-duration-badge", formatDuration(file.durationMs / 1000)));
 	}
+	if (file.gifv) {
+		stage.append(element("span", "media-corner-badge", "GIF"));
+	}
 	if (encrypted) {
 		stage.append(element("span", "media-corner-badge", "E2EE"));
 	}
 
-	const loadAndPlay = async () => {
+	const loadAndPlay = async (asGif = false) => {
 		if (playBtn.disabled) return;
 		playBtn.disabled = true;
 		const originalUrl = resolveMxcHttp(file.mxcUrl);
@@ -135,9 +160,16 @@ const renderVideoAttachment = (message) => {
 			const video = document.createElement("video");
 			video.className = "media-video-player";
 			video.src = objectUrl;
-			video.controls = true;
+			video.controls = !asGif;
 			video.autoplay = true;
 			video.playsInline = true;
+			if (asGif) {
+				// Discord gifv relay: plays like a GIF (muted, looping, no
+				// controls); clicking the video pauses/resumes it.
+				video.muted = true;
+				video.loop = true;
+				video.addEventListener("click", () => { if (video.paused) void video.play().catch(() => {}); else video.pause(); });
+			}
 			stage.replaceChildren(video);
 
 			const foot = element("div", "media-video-foot");
@@ -159,6 +191,9 @@ const renderVideoAttachment = (message) => {
 	};
 
 	playBtn.addEventListener("click", () => { void loadAndPlay(); });
+	if (file.gifv && globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches !== true) {
+		void loadAndPlay(true);
+	}
 	container.append(stage);
 	return container;
 };
@@ -359,6 +394,31 @@ export const buildReactionPills = (reactions, eventId) => {
 	return pills;
 };
 
+const systemTextFor = (message) => {
+	const system = message.system;
+	const nameOf = (userId) => {
+		if (!userId) return "";
+		try { return store.getUserView(uiState.roomId, userId)?.name ?? userId; } catch { return userId; }
+	};
+	const actor = nameOf(system.actorId);
+	const target = nameOf(system.targetId ?? system.actorId);
+	const quoted = (text) => `"${text.length > 80 ? `${text.slice(0, 79)}…` : text}"`;
+	switch (system.kind) {
+		case "member-join": return `${target} joined the room`;
+		case "member-leave": return `${target} left the room`;
+		case "member-kick": return `${actor} kicked ${target}${system.reason ? ` (${system.reason})` : ""}`;
+		case "member-ban": return `${actor} banned ${target}${system.reason ? ` (${system.reason})` : ""}`;
+		case "member-invite": return `${actor} invited ${target}`;
+		case "member-knock": return `${target} requested to join`;
+		case "member-name": return system.fromText ? `${target} changed their name from ${system.fromText} to ${system.toText}` : `${target} changed their name to ${system.toText}`;
+		case "member-avatar": return `${target} changed their avatar`;
+		case "room-name": return system.toText ? `${actor} changed the room name to ${quoted(system.toText)}` : `${actor} removed the room name`;
+		case "room-avatar": return system.toText ? `${actor} changed the room avatar` : `${actor} removed the room avatar`;
+		case "room-topic": return system.toText ? `${actor} changed the topic to ${quoted(system.toText)}` : `${actor} removed the topic`;
+		default: return "";
+	}
+};
+
 // message: mapping.js message view model
 // author:  mapping.js user view model for the sender (never null)
 // reply:   { author, text } preview of the replied-to message, or null
@@ -368,8 +428,26 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 	const article = element("article", `message${grouped ? " grouped" : ""}${message.sendFailed ? " failed" : ""}${message.ephemeral ? " ephemeral" : ""}`);
 	article.dataset.messageId = message.id;
 
+	// System events and redactions render as one discreet muted line.
+	if (message.system || message.redacted) {
+		article.classList.add("system-message");
+		const line = element("div", "system-line");
+		line.title = formatDateTime(message.timestamp);
+		line.append(element("span", "system-text", message.system ? systemTextFor(message) : "Message removed"));
+		article.append(line);
+		return article;
+	}
+
 	const avatar = element("span", "avatar");
-	if (!grouped) avatar.append(avatarFallback(author));
+	if (!grouped) {
+		avatar.append(avatarFallback(author));
+	} else {
+		const groupedTimestamp = element("time", "grouped-timestamp", formatTimestamp(message.timestamp));
+		groupedTimestamp.dateTime = new Date(message.timestamp).toISOString();
+		groupedTimestamp.title = formatDateTime(message.timestamp);
+		groupedTimestamp.setAttribute("tooltip", formatDateTime(message.timestamp));
+		avatar.append(groupedTimestamp);
+	}
 	article.append(avatar);
 
 	const body = element("div", "message-body");
@@ -405,9 +483,14 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 
 	if (!grouped) {
 		const header = element("div", "message-header");
-		const timestamp = element("time", "timestamp", formatTimestamp(message.timestamp));
+		const timestamp = element("time", "timestamp");
 		timestamp.dateTime = new Date(message.timestamp).toISOString();
-		header.append(element("span", "author", author?.name ?? message.authorId ?? ""), timestamp);
+		timestamp.title = formatDateTime(message.timestamp);
+		timestamp.setAttribute("tooltip", formatDateTime(message.timestamp));
+		const label = dayLabel(message.timestamp);
+		const labelEl = element("span", "dateline-label", label);
+		timestamp.append(labelEl, element("span", "dateline-time", ` · ${formatTimestamp(message.timestamp)}`));
+		header.append(element("span", "author", author?.name ?? message.authorId ?? ""));
 		if (author?.ghost) {
 			const glyph = element("span", "dglyph");
 			glyph.setAttribute("role", "img");
@@ -416,6 +499,7 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 			getIcon("discord").then((svg) => { glyph.innerHTML = svg; });
 			header.append(glyph);
 		}
+		header.append(timestamp);
 		if (encrypted) {
 			const lock = element("span", "message-lock");
 			lock.setAttribute("role", "img");
@@ -504,6 +588,7 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 			const textEl = element("div", "media-caption");
 			renderFormattedInto(textEl, { text: message.text, format: message.format, formattedBody: message.formattedBody });
 			content.append(textEl);
+			appendCaptionEmbeds(content, message);
 		}
 	} else if (message.msgtype === "m.image" && message.file) {
 		const client = store.client;
@@ -599,6 +684,7 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 			const textEl = element("div", "media-caption");
 			renderFormattedInto(textEl, { text: message.text, format: message.format, formattedBody: message.formattedBody });
 			content.append(textEl);
+			appendCaptionEmbeds(content, message);
 		}
 	} else if (message.msgtype === "m.video" && message.file) {
 		content.append(renderVideoAttachment(message));
@@ -606,6 +692,7 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 			const textEl = element("div", "media-caption");
 			renderFormattedInto(textEl, { text: message.text, format: message.format, formattedBody: message.formattedBody });
 			content.append(textEl);
+			appendCaptionEmbeds(content, message);
 		}
 	} else if (message.msgtype === "m.audio" && message.file) {
 		content.append(renderAudioAttachment(message));
@@ -613,11 +700,24 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 			const textEl = element("div", "media-caption");
 			renderFormattedInto(textEl, { text: message.text, format: message.format, formattedBody: message.formattedBody });
 			content.append(textEl);
+			appendCaptionEmbeds(content, message);
 		}
 	} else {
-		renderFormattedInto(content, { text: message.text, format: message.format, formattedBody: message.formattedBody });
-		const embeds = renderLinkEmbeds(message.text);
+		// A message that is one bare URL shows only its embed; the body
+		// reappears if no embed ends up visible (empty/failed preview).
+		// <url> bodies never reach this branch: extractUrls skips them.
+		const embedUrls = extractUrls(message.text, message.formattedBody);
+		const soleBareUrl = embedUrls.length === 1 && message.text?.trim() === embedUrls[0];
+		const textEl = element("div", "media-caption");
+		renderFormattedInto(textEl, { text: message.text, format: message.format, formattedBody: message.formattedBody });
+		if (soleBareUrl) textEl.hidden = true;
+		content.append(textEl);
+		const embeds = renderLinkEmbeds(message.text, {
+			formattedBody: message.formattedBody,
+			onNoVisibleEmbed: () => { textEl.hidden = false; }
+		});
 		if (embeds) content.append(embeds);
+		else textEl.hidden = false;
 	}
 	if (message.edited) {
 		content.append(element("span", "edited", " (edited)"));

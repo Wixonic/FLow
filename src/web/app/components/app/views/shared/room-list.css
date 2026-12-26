@@ -76,7 +76,7 @@
 	grid-row: 1;
 }
 
-/* Category headers: mono uppercase labels matching the mockup. */
+/* Category headers: sans uppercase labels. */
 .flow-app .rooms .section-header {
 	grid-template-columns: 12px minmax(0, 1fr) 20px 20px;
 	column-gap: 7px;
@@ -85,10 +85,10 @@
 
 	color: hsla(var(--text), 60%);
 
-	font-family: var(--font-mono);
+	font-family: inherit;
 	font-size: 0.625rem;
-	font-weight: 700;
-	letter-spacing: 0.1em;
+	font-weight: 600;
+	letter-spacing: 0.08em;
 	text-transform: uppercase;
 
 	margin-top: 10px;
@@ -102,7 +102,7 @@
 }
 
 .flow-app .rooms .section-header>.name {
-	grid-column: 2;
+	grid-column: 2 / -1;
 
 	width: 100%;
 
@@ -338,19 +338,13 @@
 	color: hsl(var(--text));
 }
 
-/* Desktop room-list resizer: fixed at the column edge so it does not
-   scroll with the list. Hidden in drawer modes. */
+/* Desktop room-list resizer (shared .panel-resizer visual in
+   room-container.css): fixed at the column edge so it does not scroll
+   with the list. Hidden in drawer modes. */
 .flow-app .rooms .rooms-resizer {
-	position: fixed;
 	top: var(--titlebar-height);
 	left: calc(var(--rail-width) + var(--room-list-width) - 4px);
 	bottom: 0;
-
-	width: 8px;
-
-	cursor: ew-resize;
-
-	touch-action: none;
 
 	z-index: 6;
 }
@@ -503,15 +497,23 @@
 	margin-top: 4px;
 	margin-bottom: 6px;
 	color: #fff;
+	font-family: inherit;
 	font-size: 13px;
-	font-weight: 700;
+	font-weight: 600;
+	letter-spacing: normal;
+	text-transform: none;
 	align-items: center;
 }
 .flow-app .rooms .space-header-root>.name {
-	grid-column: 2;
+	grid-column: 2 / -1;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	overflow: clip;
+}
+/* Hidden header buttons reserve no visible space at rest; on hover the
+   name retracts to its own column so the ellipsis sits before them. */
+.flow-app .rooms .section-header:has(> button):hover>.name {
+	grid-column: 2;
 }
 .flow-app .rooms .space-header-root>.settings {
 	grid-column: 3;

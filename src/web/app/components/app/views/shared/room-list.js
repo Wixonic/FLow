@@ -47,7 +47,10 @@ export const clearSelectedRoom = (container) => {
 	if (messages) messages.innerHTML = "";
 	if (members) members.innerHTML = "";
 	const composer = container.querySelector(".message-input");
-	if (composer) composer.placeholder = "";
+	if (composer) {
+		composer.placeholder = "";
+		composer.removeAttribute("data-placeholder");
+	}
 	renderedListSignature = roomListSignature();
 };
 
@@ -210,7 +213,7 @@ const sectionElement = (space, section) => {
 // Desktop drag handle for the room list width (fixed-positioned so
 // it does not scroll with the list; hidden in drawer modes).
 const createRoomsResizer = (list) => {
-	const resizer = el("span", "rooms-resizer");
+	const resizer = el("span", "panel-resizer rooms-resizer");
 	resizer.setAttribute("aria-hidden", "true");
 	resizer.addEventListener("pointerdown", (event) => {
 		if (!window.matchMedia("(min-width: 38.01rem)").matches) return;
@@ -219,6 +222,7 @@ const createRoomsResizer = (list) => {
 		const startWidth = list.getBoundingClientRect().width;
 		const appRoot = document.querySelector(".flow-app");
 
+		list.classList.add("rooms-dragging");
 		const onMove = (moveEvent) => {
 			const width = Math.min(448, Math.max(192, Math.round(startWidth + moveEvent.clientX - startX)));
 			appRoot?.style.setProperty("--room-list-width", `${width}px`);
@@ -226,6 +230,7 @@ const createRoomsResizer = (list) => {
 		const onUp = () => {
 			document.removeEventListener("pointermove", onMove);
 			document.removeEventListener("pointerup", onUp);
+			list.classList.remove("rooms-dragging");
 			try {
 				localStorage.setItem("flow:room-list-width", appRoot?.style.getPropertyValue("--room-list-width") ?? "");
 			} catch { /* storage unavailable */ }
@@ -322,8 +327,6 @@ export const renderRoomList = (container) => {
 		spaceHeader.style.marginBottom = "6px";
 		spaceHeader.style.cursor = "default";
 		const spaceNameEl = el("div", "name", space.name);
-		spaceNameEl.style.fontWeight = "700";
-		spaceNameEl.style.color = "#fff";
 
 		const spaceSettings = el("button", "settings");
 		spaceSettings.setAttribute("tooltip", "Space settings");

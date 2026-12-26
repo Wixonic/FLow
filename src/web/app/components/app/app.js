@@ -1,6 +1,6 @@
 import { getIcon } from "../../scripts/lib/icon.js";
 import { mediaCache } from "../../scripts/lib/media-cache.js";
-import { closeAllDrawers, setRoomsToggleIcon, syncDrawerBackdrop } from "../../scripts/lib/drawers.js";
+import { closeAllDrawers, setRoomsToggleIcon, syncDrawerBackdrop, syncMembersToggleExpanded } from "../../scripts/lib/drawers.js";
 import { store, uiState } from "../../scripts/matrix/store.js";
 import { getPresenceState, setFlowServerSupported, startPresence, stopPresence } from "../../scripts/lib/presence.js";
 import { setupYouPanel } from "../../scripts/lib/you-panel.js";
@@ -27,7 +27,7 @@ const showView = async (render) => {
 	currentCleanup = response?.cleanup ?? null;
 };
 
-export const renderApp = (container, { client, session, onLogout } = {}) => {
+export const renderApp = (container, { client, session, onLogout, onSwitchAccount, onAddAccount, accounts } = {}) => {
 	const main = container.querySelector("main");
 	const spacesContainer = container.querySelector(".sidebar .spaces");
 	const directMessagesButton = container.querySelector("#direct-messages");
@@ -218,7 +218,10 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 		const rooms = container.querySelector(".rooms");
 		if (!rooms) return;
 		const open = rooms.classList.toggle("open");
-		if (open) container.querySelector(".members")?.classList.remove("open");
+		if (open) {
+			container.querySelector(".members")?.classList.remove("open");
+			syncMembersToggleExpanded(container);
+		}
 		setRoomsToggleIcon(container, open);
 		syncDrawerBackdrop(container);
 	};
@@ -357,7 +360,7 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	document.addEventListener("flow:open-dm", handleOpenDm);
 	document.addEventListener("flow:open-profile-settings", handleOpenProfileSettings);
 
-	youPanel = setupYouPanel({ container, selfId });
+	youPanel = setupYouPanel({ container, selfId, accounts, onSwitchAccount, onAddAccount });
 
 	updateSelfBar();
 	updateConnectionState();

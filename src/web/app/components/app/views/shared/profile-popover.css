@@ -93,44 +93,6 @@
 	font-size: 10.5px;
 }
 
-.flow-app .profile-popover-roles {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-
-	margin-top: 9px;
-}
-
-.flow-app .profile-role-chip {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-
-	color: rgba(255, 255, 255, 0.86);
-	font-size: 11px;
-
-	border: var(--line-strong);
-	border-radius: 999px;
-
-	padding: 2px 8px;
-}
-
-.flow-app .profile-role-icon {
-	display: inline-flex;
-
-	width: 11px;
-	height: 11px;
-}
-
-.flow-app .profile-role-icon.admin {
-	color: #f09294;
-}
-
-.flow-app .profile-role-icon svg {
-	width: 100%;
-	height: 100%;
-}
-
 .flow-app .profile-popover-bio {
 	font-size: 13px;
 	line-height: 1.45;
@@ -150,6 +112,28 @@
 .flow-app .profile-popover-bio a:hover {
 	text-decoration: underline;
 	text-underline-offset: 3px;
+}
+
+.flow-app .profile-popover-ghost-note {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+
+	color: hsla(var(--text), 75%);
+}
+
+.flow-app .profile-popover-ghost-icon {
+	display: inline-flex;
+	flex: none;
+
+	margin-top: 2px;
+
+	color: hsla(var(--text), 60%);
+}
+
+.flow-app .profile-popover-ghost-icon svg {
+	width: 14px;
+	height: 14px;
 }
 
 .flow-app .profile-popover-about {

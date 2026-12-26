@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { after, test } from "node:test";
+import { promisify } from "node:util";
 
 import {
 	Media,
@@ -17,6 +22,15 @@ const onePixelPng = Buffer.from(
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
 	"base64"
 );
+
+// 64x64, two frames: a blue square on a fully transparent background,
+// moving between frames (generated with ImageMagick).
+const animatedTransparentWebp = Buffer.from(
+	"UklGRqIBAABXRUJQVlA4WAoAAAASAAAAPwAAPwAAQU5JTQYAAAD/////AABBTk1G5gAAAAUAAAUAACgAACgAAGQAAAJBTFBIGgAAAAEPMP8REYIswGSR5G+XwQj6I/ofWuBTDewUVlA4IKwAAADwBgCdASopACkAPoU6lUelI6IhNV1YAKAQiWQAuy6AfiByBm4PgBggHrVfwDJAP1m3gAIt1nnloxxSRK65QGYAAP7paR/9g7+g7+g71TP/bzivDL+IdHGvUwXacjLb8btTAMQtXPsrqWmW/tDw94h20OKiSCHbQ4mpVqf4/yhF9r4Pw31QM3KcQ8Fj/QNn6DQH/Hk3obS+q0/a/L3cipFfr7NgJ0U8ICngAAAAQU5NRogAAAAFAAAFAAAUAAAUAADIAAACQUxQSBIAAAABDzD/ERFCIJCEsL/yAhH9T3NWUDggVgAAAFADAJ0BKhUAFQA+kTqaSKWjIqEwGAgAsBIJYwAu/8DQpuoAAP77QEz81M3/OqBA/iUd1fDUWP4z/syL9Df+pf9PWuhv+Tv+pKnTD7AXaenkWOxhcdwA",
+	"base64"
+);
+
+const execFileAsync = promisify(execFile);
 
 async function upload(session: Awaited<ReturnType<typeof registerUser>>, options: {
 	filename?: string;
@@ -39,6 +53,30 @@ async function upload(session: Awaited<ReturnType<typeof registerUser>>, options
 
 function identifierOf(contentUri: string): string {
 	return contentUri.slice(contentUri.lastIndexOf("/") + 1);
+};
+
+// De-coalesce an animated image with ImageMagick and read the corner
+// pixel of every composited frame (fully transparent in the fixtures).
+async function compositedCornerPixels(body: Buffer): Promise<string[]> {
+	const directory = await mkdtemp(path.join(os.tmpdir(), "flow-thumbnail-test-"));
+
+	try {
+		const sourcePath = path.join(directory, "source.webp");
+		await writeFile(sourcePath, body);
+		await execFileAsync(configuration.media.imagemagick.binary, [sourcePath, "-coalesce", path.join(directory, "frame.png")]);
+
+		const frameNames = (await readdir(directory)).filter((name) => name.startsWith("frame-")).sort();
+		const pixels: string[] = [];
+
+		for (const frameName of frameNames) {
+			const { stdout } = await execFileAsync(configuration.media.imagemagick.binary, [path.join(directory, frameName), "-format", "%[pixel:p{2,2}]", "info:"]);
+			pixels.push(stdout.trim());
+		}
+
+		return pixels;
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
 };
 
 test("media configuration and uploads require authentication", async () => {
@@ -298,6 +336,30 @@ test("thumbnails validate query parameters and non-images return 404", async () 
 	assert.equal(download.headers.get("content-type"), "image/png");
 	assert.match(download.headers.get("content-disposition") ?? "", /^inline;/);
 	await download.body?.cancel();
+});
+
+test("cropped animated WebP thumbnails keep transparency on every frame", async () => {
+	const session = await registerUser("media-thumbnail-animated-webp");
+
+	const contentUri = await upload(session, {
+		filename: "avatar.webp",
+		contentType: "image/webp",
+		body: animatedTransparentWebp
+	});
+	const mediaIdentifier = identifierOf(contentUri);
+
+	for (const method of ["crop", "scale"]) {
+		const thumbnail = await request("GET", `/_matrix/media/v3/thumbnail/${configuration.server.name}/${mediaIdentifier}?width=32&height=32&method=${method}`, {
+			token: session.accessToken
+		});
+		assert.equal(thumbnail.status, 200, `${method} thumbnail generation failed`);
+		assert.equal(thumbnail.headers.get("content-type"), "image/webp");
+
+		const pixels = await compositedCornerPixels(Buffer.from(await thumbnail.arrayBuffer()));
+		assert.equal(pixels.length, 2, `${method} thumbnail should keep both frames`);
+
+		for (const pixel of pixels) assert.match(pixel, /^srgba\([^)]*,0\)$/, `${method} thumbnail frame is not transparent: ${pixel}`);
+	}
 });
 
 test("preview URLs validate protocols and block local targets", async () => {

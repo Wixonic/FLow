@@ -1,6 +1,6 @@
 // Matrix HTML sanitizer, Markdown renderer, and outgoing Markdown -> HTML converter.
 import { mediaCache } from "./media-cache.js";
-import { store } from "../matrix/store.js";
+import { store, uiState } from "../matrix/store.js";
 
 const escapeHtml = (text = "") => String(text)
 	.replaceAll("&", "&amp;")
@@ -14,10 +14,34 @@ const safeHref = (raw = "") => {
 	return null;
 };
 
+// Resolve a mention to its room member when possible so pills show the
+// display name (a Discord ghost reads "@Wixonic", not its long MXID).
+const resolveMention = (localpart, server) => {
+	const userId = server ? `@${localpart}:${server}` : null;
+	try {
+		const members = uiState.roomId ? store.getMembers(uiState.roomId) : [];
+		const member = members.find((candidate) => userId
+			? candidate.id === userId
+			: candidate.id.replace(/^@/, "").split(":")[0] === localpart);
+		if (member) return { userId: member.id, label: member.name };
+		if (userId) {
+			const view = store.getUserView(uiState.roomId, userId);
+			if (view?.name && view.name !== localpart) return { userId, label: view.name };
+		}
+	} catch {
+		// Store unavailable (tests/native contexts): fall back below.
+	}
+	return { userId, label: localpart };
+};
+
 const mentionSpan = (localpart, server) => {
-	const safeLocal = escapeHtml(localpart);
-	const safeServer = server ? escapeHtml(server) : "";
-	return `<span class="mention" data-localpart="${safeLocal}"${safeServer ? ` data-user-id="@${safeLocal}:${safeServer}"` : ""}>@${safeLocal}</span>`;
+	const { userId, label } = resolveMention(localpart, server);
+	return `<span class="mention" data-localpart="${escapeHtml(localpart)}"${userId ? ` data-user-id="${escapeHtml(userId)}"` : ""}>@${escapeHtml(label)}</span>`;
+};
+
+const decodeHref = (href) => {
+	if (!href) return href;
+	try { return decodeURIComponent(href); } catch { return href; }
 };
 
 // ---- Plain-text Markdown -> HTML (fallback & outgoing) --------------
@@ -36,15 +60,23 @@ const renderInline = (text) => {
 		.replace(/\|\|([^|]+)\|\|/g, '<span class="mx-spoiler" data-mx-spoiler role="button" tabindex="0" aria-label="Spoiler, click to reveal">$1</span>');
 
 	let work = escapeHtml(text);
+	const hrefFor = (url) => url.startsWith("www.") ? `https://${url}` : url;
 	work = work.replace(/`([^`]+)`/g, (_match, code) => stash(`<code>${code}</code>`));
-	work = work.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/g, (_match, label, url) =>
-		stash(`<a class="link unlink" href="${url}" target="_blank" rel="noopener noreferrer">${emphasis(label)}</a>`));
-	work = work.replace(/((?:https?:\/\/[^\s<]+)|(?<![\w.-])@([\w.-]+)(?::([\w.-]+))?)/g, (match, url, mentionUser, mentionServer) => {
+	// Angle-bracketed URLs stay clickable but are stashed before autolinking
+	// so link-embed extraction can suppress their embed (Discord behaviour).
+	work = work.replace(/&lt;((?:https?:\/\/|www\.)[^\s]+?)&gt;/g, (_match, url) => {
+		const clean = url.replace(/[.,;:!?]+$/, "");
+		return stash(`<a class="link unlink" href="${hrefFor(clean)}" target="_blank" rel="noopener noreferrer">${clean}</a>`);
+	});
+	work = work.replace(/\[([^\]]+)\]\(((?:https?:\/\/|www\.)[^\s)]+|mailto:[^\s)]+)\)/g, (_match, label, url) =>
+		stash(`<a class="link unlink" href="${hrefFor(url)}" target="_blank" rel="noopener noreferrer">${emphasis(label)}</a>`));
+	work = work.replace(/((?:(?:https?:\/\/|www\.)[^\s<]+)|(?<![\w.-])@([\w.-]+)(?::([\w.-]+))?)/g, (match, url, mentionUser, mentionServer) => {
 		if (mentionUser) return stash(mentionSpan(mentionUser, mentionServer));
 		const clean = url.replace(/[.,;:!?]+$/, "");
-		const permalink = clean.match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
+		const href = hrefFor(clean);
+		const permalink = decodeHref(href).match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
 		if (permalink) return stash(mentionSpan(permalink[1], permalink[2])) + url.slice(clean.length);
-		return stash(`<a class="link unlink" href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>`) + url.slice(clean.length);
+		return stash(`<a class="link unlink" href="${href}" target="_blank" rel="noopener noreferrer">${clean}</a>`) + url.slice(clean.length);
 	});
 	work = emphasis(work);
 	return work.replace(/\u0000PLH(\d+)\u0000/g, (match, index) => placeholders[Number(index)] ?? match);
@@ -105,7 +137,7 @@ export const renderMarkdownHtml = (text = "") => {
 
 // Detect whether outgoing text contains Markdown formatting worth sending
 // as org.matrix.custom.html (plain messages stay plain m.text).
-const MARKDOWN_HINT = /(\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*\s][^*]*\*|\|\|[^|]+\|\||`[^`]+`|```|^>\s?|\[[^\]]+\]\((?:https?:\/\/|mailto:))/m;
+const MARKDOWN_HINT = /(\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*\s][^*]*\*|\|\|[^|]+\|\||`[^`]+`|```|^>\s?|^-#\s?|\[[^\]]+\]\((?:https?:\/\/|mailto:))/m;
 
 export const markdownToMatrixContent = (text, customEmojiMap = null) => {
 	const hasCustomEmoji = customEmojiMap && customEmojiMap.size > 0;
@@ -167,16 +199,19 @@ const sanitizeNode = (node, outDoc) => {
 		return frag;
 	}
 
-	// matrix.to user permalinks -> native FLow mention span
+	// matrix.to user permalinks -> native FLow mention span. Hrefs are
+	// usually percent-encoded (%40user%3Aserver): decode before matching.
 	if (tag === "a") {
 		const href = safeHref(node.getAttribute("href") ?? "");
-		const permalink = href?.match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
+		const permalink = decodeHref(href)?.match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
 		if (permalink) {
 			const span = outDoc.createElement("span");
 			span.className = "mention";
 			span.dataset.localpart = permalink[1];
 			span.dataset.userId = `@${permalink[1]}:${permalink[2]}`;
-			span.textContent = node.textContent?.trim() || `@${permalink[1]}`;
+			const linkText = node.textContent?.trim() ?? "";
+			const { label } = resolveMention(permalink[1], permalink[2]);
+			span.textContent = linkText && !/^@[\w.-]+(?::[\w.-]+)?$/.test(linkText) ? linkText : `@${label}`;
 			return span;
 		}
 		const a = outDoc.createElement("a");

@@ -1,5 +1,5 @@
 // YouBar profile panel: Edit profile shortcut, presence selector row
-// and the Switch account submenu (design validated on the v4 board).
+// and the Switch account submenu over the stored accounts.
 
 import { getPresenceState, subscribePresence } from "./presence.js";
 import { element } from "./element.js";
@@ -7,10 +7,9 @@ import { getIcon } from "./icon.js";
 import { PresenceMenu } from "./presence-menu.js";
 import { avatarFallback } from "../../components/app/views/shared/user.js";
 import { configuration } from "../../../shared/configuration.js";
+import { saveAccountMeta } from "../matrix/client.js";
 
-const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
-
-export const setupYouPanel = ({ container, selfId }) => {
+export const setupYouPanel = ({ container, selfId, accounts, onSwitchAccount, onAddAccount }) => {
 	const trigger = container.querySelector("#you-trigger");
 	const panel = container.querySelector("#you-panel");
 	const presenceButton = container.querySelector("#you-presence-btn");
@@ -21,6 +20,7 @@ export const setupYouPanel = ({ container, selfId }) => {
 	const switcher = container.querySelector("#you-switcher");
 	const switcherAccounts = container.querySelector("#you-switcher-accounts");
 	const editProfileButton = container.querySelector("#you-edit-profile");
+	const addAccountButton = container.querySelector("#you-add-account");
 
 	const manageAccounts = container.querySelector("#you-manage-accounts");
 	if (manageAccounts) manageAccounts.href = `${configuration.identityWebUrl}/account/`;
@@ -104,6 +104,11 @@ export const setupYouPanel = ({ container, selfId }) => {
 		document.dispatchEvent(new CustomEvent("flow:open-profile-settings"));
 	});
 
+	addAccountButton?.addEventListener("click", (event) => {
+		event.stopPropagation();
+		onAddAccount?.();
+	});
+
 	const onOutside = (event) => {
 		if (!open) return;
 		if (panel?.contains(event.target) || trigger?.contains(event.target) || presenceMenu?.contains(event.target) || switcher?.contains(event.target)) return;
@@ -125,7 +130,6 @@ export const setupYouPanel = ({ container, selfId }) => {
 	const update = (self) => {
 		const localpart = String(selfId ?? "").replace(/^@/, "").split(":")[0];
 		const name = self?.name ?? localpart;
-		const server = String(selfId ?? "").split(":").slice(1).join(":") || configuration.serverName;
 		const nameEl = container.querySelector("#you-panel-name");
 		const mxidEl = container.querySelector("#you-panel-mxid");
 		if (nameEl) nameEl.textContent = name;
@@ -142,26 +146,52 @@ export const setupYouPanel = ({ container, selfId }) => {
 		}
 
 		if (!switcherAccounts) return;
-		const signature = `${selfId}|${name}|${server}|${self?.avatarUrl ?? ""}`;
+
+		// The stored accounts carry the last known profile of every
+		// account; the active one is refreshed from the live self view
+		// and persisted back so inactive rows keep a name and avatar.
+		const storedAccounts = accounts?.length ? accounts : [{ userId: selfId }];
+		const knownAccounts = storedAccounts.map((account) => account.userId === selfId
+			? { ...account, name: self?.name ?? account.name ?? name, avatarUrl: self?.avatarUrl ?? account.avatarUrl }
+			: account);
+		if (!knownAccounts.some((account) => account.userId === selfId)) {
+			knownAccounts.push({ userId: selfId, name, avatarUrl: self?.avatarUrl });
+		}
+		const sortedAccounts = [...knownAccounts].sort((left, right) => {
+			if ((left.userId === selfId) !== (right.userId === selfId)) return left.userId === selfId ? -1 : 1;
+			return (right.lastUsedAt ?? 0) - (left.lastUsedAt ?? 0);
+		});
+
+		const signature = JSON.stringify(sortedAccounts.map((account) => [account.userId, account.name ?? "", account.avatarUrl ?? ""]));
 		if (signature === accountsSignature) return;
 		accountsSignature = signature;
-		const row = element("button", "sw-row is-active");
-		row.type = "button";
-		row.setAttribute("role", "menuitemradio");
-		row.setAttribute("aria-checked", "true");
-		const avatar = element("span", "avatar");
-		avatar.append(avatarFallback({ id: selfId, name, avatarUrl: self?.avatarUrl }));
-		const info = element("span", "sw-info");
-		const nameLine = element("span", "sw-name");
-		nameLine.append(document.createTextNode(name));
-		nameLine.append(element("span", "sw-host-tag", server));
-		const mx = element("span", "sw-mx", selfId);
-		info.append(nameLine, mx);
-		const check = element("span", "sw-state");
-		check.innerHTML = CHECK_SVG;
-		row.append(avatar, info, check);
-		row.addEventListener("click", () => closePanel());
-		switcherAccounts.replaceChildren(row);
+		saveAccountMeta(selfId, { name: self?.name, avatarUrl: self?.avatarUrl });
+
+		const accountRow = (account) => {
+			const isActive = account.userId === selfId;
+			const accountName = account.name ?? String(account.userId ?? "").replace(/^@/, "").split(":")[0] ?? name;
+			const row = element("button", `sw-row${isActive ? " is-active" : ""}`);
+			row.type = "button";
+			row.setAttribute("role", "menuitemradio");
+			row.setAttribute("aria-checked", String(isActive));
+			const avatar = element("span", "avatar");
+			avatar.append(avatarFallback({ id: account.userId, name: accountName, avatarUrl: account.avatarUrl }));
+			const info = element("span", "sw-info");
+			info.append(element("span", "sw-name", accountName), element("span", "sw-mx", account.userId));
+			row.append(avatar, info);
+			if (isActive) {
+				const check = element("span", "sw-state");
+				void getIcon("check").then((checkSvg) => { if (check.isConnected) check.innerHTML = checkSvg; });
+				row.append(check);
+			}
+			row.addEventListener("click", (event) => {
+				event.stopPropagation();
+				if (isActive || !onSwitchAccount) closePanel();
+				else onSwitchAccount(account.userId);
+			});
+			return row;
+		};
+		switcherAccounts.replaceChildren(...sortedAccounts.map(accountRow));
 	};
 
 	return {

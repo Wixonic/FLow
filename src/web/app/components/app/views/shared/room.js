@@ -1,5 +1,5 @@
 import { openEmojiPicker } from "../../../../scripts/lib/emoji-picker.js";
-import { markdownToMatrixContent } from "../../../../scripts/lib/formatting.js";
+import { markdownToMatrixContent, renderMarkdownHtml } from "../../../../scripts/lib/formatting.js";
 import { getIcon } from "../../../../scripts/lib/icon.js";
 import { createRoomModerationButton, openReportDialog } from "../../../../scripts/lib/moderation.js";
 import { setRoomsToggleIcon, syncDrawerBackdrop } from "../../../../scripts/lib/drawers.js";
@@ -8,7 +8,7 @@ import { openProfilePopover } from "../../../../scripts/lib/profile-popover.js";
 import { BACKWARD, hasEarlierHistory, hasRoomCreateEvent, messageView, oldestTimeline, timelineChainEvents, timelineMessageViews } from "../../../../scripts/matrix/mapping.js";
 import { store, uiState } from "../../../../scripts/matrix/store.js";
 
-import { buildReactionPills, renderMessage } from "./message.js";
+import { buildReactionPills, dayLabel, formatTimestamp, renderMessage } from "./message.js";
 import { avatarFallback, userAvatar } from "./user.js";
 import { element } from "../../../../scripts/lib/element.js";
 
@@ -19,11 +19,30 @@ const PAGINATION_THRESHOLD_PX = 160;
 const PIN_BOTTOM_RELEASE_PX = 36;
 const PIN_BOTTOM_SNAP_PX = 8;
 const SHORT_ROOM_MAX_PAGES = 6;
+const MEMBERS_MIN_WIDTH_PX = 192;
+const MEMBERS_MAX_WIDTH_PX = 320; // matches --members-max-width (20rem) in main.css
+const MEMBERS_MIN_CHANNEL_WIDTH_PX = 320; // matches --members-min-channel-width (20rem) in main.css
+const MEMBERS_WIDTH_STORAGE_KEY = "flow:members-width";
+const MEMBERS_VISIBLE_STORAGE_KEY = "flow:members-visible";
+const MEMBERS_DRAWER_MEDIA_QUERY = "(max-width: 50rem)";
 
 const isGroupedWith = (previous, message) => previous !== null
+	&& !previous.system && !message.system
+	&& !previous.redacted && !message.redacted
 	&& previous.authorId === message.authorId
 	&& message.timestamp - previous.timestamp < GROUP_WINDOW_MS
 	&& !message.replyToId;
+
+const sameLocalDay = (a, b) => {
+	const da = new Date(a);
+	const db = new Date(b);
+	return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
+};
+
+// A time divider separates two consecutive messages when they are at
+// least an hour apart, or fall on different local days.
+const hasTimeGap = (previous, message) => previous !== null
+	&& (message.timestamp - previous.timestamp >= 3600_000 || !sameLocalDay(previous.timestamp, message.timestamp));
 
 const roomIcon = (room) => {
 	const icon = element("span", "room-icon");
@@ -42,6 +61,65 @@ const roomIcon = (room) => {
 	return icon;
 };
 
+// Members panel preferences (desktop), persisted like the room
+// list width in bindRoomList.
+const persistMembersWidth = () => {
+	try {
+		localStorage.setItem(MEMBERS_WIDTH_STORAGE_KEY, document.querySelector(".flow-app")?.style.getPropertyValue("--members-width") ?? "");
+	} catch { /* storage unavailable */ }
+};
+
+const persistMembersVisible = (visible) => {
+	try {
+		localStorage.setItem(MEMBERS_VISIBLE_STORAGE_KEY, String(visible));
+	} catch { /* storage unavailable */ }
+};
+
+const restoreMembersPreferences = (roomContainer) => {
+	try {
+		const savedWidth = localStorage.getItem(MEMBERS_WIDTH_STORAGE_KEY);
+		if (savedWidth && /^\d+px$/.test(savedWidth)) {
+			const clampedWidth = Math.min(MEMBERS_MAX_WIDTH_PX, Math.max(MEMBERS_MIN_WIDTH_PX, Number.parseInt(savedWidth, 10)));
+			document.querySelector(".flow-app")?.style.setProperty("--members-width", `${clampedWidth}px`);
+		}
+		roomContainer?.classList.toggle("members-collapsed", localStorage.getItem(MEMBERS_VISIBLE_STORAGE_KEY) === "false");
+	} catch { /* storage unavailable */ }
+};
+
+// Desktop drag handle for the members panel width (fixed-positioned and
+// styled like the rooms resizer so it does not scroll with the list;
+// hidden in drawer modes). Dragging left widens the right-anchored panel,
+// capped so a minimum strip of the channel stays visible.
+const createMembersResizer = (members) => {
+	const roomContainer = members.parentElement;
+	const resizer = element("span", "panel-resizer members-resizer");
+	resizer.setAttribute("aria-hidden", "true");
+	resizer.addEventListener("pointerdown", (event) => {
+		if (!window.matchMedia("(min-width: 50.01rem)").matches) return;
+		event.preventDefault();
+		const startX = event.clientX;
+		const startWidth = members.getBoundingClientRect().width;
+		const roomsWidth = roomContainer.querySelector(".rooms")?.getBoundingClientRect().width ?? 0;
+		const maxWidth = Math.min(MEMBERS_MAX_WIDTH_PX, Math.max(MEMBERS_MIN_WIDTH_PX, roomContainer.clientWidth - roomsWidth - MEMBERS_MIN_CHANNEL_WIDTH_PX));
+		const appRoot = document.querySelector(".flow-app");
+
+		roomContainer.classList.add("members-dragging");
+		const onMove = (moveEvent) => {
+			const width = Math.min(maxWidth, Math.max(MEMBERS_MIN_WIDTH_PX, Math.round(startWidth + startX - moveEvent.clientX)));
+			appRoot?.style.setProperty("--members-width", `${width}px`);
+		};
+		const onUp = () => {
+			document.removeEventListener("pointermove", onMove);
+			document.removeEventListener("pointerup", onUp);
+			roomContainer.classList.remove("members-dragging");
+			persistMembersWidth();
+		};
+		document.addEventListener("pointermove", onMove);
+		document.addEventListener("pointerup", onUp);
+	});
+	return resizer;
+};
+
 const renderHeader = (header, room) => {
 	header.innerHTML = "";
 	header.append(roomIcon(room), element("div", "name", room.name));
@@ -51,24 +129,36 @@ const renderHeader = (header, room) => {
 	}
 
 	// No member count in the header: the count lives in the members
-	// panel title only (see renderMembers). The members button shows
-	// in drawer modes only (see room-container.css) and toggles the
-	// members panel, mutually exclusive with the rooms drawer.
+	// panel title only (see renderMembers). The members button toggles
+	// the panel at every width: column collapse on desktop, drawer
+	// mutually exclusive with the rooms drawer on tablet/phone.
 	const membersButton = element("button", "header-members-button");
 	membersButton.type = "button";
 	membersButton.setAttribute("tooltip", "Members");
 	membersButton.setAttribute("aria-label", "Members");
 	getIcon("user-list").then((svg) => { membersButton.innerHTML = svg; });
+	const initialRoomContainer = header.closest(".room-container");
+	const membersInitiallyVisible = window.matchMedia(MEMBERS_DRAWER_MEDIA_QUERY).matches
+		? initialRoomContainer?.querySelector(".members")?.classList.contains("open") ?? false
+		: !(initialRoomContainer?.classList.contains("members-collapsed") ?? false);
+	membersButton.setAttribute("aria-expanded", String(membersInitiallyVisible));
 	membersButton.addEventListener("click", () => {
 		const root = header.closest(".room-container");
 		const panel = root?.querySelector(".members");
 		if (!panel) return;
-		const open = panel.classList.toggle("open");
-		if (open) {
-			root.querySelector(".rooms")?.classList.remove("open");
-			setRoomsToggleIcon(root, false);
+		if (window.matchMedia(MEMBERS_DRAWER_MEDIA_QUERY).matches) {
+			const open = panel.classList.toggle("open");
+			membersButton.setAttribute("aria-expanded", String(open));
+			if (open) {
+				root.querySelector(".rooms")?.classList.remove("open");
+				setRoomsToggleIcon(root, false);
+			}
+			syncDrawerBackdrop(root);
+		} else {
+			const collapsed = root.classList.toggle("members-collapsed");
+			membersButton.setAttribute("aria-expanded", String(!collapsed));
+			persistMembersVisible(!collapsed);
 		}
-		syncDrawerBackdrop(root);
 	});
 	const moderationButton = createRoomModerationButton(store.client, room.id);
 	header.append(element("div", "spacer"), ...(moderationButton ? [moderationButton] : []), membersButton);
@@ -81,22 +171,25 @@ const renderMembers = (members, roomId) => {
 	const onlineCount = views.filter((member) => member.presence === "online" || member.presence === "dnd" || member.presence === "live").length;
 	const membersHead = element("div", "members-head");
 	membersHead.append(element("div", "members-title", `${joinedCount} member${joinedCount === 1 ? "" : "s"} • ${onlineCount} online`));
-	const closeButton = element("button", "members-close");
-	closeButton.type = "button";
-	closeButton.setAttribute("tooltip", "Close members");
-	closeButton.setAttribute("aria-label", "Close members");
-	getIcon("arrow-line-right").then((svg) => { closeButton.innerHTML = svg; });
-	membersHead.append(closeButton);
 	members.append(membersHead);
+	// Re-appended on every render: innerHTML="" above wiped the previous one.
+	members.append(createMembersResizer(members));
 
 	for (const member of views) {
 		const invited = member.membership === "invite";
 		const row = element("div", `member${member.presence === "offline" || invited ? " offline" : ""}`);
-		row.setAttribute("tooltip", `${member.id}${member.ghost ? " (Discord ghost)" : ""}${invited ? " (invited)" : ""}`);
+		row.setAttribute("tooltip", `${member.id}${invited ? " (invited)" : ""}`);
 
 		const nameElement = element("span", "name", member.name);
 		nameElement.dataset.userId = member.id;
 		row.append(userAvatar(member), nameElement);
+		if (member.ghost) {
+			const discordGhost = element("span", "discord-ghost");
+			discordGhost.setAttribute("role", "img");
+			discordGhost.setAttribute("aria-label", "Discord ghost");
+			getIcon("discord").then((svg) => { discordGhost.innerHTML = svg; });
+			row.append(discordGhost);
+		}
 		row.addEventListener("click", () => { void openProfilePopover({ anchor: row, userId: member.id, roomId }); });
 
 		// Power levels replace Discord roles; only admins get a mark.
@@ -149,6 +242,9 @@ export const displayRoom = (container, roomId) => {
 	const composer = container.querySelector(".message-input");
 	const scrollToBottomButton = container.querySelector(".scroll-to-bottom");
 	const scrollToBottomLabel = scrollToBottomButton?.querySelector(".scroll-to-bottom-label");
+	const roomContainer = members.parentElement;
+
+	restoreMembersPreferences(roomContainer);
 
 	uiState.roomId = roomId;
 
@@ -187,7 +283,7 @@ export const displayRoom = (container, roomId) => {
 		const node = renderMessage({
 			message,
 			author: authorFor(message),
-			grouped: isGroupedWith(previous, message),
+			grouped: !hasTimeGap(previous, message) && isGroupedWith(previous, message),
 			reply: replyFor(message),
 			reactions: store.getReactions(roomId, message.id),
 			canEdit: settled && message.authorId === selfId && !message.redacted && !message.pending && !message.decryptionFailure,
@@ -197,6 +293,13 @@ export const displayRoom = (container, roomId) => {
 		});
 		if (editingNodeId && message.id === editingNodeId) node.classList.add("editing");
 		return node;
+	};
+
+	const dividerFor = (previous, message) => {
+		if (!hasTimeGap(previous, message)) return null;
+		const divider = element("div", "time-divider");
+		divider.append(element("span", "time-divider-label", `${dayLabel(message.timestamp)} · ${formatTimestamp(message.timestamp)}`));
+		return divider;
 	};
 
 	const prefersReducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
@@ -347,6 +450,8 @@ export const displayRoom = (container, roomId) => {
 		const views = timelineMessageViews(timelineChainEvents(sdkRoom)).slice(-INITIAL_WINDOW);
 		let previous = null;
 		for (const view of views) {
+			const divider = dividerFor(previous, view);
+			if (divider) messages.append(divider);
 			const node = nodeFor(view, previous);
 			messages.append(node);
 			nodeById.set(view.id, node);
@@ -375,10 +480,63 @@ export const displayRoom = (container, roomId) => {
 		store.client.sendReadReceipt(event).catch(() => {});
 	};
 
+	// Insert a message at its chronological position instead of always
+	// appending at the end. Late decrypts/edits of not-yet-rendered
+	// messages arrive here (the "message" descriptor fallback below);
+	// appending them blindly strands the tail at a wrong page end —
+	// during backwards pagination they fire in descending order,
+	// before the page chunk is prepended.
+	const insertRendered = (message) => {
+		let index = rendered.length;
+		while (index > 0 && rendered[index - 1].timestamp > message.timestamp) index--;
+		const atEnd = index === rendered.length;
+		const previous = rendered[index - 1] ?? null;
+		const node = nodeFor(message, previous);
+		const next = rendered[index];
+		const nextNode = next ? nodeById.get(next.id) : null;
+		// Recompute the dividers around the insertion point: any divider
+		// that preceded the next message described the gap without this one.
+		const staleDivider = nextNode?.previousElementSibling?.classList.contains("time-divider") ? nextNode.previousElementSibling : null;
+		staleDivider?.remove();
+		if (nextNode) nextNode.before(node);
+		else messages.append(node);
+		const dividerBefore = dividerFor(previous, message);
+		if (dividerBefore) node.before(dividerBefore);
+		if (next && nextNode) {
+			const dividerAfter = dividerFor(message, next);
+			if (dividerAfter) nextNode.before(dividerAfter);
+		}
+		rendered.splice(index, 0, message);
+		nodeById.set(message.id, node);
+		if (next) {
+			// The following message's grouping may have changed.
+			const replacement = nodeFor(next, message);
+			nodeById.get(next.id)?.replaceWith(replacement);
+			nodeById.set(next.id, replacement);
+		}
+		if (atEnd) {
+			const isOwn = message.authorId === selfId;
+			if (pinned || isOwn) {
+				scrollToBottom({ smooth: false });
+				maybeSendReceipt();
+			} else {
+				unseenCount += 1;
+				updateScrollButton();
+			}
+		}
+	};
+
 	const appendLive = (message) => {
+		if (rendered.length > 0 && message.timestamp < rendered[rendered.length - 1].timestamp) {
+			insertRendered(message);
+			return;
+		}
 		const isOwn = message.authorId === selfId;
 		const shouldStick = pinned || isOwn;
-		const node = nodeFor(message, rendered[rendered.length - 1] ?? null);
+		const previous = rendered[rendered.length - 1] ?? null;
+		const divider = dividerFor(previous, message);
+		if (divider) messages.append(divider);
+		const node = nodeFor(message, previous);
 		messages.append(node);
 		nodeById.set(message.id, node);
 		rendered.push(message);
@@ -391,12 +549,61 @@ export const displayRoom = (container, roomId) => {
 		}
 	};
 
+	// The rendered tail can lag behind the SDK timeline tail (windowed
+	// rebuilds, live appends missed in a flush gap, late decryptions):
+	// append, in order, every chain message after the rendered tail
+	// that is not already in the DOM. Without this, wheeling to the
+	// bottom strands the view at a page boundary with no way forward,
+	// since pagination only ever goes backwards.
+	const reconcileTail = () => {
+		if (disposed || rendered.length === 0) return 0;
+		const tailId = rendered[rendered.length - 1].id;
+		const chainEvents = timelineChainEvents(sdkRoom);
+		const tailIndex = chainEvents.findIndex((event) => event?.getId?.() === tailId);
+		if (tailIndex < 0 || tailIndex === chainEvents.length - 1) return 0;
+		const missing = chainEvents.slice(tailIndex + 1)
+			.map((event) => messageView(event))
+			.filter(Boolean)
+			.filter((view) => !nodeById.has(view.id));
+		if (missing.length === 0) return 0;
+		let previous = rendered[rendered.length - 1];
+		for (const view of missing) {
+			const divider = dividerFor(previous, view);
+			if (divider) messages.append(divider);
+			const node = nodeFor(view, previous);
+			messages.append(node);
+			nodeById.set(view.id, node);
+			rendered.push(view);
+			previous = view;
+		}
+		if (pinned) {
+			setScrollTopProgrammatic(content.scrollHeight - content.clientHeight);
+			maybeSendReceipt();
+		} else {
+			unseenCount += missing.length;
+			updateScrollButton();
+		}
+		return missing.length;
+	};
+
 	const removeRendered = (eventId) => {
 		const index = rendered.findIndex((candidate) => candidate.id === eventId);
 		if (index < 0) return;
+		const node = nodeById.get(eventId) ?? null;
+		const staleDivider = node?.previousElementSibling?.classList.contains("time-divider") ? node.previousElementSibling : null;
 		rendered.splice(index, 1);
-		nodeById.get(eventId)?.remove();
+		node?.remove();
 		nodeById.delete(eventId);
+		// The divider before the removed message described its gap; drop
+		// it and let the neighbours' own gap decide below.
+		staleDivider?.remove();
+		const previous = rendered[index - 1] ?? null;
+		const next = rendered[index] ?? null;
+		if (previous && next) {
+			const divider = dividerFor(previous, next);
+			const nextNode = nodeById.get(next.id);
+			if (divider && nextNode) nextNode.before(divider);
+		}
 	};
 
 	// Own sends appear first as local echoes (transaction id, sending
@@ -443,6 +650,8 @@ export const displayRoom = (container, roomId) => {
 		if (historyLoader?.parentElement === messages) insertBeforeNode = historyLoader.nextSibling;
 		let previous = null;
 		for (const view of chunk) {
+			const divider = dividerFor(previous, view);
+			if (divider) messages.insertBefore(divider, insertBeforeNode);
 			const node = nodeFor(view, previous);
 			messages.insertBefore(node, insertBeforeNode);
 			nodeById.set(view.id, node);
@@ -450,12 +659,18 @@ export const displayRoom = (container, roomId) => {
 		}
 		// The previously-first message was rendered ungrouped; if it
 		// now groups with the chunk's last message, swap its node
-		// (grouped rendering hides its avatar/header).
+		// (grouped rendering hides its avatar/header). A time gap at
+		// the seam gets its divider instead (and keeps it ungrouped).
 		const oldFirst = rendered[0];
-		if (oldFirst && isGroupedWith(chunk[chunk.length - 1], oldFirst)) {
-			const replacement = nodeFor(oldFirst, chunk[chunk.length - 1]);
-			nodeById.get(oldFirst.id)?.replaceWith(replacement);
-			nodeById.set(oldFirst.id, replacement);
+		if (oldFirst) {
+			const gapDivider = dividerFor(chunk[chunk.length - 1], oldFirst);
+			const oldNode = nodeById.get(oldFirst.id);
+			if (gapDivider && oldNode) messages.insertBefore(gapDivider, oldNode);
+			if (gapDivider || isGroupedWith(chunk[chunk.length - 1], oldFirst)) {
+				const replacement = nodeFor(oldFirst, chunk[chunk.length - 1]);
+				oldNode?.replaceWith(replacement);
+				nodeById.set(oldFirst.id, replacement);
+			}
 		}
 		rendered = [...chunk, ...rendered];
 	};
@@ -523,6 +738,10 @@ export const displayRoom = (container, roomId) => {
 		if (disposed) return;
 
 		hideHistoryLoader();
+		// Recapture the anchor now, just before mutating the DOM: the
+		// anchor taken before the fetch is stale if the user scrolled
+		// meanwhile, and restoring it would teleport the view back.
+		const freshAnchor = !pinned ? captureScrollAnchor() : null;
 		const renderedIds = new Set(rendered.map((view) => view.id));
 		const candidates = timelineMessageViews(timelineChainEvents(sdkRoom))
 			.filter((view) => !renderedIds.has(view.id));
@@ -531,12 +750,16 @@ export const displayRoom = (container, roomId) => {
 		const firstRenderedId = rendered[0]?.id;
 		const all = timelineMessageViews(timelineChainEvents(sdkRoom));
 		const firstIndex = firstRenderedId ? all.findIndex((view) => view.id === firstRenderedId) : all.length;
-		const chunk = (firstIndex >= 0 ? all.slice(0, firstIndex) : candidates).slice(-PAGE_SIZE)
+		// After a timeline reset the oldest rendered message may no
+		// longer be in the chain (firstIndex < 0): only prepend chain
+		// events older than it, never the newer post-reset chunk.
+		const olderCandidates = candidates.filter((view) => !rendered[0] || view.timestamp < rendered[0].timestamp);
+		const chunk = (firstIndex >= 0 ? all.slice(0, firstIndex) : olderCandidates).slice(-PAGE_SIZE)
 			.filter((view) => !renderedIds.has(view.id));
 		prependChunk(chunk);
 		ensureHistoryStart();
 		if (pinned) setScrollTopProgrammatic(content.scrollHeight - content.clientHeight);
-		else restoreScrollAnchor(anchor);
+		else restoreScrollAnchor(freshAnchor ?? anchor);
 	};
 
 	// Auto-load older pages when a room is shorter than the viewport so
@@ -586,9 +809,25 @@ export const displayRoom = (container, roomId) => {
 	const onScrollEnd = () => {
 		clearTimeout(programmaticTimer);
 		programmaticScroll = false;
+		if (disposed) return;
+		// Wheel/trackpad stops often land in the 9-36px dead zone
+		// between the snap and release thresholds, leaving the view
+		// visually at the bottom but unpinned (new messages would not
+		// stick and the button state would lie). A stop that close to
+		// the bottom counts as pinned.
+		if (!pinned && distanceFromBottom() <= PIN_BOTTOM_RELEASE_PX) {
+			pinned = true;
+			unseenCount = 0;
+			scrollAnchor = null;
+			setScrollTopProgrammatic(content.scrollHeight - content.clientHeight);
+			maybeSendReceipt();
+		}
+		if (distanceFromBottom() <= PAGINATION_THRESHOLD_PX) reconcileTail();
+		updateScrollButton();
 	};
 
 	const onScrollToBottomClick = () => {
+		reconcileTail();
 		scrollToBottom({ smooth: true });
 		maybeSendReceipt();
 	};
@@ -630,6 +869,7 @@ export const displayRoom = (container, roomId) => {
 	const composerBarText = composerBar?.querySelector(".composer-bar-text");
 	const composerBarIcon = composerBar?.querySelector(".composer-bar-icon");
 	const typingBar = container.querySelector(".typing-bar");
+	const suggestionsEl = container.querySelector(".mention-suggestions");
 	const attachButton = container.querySelector(".attach");
 	const emojiButton = container.querySelector(".emoji-button");
 	const fileInput = container.querySelector(".file-input");
@@ -651,12 +891,14 @@ export const displayRoom = (container, roomId) => {
 	let sending = false;
 	let typingSent = false;
 	let lastTypingAt = 0;
+	let suggestionMembers = [];
+	let activeSuggestionIndex = 0;
 
 	const defaultPlaceholder = () => (room.kind === "dm" ? `Message ${room.name}` : `Message #${room.name}`);
 
 	const renderComposerBar = () => {
 		if (!composerBar) return;
-		if (composer) composer.placeholder = editTarget ? "Edit message" : defaultPlaceholder();
+		setComposerPlaceholder(editTarget ? "Edit message" : defaultPlaceholder());
 		if (composerBarIcon) composerBarIcon.hidden = composerBar.dataset.note ? true : !replyTarget;
 		if (composerBar.dataset.note) composerBarText.textContent = composerBar.dataset.note;
 		else if (editTarget) composerBarText.textContent = "Editing message";
@@ -685,6 +927,214 @@ export const displayRoom = (container, roomId) => {
 		composer.style.height = `${Math.min(composer.scrollHeight, 200)}px`;
 	};
 
+	// Rich composer: the editable surface re-renders markdown and mention
+	// pills from its markdown source on every change; serialization walks
+	// the DOM back to that source (pills become their MXID token). Caret
+	// positions are tracked in serialized-source offsets throughout.
+	const composerModel = (root) => {
+		const segments = [];
+		let text = "";
+		const push = (segment) => { segments.push(segment); text += segment.value; };
+		const pushMarker = (value) => push({ kind: "marker", node: null, value });
+		const walk = (node, inQuote = false) => {
+			if (node.nodeType === Node.TEXT_NODE) {
+				push({ kind: "text", node, value: node.textContent ?? "" });
+				return;
+			}
+			if (node.nodeType !== Node.ELEMENT_NODE) return;
+			if (node.classList?.contains("mention")) {
+				const token = node.dataset.userId ?? (node.dataset.localpart ? `@${node.dataset.localpart}` : node.textContent ?? "");
+				push({ kind: "pill", node, value: token });
+				return;
+			}
+			const tag = node.tagName;
+			const kids = () => { for (const child of node.childNodes) walk(child, inQuote); };
+			if (tag === "BR") { pushMarker(inQuote ? "\n> " : "\n"); return; }
+			if (tag === "PRE") {
+				const code = node.querySelector("code");
+				const langClass = [...(code?.classList ?? [])].find((name) => name.startsWith("language-"));
+				pushMarker(`\n\`\`\`${langClass ? langClass.slice("language-".length) : ""}\n`);
+				for (const child of code?.childNodes ?? []) walk(child);
+				pushMarker("\n```\n");
+				return;
+			}
+			if (tag === "STRONG" || tag === "B") { pushMarker("**"); kids(); pushMarker("**"); return; }
+			if (tag === "EM" || tag === "I") { pushMarker("*"); kids(); pushMarker("*"); return; }
+			if (tag === "U") { pushMarker("__"); kids(); pushMarker("__"); return; }
+			if (tag === "DEL" || tag === "S" || tag === "STRIKE") { pushMarker("~~"); kids(); pushMarker("~~"); return; }
+			if (tag === "CODE") { pushMarker("`"); kids(); pushMarker("`"); return; }
+			if (tag === "A") {
+				const href = node.getAttribute("href") ?? "";
+				const label = node.textContent ?? "";
+				if (!href || label === href || href === `https://${label}`) { kids(); return; }
+				pushMarker("["); kids(); pushMarker(`](${href})`);
+				return;
+			}
+			if (node.classList?.contains("mx-spoiler")) { pushMarker("||"); kids(); pushMarker("||"); return; }
+			if (tag === "BLOCKQUOTE") { pushMarker("> "); for (const child of node.childNodes) walk(child, true); pushMarker("\n"); return; }
+			if (node.classList?.contains("footnote")) { pushMarker("-# "); kids(); pushMarker("\n"); return; }
+			if (tag === "DIV" || tag === "P") { kids(); pushMarker("\n"); return; }
+			kids();
+		};
+		for (const child of root.childNodes) walk(child);
+		return { text, segments };
+	};
+
+	const composerRawText = () => composer ? composerModel(composer).text : "";
+	const getComposerText = () => composerRawText().replace(/\n+$/, "");
+
+	const serializedOffsetAt = (targetNode, targetOffset) => {
+		if (!composer || !targetNode || !composer.contains(targetNode)) return null;
+		const range = document.createRange();
+		range.selectNodeContents(composer);
+		range.setEnd(targetNode, targetOffset);
+		return composerModel(range.cloneContents()).text.length;
+	};
+
+	const composerCaretOffset = () => {
+		const selection = window.getSelection();
+		if (!selection?.rangeCount) return null;
+		return serializedOffsetAt(selection.anchorNode, selection.anchorOffset);
+	};
+
+	const composerSelectionOffsets = () => {
+		const selection = window.getSelection();
+		const text = composerRawText();
+		if (!selection?.rangeCount) return { start: text.length, end: text.length };
+		const anchor = serializedOffsetAt(selection.anchorNode, selection.anchorOffset);
+		const focus = serializedOffsetAt(selection.focusNode, selection.focusOffset);
+		if (anchor === null || focus === null) return { start: text.length, end: text.length };
+		return { start: Math.min(anchor, focus), end: Math.max(anchor, focus) };
+	};
+
+	const restoreComposerCaret = (offset) => {
+		if (!composer) return;
+		const selection = window.getSelection();
+		if (!selection) return;
+		const place = (node, nodeOffset) => {
+			const range = document.createRange();
+			range.setStart(node, nodeOffset);
+			range.collapse(true);
+			selection.removeAllRanges();
+			selection.addRange(range);
+		};
+		const placeBefore = (node) => {
+			const range = document.createRange();
+			range.setStartBefore(node);
+			range.collapse(true);
+			selection.removeAllRanges();
+			selection.addRange(range);
+		};
+		const placeAfter = (node) => {
+			const range = document.createRange();
+			range.setStartAfter(node);
+			range.collapse(true);
+			selection.removeAllRanges();
+			selection.addRange(range);
+		};
+		let remaining = offset ?? Number.MAX_SAFE_INTEGER;
+		for (const segment of composerModel(composer).segments) {
+			if (segment.kind === "text") {
+				if (remaining <= segment.value.length) { place(segment.node, remaining); return; }
+				remaining -= segment.value.length;
+			} else if (segment.kind === "pill") {
+				if (remaining === 0) { placeBefore(segment.node); return; }
+				if (remaining <= segment.value.length) { placeAfter(segment.node); return; }
+				remaining -= segment.value.length;
+			} else if (remaining < segment.value.length) {
+				remaining = 0;
+			} else {
+				remaining -= segment.value.length;
+			}
+		}
+		const { segments } = composerModel(composer);
+		const lastText = [...segments].reverse().find((segment) => segment.kind === "text");
+		if (lastText) place(lastText.node, lastText.value.length);
+		else place(composer, 0);
+	};
+
+	const applyComposerFormatting = (caretOffset = null) => {
+		if (!composer) return;
+		const source = composerRawText();
+		const offset = caretOffset ?? composerCaretOffset();
+		composer.innerHTML = source ? renderMarkdownHtml(source) : "";
+		restoreComposerCaret(offset);
+	};
+
+	const setComposerText = (text, caretOffset = null) => {
+		if (!composer) return;
+		composer.textContent = text;
+		applyComposerFormatting(caretOffset ?? text.length);
+	};
+
+	const setComposerPlaceholder = (text) => {
+		if (!composer) return;
+		composer.placeholder = text;
+		if (text) composer.dataset.placeholder = text;
+		else delete composer.dataset.placeholder;
+	};
+
+	// Mention autocomplete: typing @<query> lists room members (ghosts
+	// flagged with the Discord icon); selecting inserts the full MXID,
+	// which submitComposer turns into a mention pill + m.mentions.
+	const closeSuggestions = () => {
+		if (!suggestionsEl) return;
+		suggestionsEl.hidden = true;
+		suggestionsEl.replaceChildren();
+		suggestionMembers = [];
+		activeSuggestionIndex = 0;
+	};
+
+	const mentionQueryAtCaret = () => {
+		if (!composer) return null;
+		const text = composerRawText();
+		const caret = composerCaretOffset() ?? text.length;
+		const match = text.slice(0, caret).match(/(^|\s)@([\w.-]*)$/);
+		return match ? { start: caret - match[2].length - 1, query: match[2].toLowerCase(), caret } : null;
+	};
+
+	const openSuggestions = () => {
+		if (!suggestionsEl || !composer || composer.disabled) return closeSuggestions();
+		const found = mentionQueryAtCaret();
+		if (!found) return closeSuggestions();
+		suggestionMembers = store.getMembers(roomId)
+			.filter((member) => member.membership !== "invite")
+			.filter((member) => member.name.toLowerCase().includes(found.query) || member.id.replace(/^@/, "").split(":")[0].toLowerCase().includes(found.query))
+			.slice(0, 8);
+		if (suggestionMembers.length === 0) return closeSuggestions();
+		activeSuggestionIndex = Math.min(activeSuggestionIndex, suggestionMembers.length - 1);
+		suggestionsEl.replaceChildren(...suggestionMembers.map((member, index) => {
+			const option = element("div", `mention-option${index === activeSuggestionIndex ? " active" : ""}`);
+			option.setAttribute("role", "option");
+			const texts = element("span", "mention-option-texts");
+			texts.append(element("span", "mention-option-name", member.name), element("span", "mention-option-id", member.id));
+			option.append(userAvatar(member, { presence: false }), texts);
+			if (member.ghost) {
+				const glyph = element("span", "discord-glyph");
+				glyph.title = "ghost Discord";
+				glyph.setAttribute("role", "img");
+				glyph.setAttribute("aria-label", "ghost Discord");
+				getIcon("discord").then((svg) => { if (glyph.isConnected) glyph.innerHTML = svg; });
+				option.append(glyph);
+			}
+			option.addEventListener("mousedown", (event) => { event.preventDefault(); insertSuggestion(member); });
+			return option;
+		}));
+		suggestionsEl.hidden = false;
+	};
+
+	const insertSuggestion = (member) => {
+		const found = mentionQueryAtCaret();
+		if (!found || !composer) return closeSuggestions();
+		const text = composerRawText();
+		const caret = found.start + member.id.length + 1;
+		closeSuggestions();
+		setComposerText(`${text.slice(0, found.start)}${member.id} ${text.slice(found.caret)}`, caret);
+		autoresize();
+		composer.focus();
+		restoreComposerCaret(caret);
+	};
+
 	const clearComposerModes = () => {
 		replyTarget = null;
 		editTarget = null;
@@ -696,7 +1146,7 @@ export const displayRoom = (container, roomId) => {
 		const wasEdit = Boolean(editTarget);
 		clearComposerModes();
 		if (wasEdit && composer) {
-			composer.value = "";
+			setComposerText("");
 			autoresize();
 		}
 		composer?.focus();
@@ -728,11 +1178,32 @@ export const displayRoom = (container, roomId) => {
 		store.client.sendTyping(roomId, false, 0).catch(() => {});
 	};
 
+	const onComposerBlur = () => {
+		stopTyping();
+		setTimeout(closeSuggestions, 120);
+	};
+
+	const onComposerClick = () => openSuggestions();
+
+	const onComposerPaste = (event) => {
+		const text = event.clipboardData?.getData("text/plain") ?? "";
+		if (!text) return;
+		event.preventDefault();
+		// Prefer the native insertion (the following input event
+		// re-renders formatting); fall back to a serialized splice.
+		if (document.execCommand?.("insertText", false, text)) return;
+		const { start, end } = composerSelectionOffsets();
+		const raw = composerRawText();
+		setComposerText(`${raw.slice(0, start)}${text}${raw.slice(end)}`, start + text.length);
+		autoresize();
+	};
+
 	const submitComposer = async () => {
-		const text = composer?.value.trim() ?? "";
+		const text = getComposerText().trim();
 		if (!text || sending || !store.client) return;
 		sending = true;
 		stopTyping();
+		closeSuggestions();
 
 		// Build the content from the current modes, then clear the
 		// composer optimistically (the local echo shows the message
@@ -740,6 +1211,14 @@ export const displayRoom = (container, roomId) => {
 		const failedEditTarget = editTarget;
 		const failedReplyTarget = replyTarget;
 		const baseContent = markdownToMatrixContent(text, pendingCustomEmojis);
+		// Full MXIDs ping as-is; bare @localpart resolves against the room
+		// members (what the suggestion dropdown inserts is always full).
+		const members = store.getMembers(roomId);
+		const mentionedUserIds = [...new Set([...text.matchAll(/(?<![\w.-])@([\w.-]+)(?::([\w.-]+))?/g)].map(([, localpart, server]) => {
+			if (server) return `@${localpart}:${server}`;
+			return members.find((member) => member.id.replace(/^@/, "").split(":")[0] === localpart)?.id ?? null;
+		}).filter((userId) => userId && userId !== selfId))];
+		if (mentionedUserIds.length > 0) baseContent["m.mentions"] = { user_ids: mentionedUserIds };
 		let content;
 		if (editTarget) {
 			content = {
@@ -762,7 +1241,7 @@ export const displayRoom = (container, roomId) => {
 		}
 		clearComposerModes();
 		pendingCustomEmojis.clear();
-		if (composer) composer.value = "";
+		setComposerText("");
 		autoresize();
 
 		try {
@@ -774,7 +1253,7 @@ export const displayRoom = (container, roomId) => {
 			replyTarget = failedReplyTarget;
 			applyEditingHighlight(editTarget?.eventId ?? null);
 			if (composer) {
-				composer.value = text;
+				setComposerText(text);
 				autoresize();
 			}
 			renderComposerBar();
@@ -784,10 +1263,11 @@ export const displayRoom = (container, roomId) => {
 		}
 	};
 
-	const onComposerInput = () => {
+	const onComposerInput = (event) => {
+		if (!event.isComposing) applyComposerFormatting();
 		autoresize();
 		if (!store.client || disposed) return;
-		if (composer?.value.trim()) {
+		if (getComposerText().trim()) {
 			if (!typingSent || Date.now() - lastTypingAt > 2500) {
 				typingSent = true;
 				lastTypingAt = Date.now();
@@ -796,10 +1276,24 @@ export const displayRoom = (container, roomId) => {
 		} else {
 			stopTyping();
 		}
+		activeSuggestionIndex = 0;
+		openSuggestions();
 	};
 
 	const onComposerKeydown = (event) => {
-		if (event.key === "Enter" && !event.shiftKey) {
+		if (!suggestionsEl?.hidden && suggestionMembers.length > 0) {
+			if (event.key === "ArrowDown") { event.preventDefault(); activeSuggestionIndex = (activeSuggestionIndex + 1) % suggestionMembers.length; openSuggestions(); return; }
+			if (event.key === "ArrowUp") { event.preventDefault(); activeSuggestionIndex = (activeSuggestionIndex - 1 + suggestionMembers.length) % suggestionMembers.length; openSuggestions(); return; }
+			if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); insertSuggestion(suggestionMembers[activeSuggestionIndex]); return; }
+			if (event.key === "Escape") { closeSuggestions(); return; }
+		}
+		if (event.key === "Enter" && event.shiftKey) {
+			event.preventDefault();
+			const { start, end } = composerSelectionOffsets();
+			const text = composerRawText();
+			setComposerText(`${text.slice(0, start)}\n${text.slice(end)}`, start + 1);
+			autoresize();
+		} else if (event.key === "Enter" && !event.shiftKey) {
 			event.preventDefault();
 			void submitComposer();
 		} else if (event.key === "Escape" && (replyTarget || editTarget)) {
@@ -901,7 +1395,9 @@ export const displayRoom = (container, roomId) => {
 		// matrix.to user permalinks that survived as plain anchors
 		// (e.g. markdown links): profile popover, not a new tab.
 		const contentLink = event.target.closest(".message .content a");
-		const permalinkUser = contentLink?.href?.match(/^https:\/\/matrix\.to\/#\/(@[\w.-]+:[\w.-]+)\/?$/);
+		let linkHref = contentLink?.href ?? "";
+		try { linkHref = decodeURIComponent(linkHref); } catch { /* keep raw href */ }
+		const permalinkUser = linkHref.match(/^https:\/\/matrix\.to\/#\/(@[\w.-]+:[\w.-]+)\/?$/);
 		if (permalinkUser) {
 			event.preventDefault();
 			void openProfilePopover({ anchor: contentLink, userId: permalinkUser[1], roomId });
@@ -958,7 +1454,7 @@ export const displayRoom = (container, roomId) => {
 				replyTarget = null;
 				applyEditingHighlight(eventId);
 				if (composer) {
-					composer.value = view.text;
+					setComposerText(view.text);
 					autoresize();
 				}
 				renderComposerBar();
@@ -998,12 +1494,6 @@ export const displayRoom = (container, roomId) => {
 		if (!replyPreview?.dataset.replyTo) return;
 		event.preventDefault();
 		void jumpToMessage(replyPreview.dataset.replyTo);
-	};
-
-	const onMembersClick = (event) => {
-		if (!event.target.closest(".members-close")) return;
-		members.classList.remove("open");
-		syncDrawerBackdrop(container);
 	};
 
 	const imageInfo = async (file) => {
@@ -1082,11 +1572,11 @@ export const displayRoom = (container, roomId) => {
 			onSelect: (emojiData) => {
 				const char = emojiData.type === "custom" ? emojiData.fallback : emojiData.emoji;
 				if (emojiData.type === "custom") pendingCustomEmojis.set(char, emojiData);
-				const start = composer.selectionStart ?? composer.value.length;
-				const end = composer.selectionEnd ?? composer.value.length;
-				composer.value = composer.value.slice(0, start) + char + composer.value.slice(end);
-				composer.selectionStart = composer.selectionEnd = start + char.length;
+				const { start, end } = composerSelectionOffsets();
+				const raw = composerRawText();
+				setComposerText(`${raw.slice(0, start)}${char}${raw.slice(end)}`, start + char.length);
 				composer.focus();
+				restoreComposerCaret(start + char.length);
 				autoresize();
 			}
 		});
@@ -1124,8 +1614,21 @@ export const displayRoom = (container, roomId) => {
 			const view = messageView(descriptor.event);
 			if (view && !rendered.some((candidate) => candidate.id === view.id)) appendLive(view);
 		} else if (descriptor.type === "timeline-reset" && descriptor.roomId === roomId) {
-			renderInitial({ atBottom: pinned });
-			void fillIfShort();
+			// The SDK fires reset before adding the post-gap chunk (and,
+			// with timeline support disabled, forgets the old live
+			// timeline): rebuilding now would slice a momentarily empty
+			// chain and wipe paginated history, stranding the tail at a
+			// page boundary. Keep the DOM instead: chunk events arrive
+			// as live timeline descriptors and appendLive dedups by id,
+			// then the tail is reconciled once they have landed.
+			if (rendered.length === 0) {
+				renderInitial({ atBottom: pinned });
+				void fillIfShort();
+			} else {
+				requestAnimationFrame(() => {
+					if (!disposed) reconcileTail();
+				});
+			}
 		} else if (descriptor.type === "local-echo" && descriptor.roomId === roomId) {
 			handleLocalEcho(descriptor);
 		} else if (descriptor.type === "relations" && descriptor.roomId === roomId) {
@@ -1135,9 +1638,10 @@ export const displayRoom = (container, roomId) => {
 		} else if (descriptor.type === "message" && descriptor.roomId === roomId && descriptor.eventId) {
 			if (!replaceMessage(descriptor.eventId, descriptor.event) && descriptor.event) {
 				// Decrypted after all (e.g. own encrypted echo that
-				// was not renderable while encrypting): append it.
+				// was not renderable while encrypting), or an edit of a
+				// not-yet-rendered message: insert it chronologically.
 				const view = messageView(descriptor.event);
-				if (view && !rendered.some((candidate) => candidate.id === view.id)) appendLive(view);
+				if (view && !rendered.some((candidate) => candidate.id === view.id)) insertRendered(view);
 			}
 		} else if (descriptor.type === "members" && descriptor.roomId === roomId) {
 			refreshMembers();
@@ -1189,13 +1693,15 @@ export const displayRoom = (container, roomId) => {
 	if (composer) {
 		composer.disabled = false;
 		composer.title = "";
-		composer.placeholder = defaultPlaceholder();
+		setComposerPlaceholder(defaultPlaceholder());
 	}
 
 	composerBar?.querySelector(".composer-bar-cancel")?.addEventListener("click", onComposerBarCancel);
 	composer?.addEventListener("input", onComposerInput);
 	composer?.addEventListener("keydown", onComposerKeydown);
-	composer?.addEventListener("blur", stopTyping);
+	composer?.addEventListener("click", onComposerClick);
+	composer?.addEventListener("paste", onComposerPaste);
+	composer?.addEventListener("blur", onComposerBlur);
 	attachButton?.addEventListener("click", onAttachClick);
 	emojiButton?.addEventListener("click", onEmojiButtonClick);
 	sendButton?.addEventListener("click", onSendClick);
@@ -1205,7 +1711,6 @@ export const displayRoom = (container, roomId) => {
 	messages.addEventListener("click", onMessagesClick);
 	messages.addEventListener("keydown", onMessagesKeydown);
 	messages.addEventListener("load", onMediaLoad, true);
-	members.addEventListener("click", onMembersClick);
 	document.addEventListener("visibilitychange", onVisibilityChange);
 	content.addEventListener("scroll", onScroll, { passive: true });
 	content.addEventListener("scrollend", onScrollEnd, { passive: true });
@@ -1214,13 +1719,16 @@ export const displayRoom = (container, roomId) => {
 		disposed = true;
 		unsubscribe();
 		stopTyping();
+		closeSuggestions();
 		clearTimeout(noteTimer);
 		clearTimeout(programmaticTimer);
 		resizeObserver?.disconnect();
 		composerBar?.querySelector(".composer-bar-cancel")?.removeEventListener("click", onComposerBarCancel);
 		composer?.removeEventListener("input", onComposerInput);
 		composer?.removeEventListener("keydown", onComposerKeydown);
-		composer?.removeEventListener("blur", stopTyping);
+		composer?.removeEventListener("click", onComposerClick);
+		composer?.removeEventListener("paste", onComposerPaste);
+		composer?.removeEventListener("blur", onComposerBlur);
 		attachButton?.removeEventListener("click", onAttachClick);
 		emojiButton?.removeEventListener("click", onEmojiButtonClick);
 		sendButton?.removeEventListener("click", onSendClick);
@@ -1238,7 +1746,6 @@ export const displayRoom = (container, roomId) => {
 		messages.removeEventListener("click", onMessagesClick);
 		messages.removeEventListener("keydown", onMessagesKeydown);
 		messages.removeEventListener("load", onMediaLoad, true);
-		members.removeEventListener("click", onMembersClick);
 		document.removeEventListener("visibilitychange", onVisibilityChange);
 		content.removeEventListener("scroll", onScroll);
 		content.removeEventListener("scrollend", onScrollEnd);
@@ -1247,7 +1754,7 @@ export const displayRoom = (container, roomId) => {
 			delete composerBar.dataset.note;
 		}
 		if (editTarget && composer) {
-			composer.value = "";
+			setComposerText("");
 			autoresize();
 		}
 		if (typingBar) typingBar.hidden = true;

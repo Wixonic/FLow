@@ -6,7 +6,7 @@ import { configureMediaCache, createFetchBytes, createLocalKeyProvider, mediaCac
 import { maybeShowEncryptionPopup, maybeShowQuotaPopup } from "./scripts/lib/media-cache-ui.js";
 import { attachVerificationListeners } from "./scripts/lib/verification-ui.js";
 import { maybeShowRecoveryUnlock } from "./scripts/lib/recovery-ui.js";
-import { clearSession, loadSession, logout, restoreSession } from "./scripts/matrix/client.js";
+import { clearSession, listAccounts, loadSession, logout, restoreSession, switchAccount } from "./scripts/matrix/client.js";
 import { store } from "./scripts/matrix/store.js";
 
 const configureCacheForSession = (session) => configureMediaCache({
@@ -16,6 +16,11 @@ const configureCacheForSession = (session) => configureMediaCache({
 	onEncryptionNeeded: () => void maybeShowEncryptionPopup(mediaCache)
 });
 
+// Set right before reloading into the auth screen to add an account;
+// the stored accounts are untouched, so cancelling there reloads back
+// into the previously active account.
+const ADD_ACCOUNT_KEY = "flow.addAccount.v1";
+
 const start = async (container) => {
 	const handleLogout = async (client) => {
 		store.stop();
@@ -23,20 +28,46 @@ const start = async (container) => {
 		location.reload();
 	};
 
-	const showAuth = (session) => {
+	// Switching accounts reloads the page: the store, crypto and media
+	// cache are all bound to the active session's token, so a clean
+	// restart is safer than swapping the client in place.
+	const appCallbacks = (client) => ({
+		onLogout: handleLogout,
+		onSwitchAccount: (userId) => {
+			if (!switchAccount(userId)) return;
+			store.stop();
+			try { client?.stopClient(); } catch { /* Already stopped. */ }
+			location.reload();
+		},
+		onAddAccount: () => {
+			try { client?.stopClient(); } catch { /* Already stopped. */ }
+			globalThis.sessionStorage?.setItem(ADD_ACCOUNT_KEY, "1");
+			location.reload();
+		}
+	});
+
+	const showAuth = (previousSession) => {
 		let cleanupAuth = null;
 		cleanupAuth = renderAuth(container, {
 			onSuccess: async ({ client, session: nextSession }) => {
 				cleanupAuth?.();
 				await configureCacheForSession(nextSession);
 				attachVerificationListeners(client);
-				renderApp(container, { client, session: nextSession, onLogout: handleLogout });
+				renderApp(container, { client, session: nextSession, ...appCallbacks(client), accounts: listAccounts() });
 				void maybeShowRecoveryUnlock(client);
-			}
+			},
+			onCancel: previousSession ? () => location.reload() : null
 		});
 	};
 
+	const addingAccount = globalThis.sessionStorage?.getItem(ADD_ACCOUNT_KEY) === "1";
+	if (addingAccount) globalThis.sessionStorage?.removeItem(ADD_ACCOUNT_KEY);
+
 	const session = loadSession();
+	if (addingAccount) {
+		showAuth(session);
+		return;
+	}
 	if (!session) {
 		showAuth(null);
 		return;
@@ -47,12 +78,20 @@ const start = async (container) => {
 		await configureCacheForSession(session);
 		attachVerificationListeners(client);
 		container.querySelector(".auth")?.remove();
-		renderApp(container, { client, session, onLogout: handleLogout });
+		renderApp(container, { client, session, ...appCallbacks(client), accounts: listAccounts() });
 		void maybeShowRecoveryUnlock(client);
 	} catch (error) {
 		console.error("flow: session restore failed", error);
-		if (error?.httpStatus === 401 || error?.status === 401) clearSession();
-		showAuth(session);
+		const unauthorized = error?.httpStatus === 401 || error?.status === 401;
+		if (unauthorized) {
+			// Drop only the rejected account; reload onto the next one.
+			clearSession(session.userId);
+			if (listAccounts().length) {
+				location.reload();
+				return;
+			}
+		}
+		showAuth(unauthorized ? null : session);
 	}
 };
 

@@ -540,7 +540,11 @@ export class Media {
 			// transparent GIFs resized with -thumbnail. WebP keeps full
 			// frames because its lossy blended deltas accumulate visible
 			// artefacts over many frames (full frames tested cleaner and
-			// not larger here).
+			// not larger here). -background none must precede -coalesce
+			// (and the crop's -extent below): with the default white
+			// background, -extent filled every frame after the first
+			// with opaque white, so animated WebPs/GIFs kept their
+			// transparency only on frame 0 (e.g. cropped avatars).
 			// Coalescing needs the raised ImageMagick cache limits
 			// (config.ts + policy.xml) for large animations.
 			const preservesAnimation = extension === "gif" || extension === "webp";
@@ -548,6 +552,7 @@ export class Media {
 			const argumentsList = Media.imagemagickArguments()
 				.concat([
 					sourcePath,
+					"-background", "none",
 					"-coalesce"
 				]);
 

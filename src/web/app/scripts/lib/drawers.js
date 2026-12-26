@@ -21,10 +21,21 @@ export const syncDrawerBackdrop = (root) => {
 	backdrop.hidden = !(root.querySelector(".rooms.open") || root.querySelector(".members.open"));
 };
 
+// Keep the header members button's aria-expanded in sync when drawers are
+// closed without going through the button itself (backdrop, Escape, rooms
+// drawer opening, room switch). Drawer modes only: on desktop the button
+// reflects the overlay collapse state instead, handled in room.js.
+export const syncMembersToggleExpanded = (root) => {
+	if (!window.matchMedia("(max-width: 50rem)").matches) return;
+	const open = root?.querySelector(".members")?.classList.contains("open") ?? false;
+	root?.querySelector(".header-members-button")?.setAttribute("aria-expanded", String(open));
+};
+
 export const closeAllDrawers = (root) => {
 	if (!root) return;
 	root.querySelector(".rooms")?.classList.remove("open");
 	root.querySelector(".members")?.classList.remove("open");
+	syncMembersToggleExpanded(root);
 	syncDrawerBackdrop(root);
 	setRoomsToggleIcon(root, false);
 };

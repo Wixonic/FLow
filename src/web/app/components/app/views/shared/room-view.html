@@ -19,6 +19,8 @@
 
 		<div class="typing-bar" hidden></div>
 
+		<div class="mention-suggestions" hidden role="listbox" aria-label="Mention suggestions"></div>
+
 		<div class="composer-shell">
 
 			<div class="composer-bar" hidden>
@@ -53,7 +55,7 @@
 
 				<input class="file-input" type="file" multiple hidden>
 
-				<textarea class="message-input" rows="1" aria-label="Message input"></textarea>
+				<div class="message-input" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message input" data-placeholder="Message"></div>
 
 				<button class="flow-ai-button" type="button" tooltip="FLow AI (soon)" tooltip-orientation="top" aria-label="FLow AI (soon)" aria-disabled="true" data-icon="robot"></button>
 
