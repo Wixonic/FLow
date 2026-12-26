@@ -107,6 +107,8 @@ export class Server extends BaseComponent {
 		Route.post("/_matrix/client/v1/oauth2/device_authorization", Server.handleDeviceAuthorization, true, false),
 		Route.post("/_matrix/client/v1/oauth2/token", Server.handleOauthToken, true, false),
 		Route.post("/_matrix/client/v1/oauth2/revoke", Server.handleOauthRevoke, true, false),
+		Route.get("/_matrix/client/v1/oauth2/clients/:clientId", Server.handleOauthClientInformation, true, false),
+		Route.get("/_matrix/client/v1/oauth2/device_authorization/info", Server.handleDeviceAuthorizationInformation),
 		Route.post("/_matrix/client/v1/oauth2/device_authorization/approve", Server.handleApproveDeviceAuthorization),
 		Route.post("/_matrix/client/v1/oauth2/device_authorization/deny", Server.handleDenyDeviceAuthorization),
 		Route.post("/_matrix/client/v1/oauth2/authorize", Server.handleIssueAuthorizationCode),
@@ -1213,6 +1215,16 @@ export class Server extends BaseComponent {
 
 			return {};
 		});
+	};
+
+	private static handleOauthClientInformation(logger: Logger, server: Server, request: HomeserverRequest, parameters: RouteParameters): Response {
+		return Response.json(OAuth.clientInformation(parameters.clientId ?? ""));
+	};
+
+	private static handleDeviceAuthorizationInformation(logger: Logger, server: Server, request: HomeserverRequest): Response {
+		Client.require(request);
+
+		return Response.json(OAuth.deviceAuthorizationInformation(new URL(request.url).searchParams.get("user_code") ?? ""));
 	};
 
 	private static async handleApproveDeviceAuthorization(logger: Logger, server: Server, request: HomeserverRequest): Promise<Response> {

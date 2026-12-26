@@ -161,8 +161,10 @@ import { fetchPublicProfile, renderPublicProfileCard } from "../shared/public-pr
 		const content = profileData.avatar
 			? `<img src="${esc(profileData.avatar)}" alt="" />`
 			: esc(initial);
+		const status_icon_by_status_name = { online: "circle", idle: "moon", dnd: "minus-circle", invisible: "circle-dashed" };
+		const status_icon_name = status_icon_by_status_name[profileData.status] || "circle";
 		const status = profileData.status && profileData.status !== "offline"
-			? `<span class="estatus${profileData.status !== "online" ? ` ${esc(profileData.status)}` : ""}" title="${esc(statusTitle(profileData.status))}"></span>`
+			? `<span class="estatus${profileData.status !== "online" ? ` ${esc(profileData.status)}` : ""}" title="${esc(statusTitle(profileData.status))}">${icon(status_icon_name)}</span>`
 			: "";
 		return `<span class="eavwrap${small ? " sm" : ""}"><span class="eav">${content}</span>${status}</span>`;
 	};

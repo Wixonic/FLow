@@ -119,17 +119,18 @@ a { color: inherit; }
 }
 .estatus {
 	position: absolute; right: calc(16% - 7.5px); bottom: calc(16% - 7.5px);
-	width: 15px; height: 15px; border-radius: 50%; background: var(--egreen);
+	width: 15px; height: 15px; color: var(--egreen); line-height: 0;
 }
-.estatus.idle { background: #f5b83d; }
-.estatus.dnd { background: #e5484d; }
-.estatus.invisible { background: transparent; box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--et) 42%, var(--eb)); }
+.estatus svg { display: block; width: 100%; height: 100%; }
+.estatus.idle { color: #f5b83d; }
+.estatus.dnd { color: #e5484d; }
+.estatus.invisible { color: color-mix(in srgb, var(--et) 42%, var(--eb)); }
 .estatus.offline { display: none; }
 .eav > img, .eavmini > img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
 .eavwrap.sm .eav {
 	width: 44px; height: 44px; font-size: 15px;
 }
-/* The avatar is notched only where a status dot sits. */
+/* The avatar is notched only where a status icon sits. */
 .eav:has(+ .estatus:not(.offline)) {
 	-webkit-mask-image: radial-gradient(circle at calc(100% - 16%) calc(100% - 16%), transparent 0 9px, #000 10px);
 	mask-image: radial-gradient(circle at calc(100% - 16%) calc(100% - 16%), transparent 0 9px, #000 10px);

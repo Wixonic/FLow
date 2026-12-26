@@ -186,14 +186,19 @@
 	width: var(--dot-size);
 	height: var(--dot-size);
 
-	background: hsla(var(--text), 30%);
-
 	border-radius: 50%;
+	line-height: 0;
 }
 
+.flow-app .presence svg {
+	display: block;
+
+	width: 100%;
+	height: 100%;
+}
 
 .flow-app .presence.online {
-	background: #3fb950;
+	color: #3fb950;
 }
 
 .flow-app .presence.online.calm-pulse {
@@ -202,6 +207,7 @@
 
 .flow-app .presence.live {
 	background: #e5484d;
+	border-radius: 50%;
 
 	animation: flow-presence-live 1.5s ease-out infinite;
 }
@@ -236,34 +242,11 @@
 
 
 .flow-app .presence.unavailable {
-	background: transparent;
-}
-
-.flow-app .presence.unavailable svg {
-	display: block;
-
-	width: 100%;
-	height: 100%;
-
-	fill: #f5b83d;
+	color: #f5b83d;
 }
 
 .flow-app .presence.dnd {
-	background: #e5484d;
-}
-
-.flow-app .presence.dnd::after {
-	content: "";
-
-	position: absolute;
-	left: 23%;
-	right: 23%;
-	top: 43%;
-
-	height: 14%;
-
-	background: #000;
-	border-radius: 1px;
+	color: #e5484d;
 }
 
 .flow-app .presence.busy {
@@ -274,9 +257,7 @@
 }
 
 .flow-app .presence.invisible {
-	background: transparent;
-
-	border: max(2px, calc(var(--dot-size) * 0.27)) solid #6b7280;
+	color: #6b7280;
 }
 
 .flow-app .presence.offline {

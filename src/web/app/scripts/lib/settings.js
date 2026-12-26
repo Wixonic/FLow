@@ -300,7 +300,7 @@ const buildProfileSection = async (client, status, save) => {
 	const flowFields = [colourField, gradientField, bannerField, bioField, sfield("Website (quick link)", websiteInput), sfield("About me", aboutInput), publicRow];
 	section.append(preview, sfield("Display name", nameInput), avatarField);
 	if (flowRecord) {
-		section.append(...flowFields, element("p", "media-cache-note", "Your public page shows your banner, avatar, name colour, bio and About, with your status dot. Detailed presence is not shown."));
+		section.append(...flowFields, element("p", "media-cache-note", "Your public page shows your banner, avatar, name colour, bio and About, with your status icon. Detailed presence is not shown."));
 	} else {
 		previewBanner.hidden = true;
 		section.append(element("p", "media-cache-note", "The extended FLow profile (banner, colours, bio, public page) is not available on this server yet."));

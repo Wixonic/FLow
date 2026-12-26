@@ -217,6 +217,54 @@ export class OAuth extends BaseComponent {
 		};
 	};
 
+	// Authenticated lookup for the QR login page, so it can name the
+	// requesting client before the user approves. Pending grants only.
+	static deviceAuthorizationInformation(userCode: string): Record<string, unknown> {
+		if (userCode === "") throw new ErrorResponse("Missing user_code.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		const row = database.connection.prepare(`
+			SELECT client_id, scope, device_identifier, status, expires_at FROM oauth_device_grants WHERE user_code_hash = ?
+		`).get(hash(OAuth.normalizeUserCode(userCode))) as unknown as DeviceGrantRow | undefined;
+
+		if (!row || row.status !== "pending" || Number(row.expires_at) <= Date.now()) throw new ErrorResponse("Unknown or expired user code.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		const clientRow = database.connection.prepare("SELECT client_name FROM oauth_clients WHERE client_id = ?").get(row.client_id) as unknown as { client_name: string | null } | undefined;
+
+		return {
+			client_id: row.client_id,
+			client_name: clientRow?.client_name ?? null,
+			scope: row.scope,
+			device_identifier: row.device_identifier,
+			expires_at: Number(row.expires_at)
+		};
+	};
+
+	// Public display name lookup for the web consent page: the client_id in
+	// the authorization URL is random, so the page asks the server for the
+	// client_name stored at dynamic registration time.
+	static clientInformation(clientId: string): Record<string, unknown> {
+		if (clientId === "") throw new ErrorResponse("Missing client_id.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		const row = database.connection.prepare(`
+			SELECT client_id, client_name FROM oauth_clients WHERE client_id = ?
+		`).get(clientId) as unknown as { client_id: string; client_name: string | null } | undefined;
+
+		if (!row) throw new ErrorResponse("Unknown OAuth client.", {
+			errcode: ErrorCode.NotFound
+		});
+
+		return {
+			client_id: row.client_id,
+			client_name: row.client_name
+		};
+	};
+
 	// Called by the web consent page after browser login (authorization code
 	// grant). Returns the code and the redirect target for the browser.
 	static issueAuthorizationCode(userIdentifier: string, body: Record<string, unknown>): Record<string, unknown> {
@@ -235,8 +283,27 @@ export class OAuth extends BaseComponent {
 		const codeChallenge = readString("code_challenge");
 		const scope = typeof body.scope === "string" ? body.scope : "";
 		const state = typeof body.state === "string" ? body.state : undefined;
+		const responseMode = typeof body.response_mode === "string" ? body.response_mode : "query";
+
+		if (responseMode !== "query" && responseMode !== "fragment") throw new ErrorResponse("response_mode must be query or fragment.", {
+			errcode: ErrorCode.InvalidParameter
+		});
 
 		if (body.code_challenge_method !== undefined && body.code_challenge_method !== "S256") throw new ErrorResponse("Only S256 code challenges are supported.", {
+			errcode: ErrorCode.InvalidParameter
+		});
+
+		let redirect: URL;
+
+		try {
+			redirect = new URL(redirectUri);
+		} catch {
+			throw new ErrorResponse("redirect_uri is not a valid URL.", {
+				errcode: ErrorCode.InvalidParameter
+			});
+		}
+
+		if ((["javascript:", "data:", "vbscript:", "file:"] as const).includes(redirect.protocol.toLowerCase() as "javascript:")) throw new ErrorResponse("redirect_uri scheme is not allowed.", {
 			errcode: ErrorCode.InvalidParameter
 		});
 
@@ -264,10 +331,18 @@ export class OAuth extends BaseComponent {
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`).run(hash(code), clientId, userIdentifier, redirectUri, scope, deviceIdentifier, codeChallenge, now, now + configuration.oauth.authorizationCodeTtlMilliseconds);
 
-		const redirect = new URL(redirectUri);
+		const responseParameters = new URLSearchParams();
 
-		redirect.searchParams.set("code", code);
-		if (state !== undefined) redirect.searchParams.set("state", state);
+		responseParameters.set("code", code);
+		if (state !== undefined) responseParameters.set("state", state);
+
+		// Element reads code/state from the fragment only when it asks for
+		// response_mode=fragment (its webapp ignores the query string), so
+		// the requested mode must be honoured exactly. The stored code row
+		// keeps the original redirect_uri: the token endpoint compares
+		// against the plain URI the client sends back, without fragment.
+		if (responseMode === "fragment") redirect.hash = responseParameters.toString();
+		else for (const [name, value] of responseParameters) redirect.searchParams.set(name, value);
 
 		return {
 			code,

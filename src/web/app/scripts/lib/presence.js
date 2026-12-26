@@ -18,11 +18,10 @@ import { store } from "../matrix/store.js";
 export const AFK_TIMEOUT_MS = 20 * 60 * 1000;
 
 export const PRESENCE_STATUSES = [
-	{ id: "online", label: "Online", dot: "online" },
-	{ id: "idle", label: "Idle", dot: "unavailable" },
-	{ id: "dnd", label: "Do Not Disturb", dot: "dnd" },
-	{ id: "invisible", label: "Invisible", dot: "invisible" },
-	{ id: "offline", label: "Offline", dot: "offline" },
+	{ id: "online", label: "Online", dot: "online", icon: "circle" },
+	{ id: "idle", label: "Idle", dot: "unavailable", icon: "moon" },
+	{ id: "dnd", label: "Do Not Disturb", dot: "dnd", icon: "minus-circle" },
+	{ id: "invisible", label: "Invisible", dot: "invisible", icon: "circle-dashed" },
 	{ id: "live", label: "Live", dot: "live", disabled: true }
 ];
 
@@ -40,7 +39,7 @@ export const DND_DURATIONS = [
 export const DND_DURATION_BY_ID = Object.fromEntries(DND_DURATIONS.map((duration) => [duration.id, duration]));
 export const DEFAULT_DND_DURATION = "until-changed";
 
-const SELECTABLE_STATUSES = new Set(["online", "idle", "dnd", "invisible", "offline"]);
+const SELECTABLE_STATUSES = new Set(["online", "idle", "dnd", "invisible"]);
 const STORAGE_PREFIX = "flow.presence.v1";
 const SESSION_STORAGE_PREFIX = "flow.presence.session.v1";
 
@@ -166,8 +165,9 @@ export const getPresenceState = () => {
 	return {
 		status: state.status,
 		label: meta.label,
-		// Invisible keeps its grey ring on our own you-bar regardless of AFK.
+		// Invisible keeps its dashed circle on our own you-bar regardless of AFK.
 		dot: state.status === "invisible" ? meta.dot : state.afk ? "unavailable" : meta.dot,
+		icon: state.afk && state.status !== "invisible" ? PRESENCE_STATUS_BY_ID.idle.icon : meta.icon,
 		afk: state.afk,
 		duration: state.duration,
 		durationLabel: duration.label,

@@ -4,37 +4,95 @@ product: flow
 title: FLow QR login
 description: Approve a device sign-in.
 loader: false
+styles:
+- /oauth/main.css
 scripts:
 - /qr-login/main.js
 ---
 
-<main>
+<div class="flow-oauth flow-oauth-page">
+	<div class="flow-oauth-stage">
 
-	<h1>Sign in a new device</h1>
+		<!-- Invalid or expired pairing code -->
+		<section class="flow-oauth-card" data-panel="invalid">
+			<div class="flow-oauth-brandrow">
+				<img class="flow-oauth-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="flow-oauth-wordmark">FLow</span>
+			</div>
+			<span class="flow-oauth-step-kicker">QR login</span>
+			<h3>This code is invalid</h3>
+			<p class="flow-oauth-sub" data-invalid-message>Unknown or expired pairing code.</p>
+			<p class="flow-oauth-fine">Start QR login again from the device.</p>
+		</section>
 
-	<p>Code: <strong id="code"></strong></p>
+		<!-- Sign in (no usable FLow web session) -->
+		<form class="flow-oauth-card is-active" data-panel="signin" id="login-form" novalidate>
+			<div class="flow-oauth-brandrow">
+				<img class="flow-oauth-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="flow-oauth-wordmark">FLow</span>
+			</div>
+			<span class="flow-oauth-step-kicker">QR login</span>
+			<h3>Sign in to continue</h3>
+			<p class="flow-oauth-sub">Sign in, then approve the device sign-in.</p>
 
-	<p id="error" role="alert"></p>
+			<div class="flow-oauth-error" data-error role="alert" hidden></div>
 
-	<form id="login-form">
-		<label>
-			User ID
-			<input id="user-id" required placeholder="@you:flow.wixonic.fr" autocomplete="username" />
-		</label>
-		<br />
-		<label>
-			Password
-			<input id="password" type="password" required autocomplete="current-password" />
-		</label>
-		<br />
-		<button type="submit">Sign in</button>
-	</form>
+			<label class="flow-oauth-field">
+				<span class="flow-oauth-field-label">User ID</span>
+				<span class="flow-oauth-userbox">
+					<span class="flow-oauth-userbox-affix" aria-hidden="true">@</span>
+					<input id="user-id" type="text" placeholder="you" autocomplete="username" spellcheck="false" required />
+					<span class="flow-oauth-userbox-affix" aria-hidden="true">:flow.wixonic.fr</span>
+				</span>
+			</label>
 
-	<div id="actions" hidden>
-		<button id="approve" type="button">Approve</button>
-		<button id="deny" type="button">Deny</button>
+			<label class="flow-oauth-field">
+				<span class="flow-oauth-field-label">Password</span>
+				<input class="flow-oauth-inp" id="password" type="password" autocomplete="current-password" required />
+			</label>
+
+			<button class="flow-oauth-btn primary tall" id="signin-submit" type="submit">Sign in</button>
+		</form>
+
+		<!-- Approve / deny the device grant -->
+		<section class="flow-oauth-card" data-panel="approve">
+			<div class="flow-oauth-brandrow">
+				<img class="flow-oauth-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="flow-oauth-wordmark">FLow</span>
+			</div>
+			<span class="flow-oauth-step-kicker">QR login</span>
+			<h3>Sign in a new device</h3>
+			<p class="flow-oauth-sub"><b data-client-name>A device</b> wants to sign in. Check this code matches the one shown on it.</p>
+
+			<div class="flow-oauth-bigcode" data-user-code></div>
+
+			<div class="flow-oauth-scopes" data-scopes hidden></div>
+
+			<div class="flow-oauth-account">
+				<span class="flow-oauth-account-avatar" data-account-initial aria-hidden="true">?</span>
+				<span class="flow-oauth-account-who"><b data-account-id>@you:flow.wixonic.fr</b><span>Approving as</span></span>
+				<button type="button" data-switch-account>Switch account</button>
+			</div>
+
+			<div class="flow-oauth-error" data-error role="alert" hidden></div>
+
+			<div class="flow-oauth-actions">
+				<button class="flow-oauth-btn" id="deny" type="button">Deny</button>
+				<button class="flow-oauth-btn primary" id="approve" type="button">Approve</button>
+			</div>
+		</section>
+
+		<!-- Done -->
+		<section class="flow-oauth-card" data-panel="done">
+			<div class="flow-oauth-brandrow">
+				<img class="flow-oauth-glyph" src="{{ path.flow }}/app/assets/logo.svg" alt="" />
+				<span class="flow-oauth-wordmark">FLow</span>
+			</div>
+			<div class="flow-oauth-checkic" aria-hidden="true">✓</div>
+			<span class="flow-oauth-step-kicker">QR login</span>
+			<h3 data-done-title>Done</h3>
+			<p class="flow-oauth-sub" data-done-text>The device is signed in. You can close this page.</p>
+		</section>
+
 	</div>
-
-	<p id="done" hidden>Done — you can close this page.</p>
-
-</main>
+</div>

@@ -5,7 +5,7 @@ import { store, uiState } from "../../scripts/matrix/store.js";
 import { getPresenceState, setFlowServerSupported, startPresence, stopPresence } from "../../scripts/lib/presence.js";
 import { setupYouPanel } from "../../scripts/lib/you-panel.js";
 
-import { hueOf, initialsOf, presenceDot } from "./views/shared/user.js";
+import { hueOf, initialsOf, presenceIcon } from "./views/shared/user.js";
 import { openSettings } from "../../scripts/lib/settings.js";
 import { renderDirectMessages } from "./views/direct-messages/direct-messages.js";
 import { openCreateSpaceDialog } from "../../scripts/lib/space-room-ui.js";
@@ -94,10 +94,10 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 
 		const selfPresence = container.querySelector("#self-presence");
 		if (selfPresence) {
-			const dot = presenceDot(presenceState.dot);
-			dot.id = "self-presence";
-			if (dot.classList.contains("online") && !presenceState.afk) dot.classList.add("calm-pulse");
-			selfPresence.replaceWith(dot);
+			const presence_indicator_element = presenceIcon(presenceState.dot);
+			presence_indicator_element.id = "self-presence";
+			if (presence_indicator_element.classList.contains("online") && !presenceState.afk) presence_indicator_element.classList.add("calm-pulse");
+			selfPresence.replaceWith(presence_indicator_element);
 		}
 	};
 
@@ -357,14 +357,7 @@ export const renderApp = (container, { client, session, onLogout } = {}) => {
 	document.addEventListener("flow:open-dm", handleOpenDm);
 	document.addEventListener("flow:open-profile-settings", handleOpenProfileSettings);
 
-	youPanel = setupYouPanel({
-		container,
-		selfId,
-		onSendDm: async () => {
-			await showView(() => renderDirectMessages(main));
-			renderRail();
-		}
-	});
+	youPanel = setupYouPanel({ container, selfId });
 
 	updateSelfBar();
 	updateConnectionState();

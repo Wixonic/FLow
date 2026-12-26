@@ -1,6 +1,7 @@
 // Status list of the profile panel, with the Do Not Disturb duration as a second screen.
 
 import { element } from "./element.js";
+import { getIcon } from "./icon.js";
 import { DND_DURATIONS, PRESENCE_STATUSES, getPresenceState, setDndDuration, setPresenceStatus } from "./presence.js";
 
 export class PresenceMenu {
@@ -64,18 +65,32 @@ export class PresenceMenu {
 				this.render();
 				this.#durationButtons.get(getPresenceState().duration)?.focus({ preventScroll: true });
 			});
-			button.prepend(element("span", `pm-dot ${status.id}`));
+			const status_icon_slot = element("span", `pm-icon ${status.id}`);
+			status_icon_slot.setAttribute("aria-hidden", "true");
+			this.#loadIcon(status_icon_slot, status.icon);
+			button.prepend(status_icon_slot);
 			if (status.id === "dnd") {
 				button.setAttribute("aria-haspopup", "menu");
-				button.append(this.#durationHint, element("span", "pm-chevron", "›"));
+				const chevron_slot = element("span", "pm-chevron");
+				chevron_slot.setAttribute("aria-hidden", "true");
+				this.#loadIcon(chevron_slot, "caret-right");
+				button.append(this.#durationHint, chevron_slot);
 			}
 			this.#statusButtons.set(status.id, button);
 			this.#statusView.append(button);
 		}
 	}
 
+	#loadIcon(icon_slot, icon_name) {
+		void getIcon(icon_name).then((icon_svg) => { if (icon_slot.isConnected) icon_slot.innerHTML = icon_svg; });
+	}
+
 	#buildDurationView() {
-		const back = element("button", "pm-row pm-back", "‹ Do Not Disturb");
+		const back = element("button", "pm-row pm-back");
+		const back_icon_slot = element("span", "pm-back-icon");
+		back_icon_slot.setAttribute("aria-hidden", "true");
+		this.#loadIcon(back_icon_slot, "caret-right");
+		back.append(back_icon_slot, element("span", "pm-label", "Do Not Disturb"));
 		back.type = "button";
 		back.setAttribute("role", "menuitem");
 		back.setAttribute("aria-label", "Back to statuses");

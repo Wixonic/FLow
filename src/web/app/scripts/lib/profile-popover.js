@@ -2,7 +2,7 @@
 // avatar, or a mention. Shows the FLow profile record (banner or
 // gradient, coloured name, bio, About excerpt) with Send a DM /
 // Public page actions and the website quick link at the bottom.
-// The status dot reflects presence (always shown; detailed presence
+// The status icon reflects presence (always shown; detailed presence
 // such as custom status is not shown in v1).
 
 import { getIcon } from "./icon.js";

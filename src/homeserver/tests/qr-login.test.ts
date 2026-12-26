@@ -345,6 +345,110 @@ test("authorization code grant with PKCE S256", async () => {
 	assert.equal(whoami.body.device_id, "QRDEV005");
 });
 
+test("authorization code grant honours response_mode fragment (Element Desktop deep link)", async () => {
+	const approver = await registerUser("qr-fragment");
+	const client = await registerClient(["io.element.desktop:/vector/webapp/?no_universal_links=true"]);
+	const verifier = "probe-verifier-0123456789-abcdefghijklmnopqrstuvwxyz-0123";
+	const challenge = createHash("sha256").update(verifier, "utf8").digest("base64url");
+	const state = "probe-state:element-desktop-ssoid:9c2e26d2-d32e-4174-91b5-12e1e3e1c3df";
+	const redirectUri = "io.element.desktop:/vector/webapp/?no_universal_links=true";
+
+	const issued = await requestJson("POST", "/_matrix/client/v1/oauth2/authorize", {
+		token: approver.accessToken,
+		body: {
+			client_id: client.client_id,
+			redirect_uri: redirectUri,
+			response_mode: "fragment",
+			scope: "urn:matrix:client:api:* urn:matrix:client:device:QRDEV006",
+			state,
+			code_challenge: challenge,
+			code_challenge_method: "S256"
+		}
+	});
+	assert.equal(issued.status, 200, JSON.stringify(issued.body));
+
+	const redirect = new URL(issued.body.redirect_uri as string);
+
+	assert.equal(redirect.searchParams.get("no_universal_links"), "true");
+	assert.equal(redirect.searchParams.get("code"), null);
+	assert.equal(redirect.searchParams.get("state"), null);
+	assert.equal(new URLSearchParams(redirect.hash.slice(1)).get("code"), issued.body.code);
+	assert.equal(new URLSearchParams(redirect.hash.slice(1)).get("state"), state);
+
+	// Element exchanges the code with the plain redirect URI (no fragment).
+	const tokens = await requestJson("POST", "/_matrix/client/v1/oauth2/token", formBody({
+		grant_type: "authorization_code",
+		code: issued.body.code as string,
+		redirect_uri: redirectUri,
+		code_verifier: verifier,
+		client_id: client.client_id
+	}));
+	assert.equal(tokens.status, 200, JSON.stringify(tokens.body));
+	assert.equal(typeof tokens.body.access_token, "string");
+
+	const whoami = await requestJson("GET", "/_matrix/client/v3/account/whoami", {
+		token: tokens.body.access_token
+	});
+	assert.equal(whoami.body.device_id, "QRDEV006");
+});
+
+test("unsupported response_mode is rejected for authorization codes", async () => {
+	const approver = await registerUser("qr-badmode");
+	const client = await registerClient(["https://client.example/callback"]);
+
+	const issued = await requestJson("POST", "/_matrix/client/v1/oauth2/authorize", {
+		token: approver.accessToken,
+		body: {
+			client_id: client.client_id,
+			redirect_uri: "https://client.example/callback",
+			response_mode: "form_post",
+			code_challenge: "challenge",
+			code_challenge_method: "S256"
+		}
+	});
+
+	assertError(issued, 400, "M_INVALID_PARAM");
+});
+
+test("client information endpoint reports the registered client_name", async () => {
+	const client = await registerClient(["https://client.example/callback"]);
+
+	const info = await requestJson("GET", `/_matrix/client/v1/oauth2/clients/${encodeURIComponent(client.client_id as string)}`);
+	assert.equal(info.status, 200, JSON.stringify(info.body));
+	assert.equal(info.body.client_id, client.client_id);
+	assert.equal(info.body.client_name, "Probe Client");
+
+	const unknown = await requestJson("GET", "/_matrix/client/v1/oauth2/clients/flow_unknown_probe_xyz");
+	assertError(unknown, 404, "M_NOT_FOUND");
+});
+
+test("device authorization info requires auth and reports the requesting client", async () => {
+	const approver = await registerUser("qr-info");
+	const client = await registerClient();
+	const grant = await startDeviceGrant(client.client_id, "QRDEV007");
+
+	const anonymous = await requestJson("GET", `/_matrix/client/v1/oauth2/device_authorization/info?user_code=${encodeURIComponent(grant.user_code)}`);
+	assert.equal(anonymous.status, 401, JSON.stringify(anonymous.body));
+
+	const info = await requestJson("GET", `/_matrix/client/v1/oauth2/device_authorization/info?user_code=${encodeURIComponent(grant.user_code)}`, {
+		token: approver.accessToken
+	});
+	assert.equal(info.status, 200, JSON.stringify(info.body));
+	assert.equal(info.body.client_id, client.client_id);
+	assert.equal(info.body.client_name, "Probe Client");
+	assert.equal(info.body.device_identifier, "QRDEV007");
+
+	await requestJson("POST", "/_matrix/client/v1/oauth2/device_authorization/approve", {
+		token: approver.accessToken,
+		body: { user_code: grant.user_code }
+	});
+
+	const decided = await requestJson("GET", `/_matrix/client/v1/oauth2/device_authorization/info?user_code=${encodeURIComponent(grant.user_code)}`, {
+		token: approver.accessToken
+	});
+	assertError(decided, 404, "M_NOT_FOUND");
+});
+
 test("unregistered redirect URI is rejected for authorization codes", async () => {
 	const approver: TestSession = await registerUser("qr-redirect");
 	const client = await registerClient(["https://client.example/callback"]);

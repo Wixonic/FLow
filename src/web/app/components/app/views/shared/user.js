@@ -1,5 +1,6 @@
 import { initialsOf } from "../../../../scripts/matrix/mapping.js";
 import { mediaCache } from "../../../../scripts/lib/media-cache.js";
+import { getIcon } from "../../../../scripts/lib/icon.js";
 
 export { initialsOf };
 
@@ -42,24 +43,26 @@ export const avatarFallback = (user) => {
 
 const PRESENCE_STATES = ["online", "unavailable", "offline", "live", "busy", "dnd", "invisible"];
 
-// Presence dot for a state (full set defined in main.css; the Matrix
-// mapping emits online/unavailable/offline plus FLow dnd). Idle renders
-// its crescent as an inline svg: a yellow crescent alone on transparent.
-export const presenceDot = (state) => {
-	const dot = document.createElement("span");
-	const resolved = PRESENCE_STATES.includes(state) ? state : "offline";
-	dot.classList.add("presence", resolved);
-	if (resolved === "unavailable") {
-		const svgNS = "http://www.w3.org/2000/svg";
-		const svg = document.createElementNS(svgNS, "svg");
-		svg.setAttribute("viewBox", "3.2 3.4 17.4 17.4");
-		svg.setAttribute("aria-hidden", "true");
-		const path = document.createElementNS(svgNS, "path");
-		path.setAttribute("d", "M20.6 13.9A8.8 8.8 0 1 1 10.1 3.4a7.4 7.4 0 0 0 10.5 10.5Z");
-		svg.append(path);
-		dot.append(svg);
+// Presence icon for a state (full set defined in main.css; the Matrix
+// mapping emits online/unavailable/offline plus FLow dnd). Offline has
+// no indicator at all; live/busy keep their legacy CSS rendering.
+const PRESENCE_ICON_BY_STATE = {
+	online: "circle",
+	unavailable: "moon",
+	dnd: "minus-circle",
+	invisible: "circle-dashed"
+};
+
+export const presenceIcon = (state) => {
+	const presence_indicator_element = document.createElement("span");
+	const resolved_state_name = PRESENCE_STATES.includes(state) ? state : "offline";
+	presence_indicator_element.classList.add("presence", resolved_state_name);
+	presence_indicator_element.setAttribute("aria-hidden", "true");
+	const presence_icon_name = PRESENCE_ICON_BY_STATE[resolved_state_name];
+	if (presence_icon_name) {
+		void getIcon(presence_icon_name).then((icon_svg) => { if (presence_indicator_element.isConnected) presence_indicator_element.innerHTML = icon_svg; });
 	}
-	return dot;
+	return presence_indicator_element;
 };
 
 export const userAvatar = (user, { presence = true } = {}) => {
@@ -67,7 +70,7 @@ export const userAvatar = (user, { presence = true } = {}) => {
 	avatar.classList.add("avatar");
 	avatar.append(avatarFallback(user));
 
-	if (presence && user) avatar.append(presenceDot(user.presence));
+	if (presence && user) avatar.append(presenceIcon(user.presence));
 
 	return avatar;
 };
