@@ -22,7 +22,7 @@ const resolveMention = (localpart, server) => {
 		const members = uiState.roomId ? store.getMembers(uiState.roomId) : [];
 		const member = members.find((candidate) => userId
 			? candidate.id === userId
-			: candidate.id.replace(/^@/, "").split(":")[0] === localpart);
+			: candidate.id.replace(/^@/, "").split(":")[0].toLowerCase() === localpart.toLowerCase());
 		if (member) return { userId: member.id, label: member.name };
 		if (userId) {
 			const view = store.getUserView(uiState.roomId, userId);
@@ -66,7 +66,7 @@ const renderInline = (text) => {
 	// so link-embed extraction can suppress their embed (Discord behaviour).
 	work = work.replace(/&lt;((?:https?:\/\/|www\.)[^\s]+?)&gt;/g, (_match, url) => {
 		const clean = url.replace(/[.,;:!?]+$/, "");
-		return stash(`<a class="link unlink" href="${hrefFor(clean)}" target="_blank" rel="noopener noreferrer">${clean}</a>`);
+		return stash(`<a class="link unlink" data-autolink="1" data-angle="1" href="${hrefFor(clean)}" target="_blank" rel="noopener noreferrer">${clean}</a>`);
 	});
 	work = work.replace(/\[([^\]]+)\]\(((?:https?:\/\/|www\.)[^\s)]+|mailto:[^\s)]+)\)/g, (_match, label, url) =>
 		stash(`<a class="link unlink" href="${hrefFor(url)}" target="_blank" rel="noopener noreferrer">${emphasis(label)}</a>`));
@@ -76,7 +76,7 @@ const renderInline = (text) => {
 		const href = hrefFor(clean);
 		const permalink = decodeHref(href).match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
 		if (permalink) return stash(mentionSpan(permalink[1], permalink[2])) + url.slice(clean.length);
-		return stash(`<a class="link unlink" href="${href}" target="_blank" rel="noopener noreferrer">${clean}</a>`) + url.slice(clean.length);
+		return stash(`<a class="link unlink" data-autolink="1" href="${href}" target="_blank" rel="noopener noreferrer">${clean}</a>`) + url.slice(clean.length);
 	});
 	work = emphasis(work);
 	return work.replace(/\u0000PLH(\d+)\u0000/g, (match, index) => placeholders[Number(index)] ?? match);
@@ -258,7 +258,15 @@ const sanitizeNode = (node, outDoc) => {
 
 	const el = outDoc.createElement(tag);
 
-	if (tag === "span" && node.hasAttribute("data-mx-spoiler")) {
+	if (tag === "span" && node.classList.contains("mention")) {
+		// FLow's own formatted mention pills: keep class + routing data
+		// (the generic span path below would drop both).
+		el.className = "mention";
+		const localpart = node.getAttribute("data-localpart");
+		const mentionUserId = node.getAttribute("data-user-id");
+		if (localpart) el.dataset.localpart = localpart;
+		if (mentionUserId) el.dataset.userId = mentionUserId;
+	} else if (tag === "span" && node.hasAttribute("data-mx-spoiler")) {
 		el.className = "mx-spoiler";
 		el.dataset.mxSpoiler = node.getAttribute("data-mx-spoiler") ?? "";
 		el.setAttribute("role", "button");

@@ -964,7 +964,13 @@ export const displayRoom = (container, roomId) => {
 			if (tag === "DEL" || tag === "S" || tag === "STRIKE") { pushMarker("~~"); kids(); pushMarker("~~"); return; }
 			if (tag === "CODE") { pushMarker("`"); kids(); pushMarker("`"); return; }
 			if (tag === "A") {
+				// Autolinks are stashed with data-autolink by the renderer:
+				// their text is the URL (href may lag one keystroke behind
+				// the label while typing inside the link, which must not
+				// turn the source into a markdown link).
 				const href = node.getAttribute("href") ?? "";
+				if (node.hasAttribute("data-angle")) { pushMarker("<"); kids(); pushMarker(">"); return; }
+				if (node.hasAttribute("data-autolink")) { kids(); return; }
 				const label = node.textContent ?? "";
 				if (!href || label === href || href === `https://${label}`) { kids(); return; }
 				pushMarker("["); kids(); pushMarker(`](${href})`);
@@ -1216,7 +1222,7 @@ export const displayRoom = (container, roomId) => {
 		const members = store.getMembers(roomId);
 		const mentionedUserIds = [...new Set([...text.matchAll(/(?<![\w.-])@([\w.-]+)(?::([\w.-]+))?/g)].map(([, localpart, server]) => {
 			if (server) return `@${localpart}:${server}`;
-			return members.find((member) => member.id.replace(/^@/, "").split(":")[0] === localpart)?.id ?? null;
+			return members.find((member) => member.id.replace(/^@/, "").split(":")[0].toLowerCase() === localpart.toLowerCase())?.id ?? null;
 		}).filter((userId) => userId && userId !== selfId))];
 		if (mentionedUserIds.length > 0) baseContent["m.mentions"] = { user_ids: mentionedUserIds };
 		let content;
@@ -1415,7 +1421,7 @@ export const displayRoom = (container, roomId) => {
 				// that opened the wrong profile for unknown mentions.
 				const localpart = popoverTrigger.dataset.localpart;
 				userId = popoverTrigger.dataset.userId
-					?? store.getMembers(roomId).find((member) => member.id.replace(/^@/, "").split(":")[0] === localpart)?.id
+					?? store.getMembers(roomId).find((member) => member.id.replace(/^@/, "").split(":")[0].toLowerCase() === localpart?.toLowerCase())?.id
 					?? (localpart ? `@${localpart}` : userId);
 			}
 			if (userId) {

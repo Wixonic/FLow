@@ -946,6 +946,11 @@ const matrixHtmlToDiscord = async (ctx: BridgeContext, html: string): Promise<st
 		.replace(/<pre[^>]*(?:class="[^"]*language-([A-Za-z0-9+-]+)[^"]*")?[^>]*>([\s\S]*?)<\/pre>/gi, (_whole, language: string | undefined, code: string) => stash("```" + (language ?? "") + "\n" + decodeHtmlEntities(stripHtmlTags(code)).replace(/\n$/, "") + "\n```"))
 		.replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_whole, code: string) => stash("`" + decodeHtmlEntities(stripHtmlTags(code)) + "`"));
 
+	// FLow mention pills carry the target in data-user-id (no matrix.to
+	// link to convert): turn them into real Discord mentions.
+	work = work.replace(/<span\b[^>]*data-user-id="([^"]*)"[^>]*>[\s\S]*?<\/span>/gi, (_whole, rawUserId: string) =>
+		stash(matrixUserToDiscord(ctx, decodeHtmlEntities(rawUserId))));
+
 	work = work.replace(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (_whole, rawHref: string, inner: string) => {
 		const href = decodeHtmlEntities(rawHref);
 		const text = decodeHtmlEntities(stripHtmlTags(inner)).trim();

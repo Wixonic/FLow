@@ -483,3 +483,31 @@ test("Matrix reply fallbacks are not relayed on top of the Discord reply", async
 		database.close();
 	}
 });
+
+test("FLow mention spans in formatted bodies relay as Discord mentions", async () => {
+	const database = new BridgeDatabase(":memory:");
+	const deliveries: Delivery[] = [];
+	const context = createContext(database, new Set(), deliveries);
+	const synchronizer = new BridgeSynchronizer(context);
+
+	try {
+		linkRoom(database, "!room:test", "channel");
+		await synchronizer.process({
+			next_batch: "mention-span",
+			rooms: { join: { "!room:test": { timeline: { events: [{
+				event_id: "$mention", type: "m.room.message", sender: "@alice:test",
+				content: {
+					msgtype: "m.text",
+					body: "@_discord_555:test hello https://flow.example.fr",
+					format: "org.matrix.custom.html",
+					formatted_body: '<span class="mention" data-user-id="@_discord_555:test" data-localpart="_discord_555">@Alice</span> hello <a href="https://flow.example.fr">https://flow.example.fr</a>'
+				}
+			}] } } } }
+		});
+
+		assert.deepEqual(deliveries.map((delivery) => delivery.content), ["**Alice** : <@555> hello https://flow.example.fr"]);
+	} finally {
+		await synchronizer.stop();
+		database.close();
+	}
+});
