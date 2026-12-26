@@ -170,6 +170,26 @@ $("[data-resend]")?.addEventListener("click", async () => {
 	}
 });
 
+/* ---------- Verify email panel ---------- */
+const showVerifyPanel = async (email, { requestResend = false } = {}) => {
+	verifyEmail = email;
+	const verifyPanel = panel("verify");
+	clearPanelMessages(verifyPanel);
+	const emailOut = $("[data-verify-email]", verifyPanel);
+	if (emailOut) emailOut.textContent = verifyEmail;
+	setPanel("verify");
+	if (!requestResend) {
+		startResendCountdown(60);
+		return;
+	}
+	startResendCountdown(60);
+	try {
+		await apiFetch("/api/v1/emails/resend", { method: "POST", body: { email: verifyEmail } });
+	} catch {
+		startResendCountdown(0);
+	}
+};
+
 /* ---------- Sign in ---------- */
 $("#signin-form")?.addEventListener("submit", async (event) => {
 	event.preventDefault();
@@ -191,6 +211,10 @@ $("#signin-form")?.addEventListener("submit", async (event) => {
 	} catch (error) {
 		submit.disabled = false;
 		submit.textContent = label;
+		if (error instanceof ApiError && error.code === "EMAIL_NOT_VERIFIED") {
+			await showVerifyPanel(email, { requestResend: true });
+			return;
+		}
 		showError("signin", errorText(error));
 	}
 });
@@ -212,13 +236,7 @@ $("#signup-form")?.addEventListener("submit", async (event) => {
 	submit.textContent = "Creating account…";
 	try {
 		const data = await apiFetch("/api/v1/accounts", { method: "POST", body: { email, password } });
-		verifyEmail = data.account.email;
-		const emailOut = $("[data-verify-email]", panel("verify"));
-		if (emailOut) emailOut.textContent = verifyEmail;
-		const verifyPanel = panel("verify");
-		clearPanelMessages(verifyPanel);
-		setPanel("verify");
-		startResendCountdown(60);
+		await showVerifyPanel(data.account.email);
 		form.reset();
 	} catch (error) {
 		showError("signup", errorText(error));

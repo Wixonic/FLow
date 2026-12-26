@@ -117,6 +117,7 @@ test("SMTP mailer sends an authenticated multipart message", async () => {
 			requireTls: false,
 			user: "smtp-user",
 			pass: "smtp-pass",
+			replyTo: "contact@wixonic.example",
 			from: "FLow ID <no-reply@id.example>",
 			helo: "id.example",
 			timeoutMs: 5_000
@@ -136,6 +137,7 @@ test("SMTP mailer sends an authenticated multipart message", async () => {
 		assert.deepEqual(received.envelope, ["MAIL FROM:<no-reply@id.example>", "RCPT TO:<wixonic@example.com>"]);
 		assert.match(received.data, /^From: FLow ID <no-reply@id\.example>\r\n/m);
 		assert.match(received.data, /^To: wixonic@example\.com\r\n/m);
+		assert.match(received.data, /^Reply-To: contact@wixonic\.example\r\n/m);
 		assert.match(received.data, /^Subject: New sign-in to your FLow ID\r\n/m);
 		assert.match(received.data, /Content-Type: multipart\/alternative; boundary=/);
 

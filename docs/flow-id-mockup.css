@@ -340,10 +340,9 @@ svg { display: block; }
 	font-weight: 600;
 	white-space: nowrap;
 	text-decoration: none;
-	transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease, color 0.15s ease;
+	transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .btn:hover { border-color: var(--line-3); background: rgba(255, 255, 255, 0.065); }
-.btn:active { transform: scale(0.98); }
 .btn.primary { background: #fff; border-color: #fff; color: #000; font-weight: 700; }
 .btn.primary:hover { background: #dcdcdc; border-color: #dcdcdc; }
 .btn.quiet { border-color: transparent; background: transparent; color: var(--dim); font-weight: 500; }

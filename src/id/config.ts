@@ -9,10 +9,11 @@ export const identityConfiguration = Freezer.deepFreeze({
 		maximumFormBytes: 32 * 1024
 	},
 	smtp: {
-		host: "",
+		host: "smtp.mail.me.com",
 		port: 587,
 		secure: false,
 		requireTls: true,
+		replyTo: "contact@wixonic.fr",
 		from: "FLow ID <no-reply@id.flow.wixonic.fr>",
 		helo: `id.${sharedConfiguration.serverName}`,
 		timeoutMs: 15_000,

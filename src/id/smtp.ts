@@ -12,6 +12,7 @@ export interface SmtpConfig {
 	readonly requireTls?: boolean;
 	readonly user?: string;
 	readonly pass?: string;
+	readonly replyTo?: string;
 	readonly from: string;
 	readonly helo?: string;
 	readonly timeoutMs?: number;
@@ -111,6 +112,7 @@ const buildMessage = (config: SmtpConfig, message: EmailMessage): string => {
 	const headers = [
 		`From: ${from}`,
 		`To: ${to}`,
+		...(config.replyTo?.trim() ? [`Reply-To: ${sanitizeHeader(config.replyTo)}`] : []),
 		`Subject: ${subject}`,
 		`Date: ${new Date().toUTCString()}`,
 		`Message-ID: <${randomUUID()}@${domain}>`,
@@ -150,8 +152,11 @@ export class SmtpMailer implements Mailer {
 		if (!config.host.trim()) throw new Error("SMTP host must not be empty.");
 		if (!Number.isInteger(config.port) || config.port < 1 || config.port > 65535) throw new Error("SMTP port must be valid.");
 		if (config.timeoutMs !== undefined && (!Number.isSafeInteger(config.timeoutMs) || config.timeoutMs < 1)) throw new Error("SMTP timeout must be positive.");
-		if (Boolean(config.user) !== Boolean(config.pass)) throw new Error("SMTP credentials must include both user and password.");
-		this.config = config;
+		const user = config.user?.trim() ? config.user : undefined;
+		const pass = config.pass ? config.pass : undefined;
+		if (Boolean(user) !== Boolean(pass)) throw new Error("SMTP credentials must include both user and password.");
+		if (config.replyTo?.trim()) extractAddress(config.replyTo);
+		this.config = { ...config, user, pass };
 	}
 
 	private async sendMessage(message: EmailMessage): Promise<void> {

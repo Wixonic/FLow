@@ -206,12 +206,26 @@ DROP TABLE oidc_keys;
 ALTER TABLE oidc_keys_migrated RENAME TO oidc_keys;
 `;
 
+// Manual OpenID links created before provisioned_at was stamped on linking stay NULL; a local link with no provisioning outbox row is established, not pending, so backfill it (pending auto-provisioning rows always carry an outbox entry).
+const schemaV6 = `
+UPDATE matrix_accounts SET provisioned_at = linked_at
+WHERE provisioned_at IS NULL
+AND EXISTS (
+	SELECT 1 FROM handles
+	WHERE handles.account_id = matrix_accounts.account_id
+	AND handles.state = 'active'
+	AND handles.handle = substr(matrix_accounts.user_id, 2, instr(matrix_accounts.user_id, ':') - 2)
+	AND NOT EXISTS (SELECT 1 FROM matrix_provisioning_outbox WHERE localpart = handles.handle)
+);
+`;
+
 const migrations = [
 	{ version: 1, name: "base", sql: schemaV1 },
 	{ version: 2, name: "identity-extensions", sql: schemaV2 },
 	{ version: 3, name: "matrix-provisioning-outbox", sql: schemaV3 },
 	{ version: 4, name: "matrix-provisioned-at", sql: schemaV4 },
-	{ version: 5, name: "oidc-key-out-of-db", sql: schemaV5 }
+	{ version: 5, name: "oidc-key-out-of-db", sql: schemaV5 },
+	{ version: 6, name: "matrix-manual-link-provisioned-at", sql: schemaV6 }
 ];
 
 export class IdDatabase extends SqliteDatabase {

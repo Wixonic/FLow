@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { InternalApiError } from "../../shared/internal-client.ts";
 import { AccountService } from "../accounts.ts";
 import { createIdConfig, identityConfiguration } from "../config.ts";
 import { IdDatabase } from "../database.ts";
@@ -127,6 +128,61 @@ test("closing an account cannot recall a provisioning request already sent", asy
 		release.resolve();
 		await work?.catch(() => undefined);
 		database.close();
+	}
+});
+
+test("a refused profile sync does not unlink a manually linked local Matrix account", async () => {
+	const database = new IdDatabase(":memory:");
+	const config = createIdConfig();
+	const refusing = { ensureLocalUser: async () => { throw new InternalApiError("Refused by the homeserver.", 409); } };
+	const pending = new AccountService(database, config, { provisioner: refusing });
+
+	try {
+		const { account } = await pending.createOAuthAccount({ provider: "discord", subject: "1234", username: "alice", email: "alice@example.com", handle: "alice" });
+		// The pending auto-provisioning link is dropped on refusal, as before.
+		assert.equal(database.connection.prepare("SELECT 1 FROM matrix_accounts WHERE user_id = ?").get(`@alice:${config.matrixServerName}`), undefined);
+		assert.equal(database.connection.prepare("SELECT 1 FROM matrix_provisioning_outbox WHERE localpart = 'alice'").get(), undefined);
+
+		pending.linkMatrixAccount(account.id, { homeserver: config.matrixServerName, userId: `@alice:${config.matrixServerName}` });
+		const linked = database.connection.prepare("SELECT provisioned_at FROM matrix_accounts WHERE user_id = ?").get(`@alice:${config.matrixServerName}`) as { provisioned_at: number | null };
+		assert.notEqual(linked.provisioned_at, null);
+
+		const service = new AccountService(database, config, { provisioner: refusing });
+		service.updateProfile(account.id, { displayName: "Alice Cooper" });
+		await service.processPending();
+
+		const after = database.connection.prepare("SELECT provisioned_at FROM matrix_accounts WHERE user_id = ?").get(`@alice:${config.matrixServerName}`) as { provisioned_at: number | null } | undefined;
+		assert.equal(after?.provisioned_at, linked.provisioned_at);
+		assert.equal(database.connection.prepare("SELECT 1 FROM matrix_provisioning_outbox WHERE localpart = 'alice'").get(), undefined);
+	} finally {
+		database.close();
+	}
+});
+
+test("migration backfills established manual links but not pending auto-provisioning", async () => {
+	const directory = mkdtempSync(path.join(os.tmpdir(), "flow-id-worker-test-"));
+	const databasePath = path.join(directory, "id.sqlite");
+	const config = createIdConfig({ databasePath });
+	let database = new IdDatabase(databasePath);
+	const service = new AccountService(database, config);
+
+	try {
+		await service.createOAuthAccount({ provider: "discord", subject: "alice", username: "alice", email: "alice@example.com", handle: "alice" });
+		await service.createOAuthAccount({ provider: "discord", subject: "bob", username: "bob", email: "bob@example.com", handle: "bob" });
+		// Bob simulates a pre-fix manual link: established, with no provisioning outbox row.
+		database.connection.prepare("DELETE FROM matrix_provisioning_outbox WHERE localpart = 'bob'").run();
+		database.connection.prepare("DELETE FROM id_migrations WHERE version = 6").run();
+
+		database.close();
+		database = new IdDatabase(databasePath);
+
+		const alice = database.connection.prepare("SELECT provisioned_at FROM matrix_accounts WHERE user_id = ?").get(`@alice:${config.matrixServerName}`) as { provisioned_at: number | null };
+		const bob = database.connection.prepare("SELECT linked_at, provisioned_at FROM matrix_accounts WHERE user_id = ?").get(`@bob:${config.matrixServerName}`) as { linked_at: number; provisioned_at: number | null };
+		assert.equal(alice.provisioned_at, null);
+		assert.equal(bob.provisioned_at, bob.linked_at);
+	} finally {
+		database.close();
+		rmSync(directory, { recursive: true, force: true });
 	}
 });
 

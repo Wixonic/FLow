@@ -359,10 +359,12 @@ export class AccountService {
 				} catch (error) {
 					if (error instanceof InternalApiError && error.status === 409) {
 						const localUserId = `@${row.localpart}:${this.config.matrixServerName}`;
-						const link = this.database.connection.prepare("SELECT account_id FROM matrix_accounts WHERE homeserver = ? AND user_id = ?").get(this.config.matrixServerName, localUserId) as { account_id: string } | undefined;
-						if (link) this.database.connection.prepare("DELETE FROM matrix_accounts WHERE homeserver = ? AND user_id = ? AND account_id = ?").run(this.config.matrixServerName, localUserId, link.account_id);
+						const link = this.database.connection.prepare("SELECT account_id, provisioned_at FROM matrix_accounts WHERE homeserver = ? AND user_id = ?").get(this.config.matrixServerName, localUserId) as { account_id: string; provisioned_at: number | null } | undefined;
+						// Only a pending auto-provisioning link (never confirmed) is dropped on refusal; an established link (provisioned, or manually verified via OpenID) keeps its handle-keyed identity and only loses this profile sync.
+						if (link && link.provisioned_at === null) this.database.connection.prepare("DELETE FROM matrix_accounts WHERE homeserver = ? AND user_id = ? AND account_id = ?").run(this.config.matrixServerName, localUserId, link.account_id);
 						this.database.connection.prepare("DELETE FROM matrix_provisioning_outbox WHERE localpart = ? AND display_name = ?").run(row.localpart, row.display_name);
-						logger.error(`[ID] Matrix provisioning for @${row.localpart} was refused by the homeserver; the FLow ID link was removed.`);
+						if (link && link.provisioned_at !== null) logger.warn(`[ID] Matrix profile sync for @${row.localpart} was refused by the homeserver; the established FLow ID link was kept.`);
+						else logger.error(`[ID] Matrix provisioning for @${row.localpart} was refused by the homeserver; the FLow ID link was removed.`);
 						continue;
 					}
 					const delay = Math.min(identityConfiguration.worker.maximumRetryMilliseconds, identityConfiguration.worker.initialRetryMilliseconds * 2 ** Math.min(row.attempts, 10));
@@ -1044,14 +1046,17 @@ export class AccountService {
 		const userIdServer = userId.slice(userId.indexOf(":") + 1).toLowerCase();
 		if (userIdServer !== homeserver) throw invalidInput("The Matrix user ID does not belong to this homeserver.");
 		const now = this.clock();
+		const localUserId = account.handle ? `@${account.handle}:${this.config.matrixServerName}` : null;
+		const isLocal = localUserId !== null && homeserver === this.config.matrixServerName && userId.toLowerCase() === localUserId.toLowerCase();
 
 		return this.database.transaction(() => {
-			const existing = this.database.connection.prepare("SELECT account_id, linked_at FROM matrix_accounts WHERE homeserver = ? AND user_id = ?").get(homeserver, userId) as { account_id: string; linked_at: number } | undefined;
+			const existing = this.database.connection.prepare("SELECT account_id, linked_at, provisioned_at FROM matrix_accounts WHERE homeserver = ? AND user_id = ?").get(homeserver, userId) as { account_id: string; linked_at: number; provisioned_at: number | null } | undefined;
 			if (existing) {
 				if (existing.account_id !== account.id) throw new IdError("MATRIX_ACCOUNT_TAKEN", 409, "This Matrix account is already linked to another FLow ID.");
+				if (isLocal && existing.provisioned_at === null) this.database.connection.prepare("UPDATE matrix_accounts SET provisioned_at = ? WHERE homeserver = ? AND user_id = ? AND account_id = ?").run(now, homeserver, userId, account.id);
 				return { homeserver, userId, linkedAt: existing.linked_at };
 			}
-			this.database.connection.prepare("INSERT INTO matrix_accounts (homeserver, user_id, account_id, linked_at) VALUES (?, ?, ?, ?)").run(homeserver, userId, account.id, now);
+			this.database.connection.prepare("INSERT INTO matrix_accounts (homeserver, user_id, account_id, linked_at, provisioned_at) VALUES (?, ?, ?, ?, ?)").run(homeserver, userId, account.id, now, isLocal ? now : null);
 			return { homeserver, userId, linkedAt: now };
 		});
 	}
