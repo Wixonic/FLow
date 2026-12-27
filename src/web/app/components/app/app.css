@@ -34,3 +34,13 @@
 
 	overflow: clip;
 }
+
+/* Phone: content always spans the full width; the spaces rail (when
+   the channel selector shows it) overlays the left edge instead of
+   shifting the layout. */
+@media (max-width: 38rem) {
+	.flow-app main {
+		left: 0;
+		width: 100%;
+	}
+}

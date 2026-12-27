@@ -24,6 +24,8 @@
 //                on desktop — is injected by the host, see
 //                createLocalKeyProvider for the webview-local fallback)
 
+import { registerAnimatedMedia } from "./animation-policy.js";
+
 export const DEFAULT_QUOTA_BYTES = 10 * 1024 ** 3; // 10 GiB
 export const QUOTA_POPUP_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 export const ENCRYPTION_PROMPT_SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -31,6 +33,62 @@ export const ENCRYPTION_PROMPT_SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
 const SETTINGS_KEY = "flow.mediaCache.settings.v1";
 const INDEX_KEY = "flow.mediaCache.index.v1";
 const KEY_MATERIAL_KEY = "flow.mediaCache.encryptionKey.v1";
+const STILL_MAX_DIMENSION = 1024;
+
+const matchesAscii = (bytes, offset, text) => {
+	if (offset < 0 || offset + text.length > bytes.length) return false;
+	for (let index = 0; index < text.length; index += 1) {
+		if (bytes[offset + index] !== text.charCodeAt(index)) return false;
+	}
+	return true;
+};
+
+const hasRiffChunk = (bytes, chunkId) => {
+	let offset = 12;
+	while (offset + 8 <= bytes.length) {
+		if (matchesAscii(bytes, offset, chunkId)) return true;
+		const size = (bytes[offset + 4] | (bytes[offset + 5] << 8) | (bytes[offset + 6] << 16) | (bytes[offset + 7] << 24)) >>> 0;
+		offset += 8 + size + (size & 1);
+	}
+	return false;
+};
+
+const hasPngChunk = (bytes, chunkId) => {
+	let offset = 8;
+	while (offset + 12 <= bytes.length) {
+		if (matchesAscii(bytes, offset + 4, chunkId)) return true;
+		const length = ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+		offset += 12 + length;
+	}
+	return false;
+};
+
+// Only animated raster images need a first-frame still: static PNG/WebP
+// and static GIFs keep their normal single-source rendering.
+export const isAnimatedImageBytes = (input, contentType = "") => {
+	const bytes = input instanceof Uint8Array ? input : new Uint8Array(input ?? []);
+	const mime = String(contentType ?? "").split(";")[0].trim().toLowerCase();
+	if (mime === "image/gif") {
+		if (!(matchesAscii(bytes, 0, "GIF87a") || matchesAscii(bytes, 0, "GIF89a"))) return false;
+		let graphicsControls = 0;
+		for (let offset = 0; offset + 2 < bytes.length; offset += 1) {
+			if (bytes[offset] === 0x21 && bytes[offset + 1] === 0xf9 && bytes[offset + 2] === 0x04) {
+				graphicsControls += 1;
+				if (graphicsControls > 1) return true;
+			}
+		}
+		return false;
+	}
+	if (mime === "image/webp") {
+		if (!(matchesAscii(bytes, 0, "RIFF") && matchesAscii(bytes, 8, "WEBP"))) return false;
+		return hasRiffChunk(bytes, "ANIM");
+	}
+	if (mime === "image/png" || mime === "image/apng") {
+		if (!matchesAscii(bytes, 0, "\x89PNG\r\n\x1a\n")) return false;
+		return hasPngChunk(bytes, "acTL");
+	}
+	return false;
+};
 
 const defaultSettings = () => ({
 	quotaBytes: DEFAULT_QUOTA_BYTES, // null = unlimited
@@ -381,6 +439,8 @@ export class MediaCache {
 		this.index = new Map();
 		this.pending = new Map(); // L1 dedup: key -> Promise<record>
 		this.objectUrls = new Map(); // L1: key -> blob URL
+		this.stillObjectUrls = new Map(); // L1: key -> Promise<blob URL | null> (first frame)
+		this.animatedKinds = new Map(); // L1: key -> whether the bytes are animated
 		this.storageIds = new Map();
 		this.initialized = false;
 	}
@@ -531,6 +591,8 @@ export class MediaCache {
 		if (!entry) return false;
 		await this.backend.delete(entry.storageId);
 		this.revokeObjectUrl(key);
+		this.revokeStillObjectUrl(key);
+		this.animatedKinds.delete(key);
 		this.index.delete(key);
 		this.persistIndex();
 		return true;
@@ -540,6 +602,32 @@ export class MediaCache {
 		const url = this.objectUrls.get(key);
 		if (url && typeof URL !== "undefined" && URL.revokeObjectURL) URL.revokeObjectURL(url);
 		this.objectUrls.delete(key);
+	}
+
+	revokeStillObjectUrl(key) {
+		const pending = this.stillObjectUrls.get(key);
+		this.stillObjectUrls.delete(key);
+		if (!pending) return;
+		void Promise.resolve(pending).then((url) => {
+			if (url && typeof URL !== "undefined" && URL.revokeObjectURL) URL.revokeObjectURL(url);
+		}).catch(() => {});
+	}
+
+	isAnimatedRecord(record) {
+		if (!record) return false;
+		if (!this.animatedKinds.has(record.key)) {
+			this.animatedKinds.set(record.key, isAnimatedImageBytes(record.bytes, record.contentType));
+		}
+		return this.animatedKinds.get(record.key);
+	}
+
+	ensureObjectUrl(record) {
+		if (!record) return null;
+		if (!this.objectUrls.has(record.key)) {
+			if (typeof URL === "undefined" || !URL.createObjectURL) return null;
+			this.objectUrls.set(record.key, URL.createObjectURL(new Blob([record.bytes], { type: record.contentType ?? undefined })));
+		}
+		return this.objectUrls.get(record.key);
 	}
 
 	// Core resolve: returns decoded plaintext bytes. `descriptor` carries
@@ -626,13 +714,7 @@ export class MediaCache {
 	}
 
 	async getObjectUrl(descriptor) {
-		const record = await this.resolveBytes(descriptor);
-		if (!record) return null;
-		if (!this.objectUrls.has(record.key)) {
-			if (typeof URL === "undefined" || !URL.createObjectURL) return null;
-			this.objectUrls.set(record.key, URL.createObjectURL(new Blob([record.bytes], { type: record.contentType ?? undefined })));
-		}
-		return this.objectUrls.get(record.key);
+		return this.ensureObjectUrl(await this.resolveBytes(descriptor));
 	}
 
 	// Augment an <img>: swap its src for the cached blob URL once
@@ -650,6 +732,79 @@ export class MediaCache {
 		} catch (error) {
 			// Cache failure: fall through to the direct URL.
 			if (descriptor.encryptedFile) console.warn("media-cache: encrypted bindImage failed, falling back to direct URL", error);
+		}
+		img.src = fetchUrl;
+		return false;
+	}
+
+	stillObjectUrlForRecord(record) {
+		if (!record || !this.isAnimatedRecord(record)) return Promise.resolve(null);
+		if (!this.stillObjectUrls.has(record.key)) {
+			const extraction = (async () => {
+				if (typeof createImageBitmap !== "function" || typeof document === "undefined") return null;
+				const bitmap = await createImageBitmap(new Blob([record.bytes], { type: record.contentType ?? undefined }));
+				try {
+					const canvas = document.createElement("canvas");
+					const scale = Math.min(1, STILL_MAX_DIMENSION / Math.max(bitmap.width || 1, bitmap.height || 1));
+					canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+					canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+					const context = canvas.getContext("2d");
+					if (!context) return null;
+					context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+					const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+					return blob && typeof URL !== "undefined" && URL.createObjectURL ? URL.createObjectURL(blob) : null;
+				} finally {
+					bitmap.close?.();
+				}
+			})().catch(() => null);
+			this.stillObjectUrls.set(record.key, extraction);
+		}
+		return this.stillObjectUrls.get(record.key);
+	}
+
+	// First-frame still for animated raster types only, extracted from
+	// the cached bytes (GIF/WebP/APNG decode to their first frame
+	// through createImageBitmap). Returns null for static types and
+	// whenever extraction is unavailable; callers then keep the
+	// animated/original rendering as-is.
+	async getStillObjectUrl(descriptor = {}) {
+		return this.stillObjectUrlForRecord(await this.resolveBytes(descriptor));
+	}
+
+	// Like bindImage, but animated images swap between their extracted
+	// still frame and the animated original under the animation policy
+	// (see animation-policy.js). Static images keep the plain bindImage
+	// path (no canvas re-encode, no policy registration).
+	// `options.kind` is "gif" (media) or "avatar"; `options.hoverContext`
+	// overrides the hover container.
+	async bindAnimatedImage(img, fetchUrl, descriptor = {}, { kind = "gif", hoverContext = null } = {}) {
+		if (!img || !fetchUrl) return false;
+		try {
+			const resolvedDescriptor = { ...descriptor, url: fetchUrl, fetchUrl, context: descriptor.context ?? "thumbnail-render" };
+			const record = await this.resolveBytes(resolvedDescriptor);
+			const url = this.ensureObjectUrl(record);
+			if (url) {
+				if (!this.isAnimatedRecord(record)) {
+					img.src = url;
+					return true;
+				}
+				const stillUrl = await this.stillObjectUrlForRecord(record).catch(() => null);
+				if (!stillUrl) {
+					img.src = url;
+					return true;
+				}
+				registerAnimatedMedia(img, {
+					kind,
+					hoverContext,
+					onAnimate: (animate) => {
+						const next = animate ? url : stillUrl;
+						if (img.src !== next) img.src = next;
+					}
+				});
+				return true;
+			}
+		} catch (error) {
+			if (descriptor.encryptedFile) console.warn("media-cache: encrypted bindAnimatedImage failed, falling back to direct URL", error);
 		}
 		img.src = fetchUrl;
 		return false;
@@ -722,7 +877,11 @@ export class MediaCache {
 	async clear() {
 		await this.init();
 		await this.backend.clear();
-		for (const key of [...this.objectUrls.keys()]) this.revokeObjectUrl(key);
+		for (const key of new Set([...this.objectUrls.keys(), ...this.stillObjectUrls.keys()])) {
+			this.revokeObjectUrl(key);
+			this.revokeStillObjectUrl(key);
+		}
+		this.animatedKinds.clear();
 		this.index.clear();
 		this.persistIndex();
 		return this.stats();

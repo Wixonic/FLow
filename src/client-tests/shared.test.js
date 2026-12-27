@@ -62,3 +62,154 @@ test("sign-in only returns to FLow ID or the OAuth pages of its API", async () =
 	assert.equal(safeReturnTo("//example.org/"), null);
 	assert.equal(safeReturnTo("javascript:alert(1)"), null);
 });
+
+test("link tooltips strip the scheme and ignore non-displayable hrefs", async () => {
+	const { linkTooltipText } = await import("../web/app/scripts/lib/tooltip.js");
+
+	assert.equal(linkTooltipText("https://example.com/a/b?x=1#y"), "example.com/a/b?x=1#y");
+	assert.equal(linkTooltipText("http://example.com"), "example.com");
+	assert.equal(linkTooltipText("mailto:someone@example.com"), "someone@example.com");
+	assert.equal(linkTooltipText("blob:https://example.com/id"), null);
+	assert.equal(linkTooltipText("javascript:alert(1)"), null);
+	assert.equal(linkTooltipText(""), null);
+	assert.equal(linkTooltipText(undefined), null);
+});
+
+test("animation policy gates gifs, avatars and reduced motion", async () => {
+	const { shouldAnimateMedia } = await import("../web/app/scripts/lib/animation-policy.js");
+
+	// Window inactive: nothing animates.
+	assert.equal(shouldAnimateMedia({ kind: "gif", windowActive: false, reducedMotion: false }), false);
+	assert.equal(shouldAnimateMedia({ kind: "avatar", hoverActive: true, windowActive: false, reducedMotion: false }), false);
+	// GIFs run by default while the window is active.
+	assert.equal(shouldAnimateMedia({ kind: "gif", windowActive: true, reducedMotion: false }), true);
+	// Avatars need an interaction (hover) or an open profile.
+	assert.equal(shouldAnimateMedia({ kind: "avatar", windowActive: true, reducedMotion: false }), false);
+	assert.equal(shouldAnimateMedia({ kind: "avatar", hoverActive: true, windowActive: true, reducedMotion: false }), true);
+	assert.equal(shouldAnimateMedia({ kind: "avatar", profileActive: true, windowActive: true, reducedMotion: false }), true);
+	// Reduced motion: hover only, an open profile alone is not enough.
+	assert.equal(shouldAnimateMedia({ kind: "gif", windowActive: true, reducedMotion: true }), false);
+	assert.equal(shouldAnimateMedia({ kind: "gif", hoverActive: true, windowActive: true, reducedMotion: true }), true);
+	assert.equal(shouldAnimateMedia({ kind: "avatar", profileActive: true, windowActive: true, reducedMotion: true }), false);
+	assert.equal(shouldAnimateMedia({ kind: "avatar", hoverActive: true, windowActive: false, reducedMotion: true }), true);
+});
+
+const fakeStateEvent = (type, stateKey, content) => ({
+	getType: () => type,
+	getStateKey: () => stateKey,
+	getContent: () => content,
+	getPrevContent: () => ({}),
+	getSender: () => "@someone:example.com",
+	getId: () => `${type}/${stateKey}`,
+	getTs: () => 1
+});
+
+const fakeRoom = (roomId, { name = roomId, isSpaceRoom = false, states = [] } = {}) => ({
+	roomId,
+	name,
+	getMyMembership: () => "join",
+	isSpaceRoom: () => isSpaceRoom,
+	getType: () => (isSpaceRoom ? "m.space" : undefined),
+	getCanonicalAlias: () => null,
+	getMxcAvatarUrl: () => null,
+	getJoinedMemberCount: () => 1,
+	getUnreadNotificationCount: () => 0,
+	getLiveTimeline: () => ({ getEvents: () => [] }),
+	getMember: () => null,
+	currentState: {
+		getStateEvents: (type, stateKey) => {
+			const matching = states.filter(([stateType]) => stateType === type);
+			if (stateKey === undefined) return matching.map(([, key, content]) => fakeStateEvent(type, key, content));
+			const found = matching.find(([, key]) => key === stateKey);
+			return found ? fakeStateEvent(type, stateKey, found[2]) : null;
+		}
+	}
+});
+
+const fakeClient = (rooms) => ({
+	getRooms: () => rooms,
+	getUserId: () => "@me:example.com",
+	getRoom: (roomId) => rooms.find((room) => room.roomId === roomId) ?? null,
+	getAccountData: () => ({ getContent: () => ({}) }),
+	getUser: () => null,
+	mxcUrlToHttp: () => null
+});
+
+test("public rooms are flagged from join_rule and hide system/redacted views", async () => {
+	const { messageVisibleInRoom, roomView } = await import("../web/app/scripts/matrix/mapping.js");
+
+	const publicRoom = fakeRoom("!pub:example.com", { states: [["m.room.join_rules", "", { join_rule: "public" }]] });
+	const inviteRoom = fakeRoom("!inv:example.com", { states: [["m.room.join_rules", "", { join_rule: "invite" }]] });
+	assert.equal(roomView(fakeClient([publicRoom]), publicRoom).public, true);
+	assert.equal(roomView(fakeClient([inviteRoom]), inviteRoom).public, false);
+
+	const publicView = roomView(fakeClient([publicRoom]), publicRoom);
+	const systemView = { system: { kind: "member-join" }, redacted: false };
+	const redactedView = { system: null, redacted: true };
+	const normalView = { system: null, redacted: false };
+	assert.equal(messageVisibleInRoom(systemView, publicView), false);
+	assert.equal(messageVisibleInRoom(redactedView, publicView), false);
+	assert.equal(messageVisibleInRoom(normalView, publicView), true);
+	assert.equal(messageVisibleInRoom(redactedView, roomView(fakeClient([inviteRoom]), inviteRoom)), true);
+	assert.equal(messageVisibleInRoom(null, publicView), false);
+});
+
+test("only animated raster bytes request a still frame", async () => {
+	const { isAnimatedImageBytes } = await import("../web/app/scripts/lib/media-cache.js");
+	const ascii = (text) => [...text].map((character) => character.charCodeAt(0));
+	const png = (chunkType) => new Uint8Array([...ascii("\x89PNG\r\n\x1a\n"), 0, 0, 0, 0, ...ascii(chunkType), 0, 0, 0, 0]);
+	const webp = (chunks) => {
+		const body = chunks.flatMap(([id, data]) => [...ascii(id), data.length, 0, 0, 0, ...data]);
+		return new Uint8Array([...ascii("RIFF"), 0, 0, 0, 0, ...ascii("WEBP"), ...body]);
+	};
+	const gif = (controls) => new Uint8Array([...ascii("GIF89a"), ...controls.flatMap(() => [0x21, 0xf9, 0x04])]);
+
+	assert.equal(isAnimatedImageBytes(png("IHDR"), "image/png"), false);
+	assert.equal(isAnimatedImageBytes(png("acTL"), "image/png"), true);
+	assert.equal(isAnimatedImageBytes(webp([["VP8X", [0, 0, 0, 0]]]), "image/webp"), false);
+	assert.equal(isAnimatedImageBytes(webp([["VP8X", [0, 0, 0, 0]], ["ANIM", []]]), "image/webp"), true);
+	assert.equal(isAnimatedImageBytes(gif([]), "image/gif"), false);
+	assert.equal(isAnimatedImageBytes(gif([1]), "image/gif"), false);
+	assert.equal(isAnimatedImageBytes(gif([1, 2]), "image/gif"), true);
+	assert.equal(isAnimatedImageBytes(new Uint8Array([1, 2, 3]), "image/jpeg"), false);
+});
+
+test("computeSpaces groups children into named sections plus an unsectioned tail", async () => {
+	const { computeSpaces, spaceOrderForIndex } = await import("../web/app/scripts/matrix/mapping.js");
+	assert.equal(spaceOrderForIndex(2), "0002");
+	assert.equal(spaceOrderForIndex(12), "0012");
+
+	const rooms = [
+		fakeRoom("!r1:example.com", { name: "one" }),
+		fakeRoom("!r2:example.com", { name: "two" }),
+		fakeRoom("!r3:example.com", { name: "three" }),
+		fakeRoom("!r4:example.com", { name: "four" }),
+		fakeRoom("!r5:example.com", { name: "five" }),
+		fakeRoom("!space:example.com", {
+			name: "Space",
+			isSpaceRoom: true,
+			states: [
+				["fr.wixonic.flow.space_section", "sec-b", { name: "Beta", order: "0002" }],
+				["fr.wixonic.flow.space_section", "sec-a", { name: "Alpha", order: "0001" }],
+				["fr.wixonic.flow.space_section", "sec-empty", { name: "Empty", order: "0003" }],
+				["fr.wixonic.flow.space_section", "sec-deleted", {}],
+				["m.space.child", "!r1:example.com", { via: ["example.com"], "fr.wixonic.flow.section": "sec-a" }],
+				["m.space.child", "!r2:example.com", { via: ["example.com"], "fr.wixonic.flow.section": "sec-a" }],
+				["m.space.child", "!r3:example.com", { via: ["example.com"] }],
+				["m.space.child", "!r4:example.com", { via: ["example.com"], "fr.wixonic.flow.section": "sec-b" }],
+				["m.space.child", "!r5:example.com", { via: ["example.com"], "fr.wixonic.flow.section": "sec-deleted" }]
+			]
+		})
+	];
+	const spaces = computeSpaces(fakeClient(rooms));
+	const space = spaces.find((candidate) => candidate.id === "!space:example.com");
+	assert.deepEqual(
+		space.sections.map((section) => [section.id, section.name, section.rooms]),
+		[
+			["sec-a", "Alpha", ["!r1:example.com", "!r2:example.com"]],
+			["sec-b", "Beta", ["!r4:example.com"]],
+			["sec-empty", "Empty", []],
+			[null, null, ["!r3:example.com", "!r5:example.com"]]
+		]
+	);
+});

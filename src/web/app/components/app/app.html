@@ -1,6 +1,6 @@
-<header class="titlebar" data-tauri-drag-region>
+<header class="titlebar" data-tauri-drag-region inert>
 
-	<button class="rooms-toggle" id="rooms-toggle" type="button" tooltip="Rooms" aria-label="Rooms" aria-expanded="false" data-icon="list"></button>
+	<button class="rooms-toggle" id="rooms-toggle" type="button" tooltip="Rooms" tooltip-orientation="bottom" aria-label="Rooms" aria-expanded="false" data-icon="list"></button>
 
 	<h1 class="location" data-tauri-drag-region>FLow</h1>
 
@@ -9,18 +9,18 @@
 			<span class="mark" aria-hidden="true">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 4h14M5 12h10M5 4v16" /></svg>
 			</span>
-			<span class="sep">•</span>
+			<span class="sep">|</span>
 			<span class="host" id="server-host">flow.wixonic.fr</span>
 		</span>
 		<div class="disconnect-pop" id="disconnect-pop" hidden>
 			<b>Disconnected</b> from <span id="disconnect-host">flow.wixonic.fr</span>
-			<div class="mono">RETRYING • your messages stay queued</div>
+			<div class="mono">RETRYING - your messages stay queued</div>
 		</div>
 	</aside>
 
 </header>
 
-<nav class="sidebar" aria-label="Spaces">
+<nav class="sidebar" aria-label="Spaces" inert>
 
 	<section class="navigation">
 
@@ -42,7 +42,7 @@
 
 </nav>
 
-<div class="you-bar">
+<div class="you-bar" inert>
 
 	<button class="you-trigger" id="you-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Profile">
 
@@ -69,7 +69,7 @@
 
 </div>
 
-<div class="you-panel" id="you-panel" role="dialog" aria-label="Profile" aria-hidden="true">
+<div class="you-panel" id="you-panel" role="dialog" aria-label="Profile" aria-hidden="true" inert>
 	<div class="yp-head">
 		<span class="avatar"><span class="avatar-fallback" id="you-panel-avatar"></span></span>
 		<div class="yp-id"><b id="you-panel-name"></b><span id="you-panel-mxid"></span></div>
@@ -93,9 +93,9 @@
 	</div>
 </div>
 
-<div class="presence-menu" id="you-presence-menu" role="menu" aria-label="Presence"></div>
+<div class="presence-menu" id="you-presence-menu" role="menu" aria-label="Presence" inert></div>
 
-<div class="web-switcher" id="you-switcher" role="menu" aria-label="Switch account">
+<div class="web-switcher" id="you-switcher" role="menu" aria-label="Switch account" inert>
 	<div id="you-switcher-accounts"></div>
 	<div class="sw-add">
 		<button type="button" class="sw-foot" id="you-add-account">
@@ -109,7 +109,7 @@
 	</div>
 </div>
 
-<main>
+<main inert>
 
 	{% include "./views/shared/room-view.html" %}
 

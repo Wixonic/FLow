@@ -27,7 +27,6 @@
 }
 
 .sas-emoji-name {
-	font-family: var(--font-mono);
 	font-size: 10px;
 	color: hsla(var(--text), 60%);
 	text-align: center;
@@ -99,7 +98,6 @@
 	align-items: center;
 	gap: 10px;
 	padding: 4px 8px;
-	font-family: var(--font-mono);
 	font-size: 11px;
 	color: hsla(var(--text), 60%);
 	text-transform: uppercase;
@@ -162,7 +160,6 @@
 }
 
 .s-dev-badge {
-	font-family: var(--font-mono);
 	font-size: 9.5px;
 	padding: 1px 6px;
 	border-radius: 999px;
@@ -177,7 +174,6 @@
 }
 
 .s-dev-sub {
-	font-family: var(--font-mono);
 	font-size: 10.5px;
 	color: hsla(var(--text), 50%);
 }

@@ -118,7 +118,7 @@ export class RoomDirectoryDialog {
 			const image = element("img");
 			image.alt = "";
 			image.addEventListener("error", () => image.remove());
-			void mediaCache.bindImage(image, mxcToHttp(this.#client, room.avatar_url), { kind: "avatar" });
+			void mediaCache.bindAnimatedImage(image, mxcToHttp(this.#client, room.avatar_url), { kind: "avatar" }, { kind: "avatar" });
 			avatar.append(image);
 		}
 

@@ -76,9 +76,11 @@
 	grid-row: 1;
 }
 
-/* Category headers: sans uppercase labels. */
+/* Category headers: sans uppercase labels. The 18px first column and
+   8px padding match the room rows, so the caret and the label align
+   with the room icons and names at every hover state. */
 .flow-app .rooms .section-header {
-	grid-template-columns: 12px minmax(0, 1fr) 20px 20px;
+	grid-template-columns: 18px minmax(0, 1fr) 28px 28px;
 	column-gap: 7px;
 
 	min-height: 26px;
@@ -92,7 +94,7 @@
 	text-transform: uppercase;
 
 	margin-top: 10px;
-	padding: 4px 6px;
+	padding: 4px 8px;
 
 	user-select: none;
 }
@@ -102,7 +104,7 @@
 }
 
 .flow-app .rooms .section-header>.name {
-	grid-column: 2 / -1;
+	grid-column: 2;
 
 	width: 100%;
 
@@ -132,9 +134,9 @@
 }
 
 .flow-app .rooms .room {
-	/* Single 20px trailing slot: unread dot, badge, join pill and hover
+	/* Single trailing slot (28px, 36px on touch below): unread dot, badge, join pill and hover
 	   gear all share the same centred axis. */
-	grid-template-columns: 18px minmax(0, 1fr) 20px;
+	grid-template-columns: 18px minmax(0, 1fr) 28px;
 	column-gap: 7px;
 
 	height: 29px;
@@ -192,11 +194,18 @@
 	overflow: visible;
 }
 
-.flow-app .rooms .room>.room-icon>svg {
+.flow-app .rooms .room>.room-icon>.room-icon-base>svg {
 	width: 14px;
 	height: 14px;
 
 	vertical-align: middle;
+}
+
+/* With the Discord badge, the base glyph shrinks by 1px around the
+   same centre so the composite keeps the plain icons' optical axis. */
+.flow-app .rooms .room>.room-icon.has-platform>.room-icon-base>svg {
+	width: 13px;
+	height: 13px;
 }
 
 .flow-app .rooms .room>.room-icon .avatar {
@@ -236,7 +245,7 @@
 
 	margin: 0;
 
-	justify-self: end;
+	justify-self: center;
 }
 
 .flow-app .rooms .room>.room-unread-dot::after {
@@ -263,7 +272,6 @@
 	background: #fff;
 
 	color: #000;
-	font-family: var(--font-mono);
 	font-size: 10px;
 	font-weight: 800;
 	line-height: 16px;
@@ -272,7 +280,7 @@
 
 	padding: 0 6px;
 
-	justify-self: end;
+	justify-self: center;
 }
 
 /* Hover swaps the unread marker for the gear in the same slot. */
@@ -289,8 +297,8 @@
 	align-items: center;
 
 	min-width: 0;
-	width: 20px;
-	height: 20px;
+	width: 28px;
+	height: 28px;
 
 	background: transparent;
 
@@ -328,7 +336,9 @@
 }
 
 .flow-app .rooms .section-header:hover button,
-.flow-app .rooms .room:hover button {
+.flow-app .rooms .room:hover button,
+.flow-app .rooms .section-header:has(> button:focus-visible) button,
+.flow-app .rooms .room:has(> button:focus-visible) button {
 	visibility: visible;
 }
 
@@ -414,7 +424,6 @@
 	grid-column: 3;
 	justify-self: end;
 
-	font-family: var(--font-mono);
 	font-size: 9px;
 	font-weight: 400;
 	letter-spacing: 0.08em;
@@ -490,10 +499,10 @@
 /* Space header root in room list */
 .flow-app .rooms .space-header-root {
 	display: grid;
-	grid-template-columns: 12px minmax(0, 1fr) 20px 20px;
+	grid-template-columns: 18px minmax(0, 1fr) 28px 28px;
 	column-gap: 7px;
 	min-height: 28px;
-	padding: 4px 6px;
+	padding: 4px 8px;
 	margin-top: 4px;
 	margin-bottom: 6px;
 	color: #fff;
@@ -505,15 +514,10 @@
 	align-items: center;
 }
 .flow-app .rooms .space-header-root>.name {
-	grid-column: 2 / -1;
+	grid-column: 2;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	overflow: clip;
-}
-/* Hidden header buttons reserve no visible space at rest; on hover the
-   name retracts to its own column so the ellipsis sits before them. */
-.flow-app .rooms .section-header:has(> button):hover>.name {
-	grid-column: 2;
 }
 .flow-app .rooms .space-header-root>.settings {
 	grid-column: 3;
@@ -527,8 +531,8 @@
 	display: inline-flex;
 	justify-content: center;
 	align-items: center;
-	width: 20px;
-	height: 20px;
+	width: 28px;
+	height: 28px;
 	background: transparent;
 	color: hsla(var(--text), 60%);
 	border: none;
@@ -536,7 +540,8 @@
 	padding: 0;
 	visibility: hidden;
 }
-.flow-app .rooms .space-header-root:hover button {
+.flow-app .rooms .space-header-root:hover button,
+.flow-app .rooms .space-header-root:has(> button:focus-visible) button {
 	visibility: visible;
 }
 .flow-app .rooms .space-header-root button:hover {
@@ -544,16 +549,17 @@
 	color: hsl(var(--text));
 }
 
-/* Phone: rooms become a drawer starting right of the rail (spaces
-   always visible), covering the you-bar while open. */
+/* Phone: rooms become a drawer right of the rail; the rail itself
+   is hidden except while this drawer is open (see main.css), so the
+   spaces are only visible inside this channel selector. */
 @media (max-width: 38rem) {
 	.flow-app .rooms {
 		position: fixed;
 		top: var(--titlebar-height);
-		left: var(--rail-width);
+		left: 3.5rem;
 		bottom: 0;
 
-		width: min(var(--room-list-width), calc(100vw - var(--rail-width) - 3rem));
+		width: min(var(--room-list-width), calc(100vw - 3.5rem - 3rem));
 		height: auto;
 		padding-bottom: 68px;
 
@@ -561,7 +567,7 @@
 
 		box-shadow: 12px 0 32px rgba(0, 0, 0, 0.8);
 
-		transform: translateX(calc(-100% - var(--rail-width) - 1rem));
+		transform: translateX(calc(-100% - 3.5rem - 1rem));
 		transition: transform 0.2s ease-in-out;
 
 		z-index: 4;
@@ -572,10 +578,108 @@
 	}
 }
 
-.flow-app .rooms .room>.room-icon.bridged {
-	color: rgba(255, 255, 255, 0.42);
+/* Discord badge overlay on generic room icons (shared by the room
+   list and the channel header): contained in the 18px icon box,
+   bottom-right, so the composite keeps the plain icons' centre. */
+.flow-app .room-icon {
+	position: relative;
 }
 
-.flow-app .rooms .room.selected>.room-icon.bridged {
-	color: rgba(255, 255, 255, 0.72);
+.flow-app .room-icon-base {
+	display: flex;
+	justify-content: center;
+	align-items: center;
+}
+
+.flow-app .room-icon .platform-mark {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+
+	display: flex;
+	justify-content: center;
+	align-items: center;
+
+	width: 7px;
+	height: 7px;
+
+	background: hsl(var(--background));
+
+	color: hsla(var(--text), 68%);
+
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px hsla(var(--text), 18%);
+}
+
+.flow-app .room-icon .platform-mark svg {
+	display: block;
+
+	width: 4.8px;
+	height: 4.8px;
+}
+
+.flow-app .room-container .header .room-icon .platform-mark {
+	width: 8px;
+	height: 8px;
+}
+
+.flow-app .room-container .header .room-icon .platform-mark svg {
+	width: 5.4px;
+	height: 5.4px;
+}
+
+.flow-app .rooms .unsectioned-separator {
+	height: 1px;
+
+	margin: 7px 8px 5px;
+
+	background: hsla(var(--text), 8%);
+}
+
+/* Touch pointers have no hover: row actions stay visible at 36px, and
+   the gear gets its own trailing slot so it never covers the unread
+   dot/badge (they keep the shared slot beside it). */
+@media (hover: none) {
+	.flow-app .rooms .section-header {
+		grid-template-columns: 18px minmax(0, 1fr) 36px 36px;
+	}
+
+	.flow-app .rooms .room {
+		grid-template-columns: 18px minmax(0, 1fr) 20px 36px;
+
+		height: 40px;
+	}
+
+	.flow-app .rooms .room>.settings {
+		grid-column: 4;
+	}
+
+	.flow-app .rooms .room.invite {
+		grid-template-columns: 18px minmax(0, 1fr) auto;
+	}
+
+	.flow-app .rooms .room>.join-invite {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+
+		min-height: 36px;
+	}
+
+	.flow-app .rooms .section-header button,
+	.flow-app .rooms .room button,
+	.flow-app .rooms .space-header-root button {
+		width: 36px;
+		height: 36px;
+
+		visibility: visible;
+	}
+
+	.flow-app .rooms .space-header-root {
+		grid-template-columns: 18px minmax(0, 1fr) 36px 36px;
+	}
+
+	.flow-app .rooms .room.ai-room {
+		height: 40px;
+	}
 }

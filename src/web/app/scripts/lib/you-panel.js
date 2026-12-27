@@ -31,8 +31,10 @@ export const setupYouPanel = ({ container, selfId, accounts, onSwitchAccount, on
 
 	const closeSubmenus = () => {
 		switcher?.classList.remove("is-open");
+		if (switcher) switcher.inert = true;
 		switchButton?.setAttribute("aria-expanded", "false");
 		presenceMenu?.classList.remove("is-open");
+		if (presenceMenu) presenceMenu.inert = true;
 		presenceButton?.setAttribute("aria-expanded", "false");
 	};
 
@@ -43,10 +45,15 @@ export const setupYouPanel = ({ container, selfId, accounts, onSwitchAccount, on
 		}
 	}) : null;
 
+	// Closed popovers start inert (renderApp clears the markup inert behind auth); each opener below lifts it.
+	if (panel) panel.inert = true;
+	closeSubmenus();
+
 	const closePanel = () => {
 		open = false;
 		panel?.classList.remove("is-open");
 		panel?.setAttribute("aria-hidden", "true");
+		if (panel) panel.inert = true;
 		trigger?.setAttribute("aria-expanded", "false");
 		closeSubmenus();
 	};
@@ -55,6 +62,7 @@ export const setupYouPanel = ({ container, selfId, accounts, onSwitchAccount, on
 		open = true;
 		panel?.classList.add("is-open");
 		panel?.setAttribute("aria-hidden", "false");
+		if (panel) panel.inert = false;
 		trigger?.setAttribute("aria-expanded", "true");
 		closeSubmenus();
 	};
@@ -85,6 +93,7 @@ export const setupYouPanel = ({ container, selfId, accounts, onSwitchAccount, on
 		event.stopPropagation();
 		const next = !presenceMenu?.classList.contains("is-open");
 		closeSubmenus();
+		if (presenceMenu) presenceMenu.inert = !next;
 		presenceMenu?.classList.toggle("is-open", next);
 		presenceButton.setAttribute("aria-expanded", next ? "true" : "false");
 		if (next) menu?.open();
@@ -94,6 +103,7 @@ export const setupYouPanel = ({ container, selfId, accounts, onSwitchAccount, on
 		event.stopPropagation();
 		const next = !switcher?.classList.contains("is-open");
 		closeSubmenus();
+		if (switcher) switcher.inert = !next;
 		switcher?.classList.toggle("is-open", next);
 		switchButton.setAttribute("aria-expanded", next ? "true" : "false");
 	});

@@ -33,7 +33,7 @@ export const avatarFallback = (user) => {
 			img.remove();
 			fallback.style.background = initialsBackground;
 		});
-		void mediaCache.bindImage(img, user.avatarUrl, { kind: "avatar" });
+		void mediaCache.bindAnimatedImage(img, user.avatarUrl, { kind: "avatar" }, { kind: "avatar" });
 		fallback.append(img);
 	} else {
 		fallback.style.background = initialsBackground;

@@ -95,6 +95,13 @@
 	}
 }
 
+@media (max-width: 38rem) {
+	.flow-app .room-container:has(> .rooms.open) .drawer-backdrop {
+		left: 3.5rem;
+	}
+}
+
+
 .flow-app .room-container .header {
 	grid-row: 1;
 	grid-column: 2 / -1;
@@ -123,11 +130,16 @@
 	overflow: visible;
 }
 
-.flow-app .room-container .header .room-icon svg {
+.flow-app .room-container .header .room-icon-base>svg {
 	width: 16px;
 	height: 16px;
 
 	vertical-align: middle;
+}
+
+.flow-app .room-container .header .room-icon.has-platform>.room-icon-base>svg {
+	width: 15px;
+	height: 15px;
 }
 
 .flow-app .room-container .header .room-icon .avatar {
@@ -178,8 +190,8 @@
 	justify-content: center;
 	align-items: center;
 
-	width: 28px;
-	height: 28px;
+	width: 36px;
+	height: 36px;
 
 	background: transparent;
 
@@ -262,6 +274,12 @@
 	z-index: 6;
 	overflow: visible;
 
+	/* The actionbar box includes the phone's 66px bottom padding that
+	   lifts the composer above the you-bar pill; that transparent area
+	   must not intercept taps meant for the pill underneath. Only the
+	   interactive descendants re-enable pointer events below. */
+	pointer-events: none;
+
 	grid-row: 3;
 	grid-column: 2;
 
@@ -270,6 +288,22 @@
 	gap: 5px;
 
 	padding: 0 14px 12px;
+}
+
+.flow-app .room-container .actionbar .composer-shell,
+.flow-app .room-container .actionbar .scroll-to-bottom,
+.flow-app .room-container .actionbar .mention-suggestions,
+.flow-app .room-container .actionbar .decryption-banner {
+	pointer-events: auto;
+}
+
+/* While a drawer is open (tablet/phone) the composer must sit under
+   the backdrop/drawers, not above everything. */
+@media (max-width: 50rem) {
+	.flow-app .room-container:has(> .rooms.open) .actionbar,
+	.flow-app .room-container:has(> .members.open) .actionbar {
+		z-index: 2;
+	}
 }
 
 .flow-app .room-container .actionbar .scroll-to-bottom {
@@ -415,6 +449,86 @@
 	}
 }
 
+/* Decryption-failure banner: one actionable summary above the
+   composer (the timeline itself collapses each run into one line). */
+.flow-app .room-container .actionbar .decryption-banner {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+
+	background: hsla(var(--text), 3%);
+
+	border: var(--line-strong);
+	border-radius: var(--radius-md);
+
+	padding: 6px 6px 6px 12px;
+
+	font-size: 12px;
+
+	color: hsla(var(--text), 75%);
+}
+
+.flow-app .room-container .actionbar .decryption-banner[hidden] {
+	display: none;
+}
+
+.flow-app .room-container .actionbar .decryption-banner-text {
+	flex: 1;
+
+	min-width: 0;
+}
+
+.flow-app .room-container .actionbar .decryption-banner-action {
+	flex: none;
+
+	min-height: 28px;
+
+	background: hsl(var(--text));
+
+	color: hsl(var(--background));
+	font-size: 12px;
+	font-weight: 700;
+
+	border: none;
+	border-radius: var(--radius-sm);
+
+	padding: 0 12px;
+
+	cursor: pointer;
+}
+
+.flow-app .room-container .actionbar .decryption-banner-action:hover {
+	background: #ccc;
+}
+
+.flow-app .room-container .actionbar .decryption-banner-dismiss {
+	flex: none;
+
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+
+	width: 28px;
+	height: 28px;
+
+	background: transparent;
+
+	color: hsla(var(--text), 60%);
+	font-size: 14px;
+
+	border: none;
+	border-radius: var(--radius-sm);
+
+	padding: 0;
+
+	cursor: pointer;
+}
+
+.flow-app .room-container .actionbar .decryption-banner-dismiss:hover {
+	background: hsla(var(--text), 6%);
+	color: hsl(var(--text));
+}
+
 /* Unified composer: context bars + input row live inside one bordered,
    rounded shell; focus accentuates the shell border only. */
 .flow-app .room-container .actionbar .composer-shell {
@@ -502,7 +616,6 @@
 	display: block;
 
 	color: hsla(var(--text), 60%);
-	font-family: var(--font-mono);
 	font-size: 10.5px;
 	line-height: 1.3;
 
@@ -658,7 +771,6 @@
 }
 
 .flow-app .room-container .actionbar .files-deposit-note {
-	font-family: var(--font-mono);
 	font-size: 10px;
 
 	color: hsla(var(--text), 55%);
@@ -674,7 +786,6 @@
 }
 
 .flow-app .room-container .actionbar .input-bar .attach,
-.flow-app .room-container .actionbar .input-bar .flow-ai-button,
 .flow-app .room-container .actionbar .input-bar .emoji-button,
 .flow-app .room-container .actionbar .input-bar .send-button {
 	display: inline-flex;
@@ -683,8 +794,8 @@
 
 	flex: none;
 
-	width: 32px;
-	height: 32px;
+	width: 36px;
+	height: 36px;
 
 	background: transparent;
 
@@ -708,23 +819,9 @@
 }
 
 .flow-app .room-container .actionbar .input-bar .attach svg,
-.flow-app .room-container .actionbar .input-bar .flow-ai-button svg,
 .flow-app .room-container .actionbar .input-bar .emoji-button svg {
 	width: 16px;
 	height: 16px;
-}
-
-/* FLow AI entry point (interface only, non-functional in v1):
-   immediately before Send, dimmed, focusable, inert. */
-.flow-app .room-container .actionbar .input-bar .flow-ai-button {
-	opacity: 0.38;
-
-	cursor: not-allowed;
-}
-
-.flow-app .room-container .actionbar .input-bar .flow-ai-button:hover {
-	background: transparent;
-	color: rgba(255, 255, 255, 0.72);
 }
 
 .flow-app .room-container .actionbar .input-bar .send-button {

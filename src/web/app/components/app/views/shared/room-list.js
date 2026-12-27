@@ -3,10 +3,12 @@ import { getIcon } from "../../../../scripts/lib/icon.js";
 import { closeAllDrawers } from "../../../../scripts/lib/drawers.js";
 import { closeModerationPanel, createSpaceModerationButton, decorateRoomModerationRow } from "../../../../scripts/lib/moderation.js";
 import { store, uiState } from "../../../../scripts/matrix/store.js";
-import { openCreateRoomDialog, openRoomSettingsDialog, openSpaceSettingsDialog } from "../../../../scripts/lib/space-room-ui.js";
+import { openCreateRoomDialog, openRoomSettingsDialog, openSectionDialog, openSpaceSettingsDialog } from "../../../../scripts/lib/space-room-ui.js";
+import { canManageSpaceSections } from "../../../../scripts/matrix/mapping.js";
 
 import { displayRoom } from "./room.js";
-import { avatarFallback, userAvatar } from "./user.js";
+import { roomIcon } from "./room-icon.js";
+import { userAvatar } from "./user.js";
 
 let currentCleanup = null;
 let listUnsubscribe = null;
@@ -59,23 +61,6 @@ export const currentRoomIds = () => {
 	if (uiState.view === "dm") return store.getDirectMessages().map(({ roomId }) => roomId);
 	const space = uiState.spaceId ? store.getSpace(uiState.spaceId) : null;
 	return space ? space.sections.flatMap((section) => section.rooms) : [];
-};
-
-const roomIcon = (room) => {
-	const icon = el("span", "room-icon");
-	if (room.kind === "dm") {
-		icon.append(userAvatar(store.getUserView(room.id, room.peer)));
-	} else if (room.avatarUrl) {
-		const avatar = el("span", "avatar");
-		avatar.append(avatarFallback({ id: room.id, name: room.name, avatarUrl: room.avatarUrl }));
-		icon.append(avatar);
-	} else if (room.bridged) {
-		icon.classList.add("bridged");
-		getIcon("discord").then((svg) => { icon.innerHTML = svg; });
-	} else {
-		getIcon(room.encrypted ? "lock-key-open" : "hash").then((svg) => { icon.innerHTML = svg; });
-	}
-	return icon;
 };
 
 const roomRow = (room) => {
@@ -153,7 +138,7 @@ const inviteRow = (invite) => {
 };
 
 const sectionElement = (space, section) => {
-	const sectionKey = `${space.id}/${section.name}`;
+	const sectionKey = `${space.id}/${section.id}`;
 	const collapsed = uiState.collapsedSections.has(sectionKey);
 
 	const header = el("div", "section-header");
@@ -167,35 +152,39 @@ const sectionElement = (space, section) => {
 	getIcon("caret-down").then((svg) => { collapse.innerHTML = svg; });
 	header.append(collapse, el("div", "name", section.name));
 
-	const settings = el("button", "settings");
-	settings.setAttribute("tooltip", "Configure section");
-	settings.setAttribute("aria-label", "Configure section");
-	getIcon("gear").then((svg) => { settings.innerHTML = svg; });
+	// Section management is shared state: without state permission
+	// the header is a plain collapsible label.
+	if (!space.virtual && canManageSpaceSections(store.client, space.id)) {
+		const settings = el("button", "settings");
+		settings.setAttribute("tooltip", "Configure section");
+		settings.setAttribute("aria-label", "Configure section");
+		getIcon("gear").then((svg) => { settings.innerHTML = svg; });
 
-	const createRoom = el("button", "create-room");
-	createRoom.setAttribute("tooltip", "Create room");
-	createRoom.setAttribute("aria-label", "Create room");
-	getIcon("plus").then((svg) => { createRoom.innerHTML = svg; });
+		const createRoom = el("button", "create-room");
+		createRoom.setAttribute("tooltip", "Create room");
+		createRoom.setAttribute("aria-label", "Create room");
+		getIcon("plus").then((svg) => { createRoom.innerHTML = svg; });
 
-	createRoom.addEventListener("click", (event) => {
-		event.stopPropagation();
-		const appContainer = event.target.closest(".flow-app");
-		openCreateRoomDialog(store.client, space.id, (roomId) => {
-			selectRoom(appContainer, roomId);
+		createRoom.addEventListener("click", (event) => {
+			event.stopPropagation();
+			const appContainer = event.target.closest(".flow-app");
+			openCreateRoomDialog(store.client, space.id, (roomId) => {
+				selectRoom(appContainer, roomId);
+			}, { sectionId: section.id });
 		});
-	});
 
-	settings.addEventListener("click", (event) => {
-		event.stopPropagation();
-		const appContainer = event.target.closest(".flow-app");
-		openSpaceSettingsDialog(store.client, space.id, {
-			onUpdated: () => {
-				if (appContainer) renderRoomList(appContainer);
-			}
+		settings.addEventListener("click", (event) => {
+			event.stopPropagation();
+			const appContainer = event.target.closest(".flow-app");
+			openSectionDialog(store.client, space.id, section.id, {
+				onUpdated: () => {
+					if (appContainer) renderRoomList(appContainer);
+				}
+			});
 		});
-	});
 
-	header.append(settings, createRoom);
+		header.append(settings, createRoom);
+	}
 
 	const container = el("div", `section-container${collapsed ? " collapsed" : ""}`);
 	const sectionRooms = el("div", "section-rooms");
@@ -251,20 +240,26 @@ const hintText = () => {
 // on every sync, and rebuilding identical rows flashed every icon.
 let renderedListSignature = "";
 
-const roomListSignature = () => JSON.stringify({
-	ready: store.ready,
-	syncError: store.syncState === "ERROR",
-	view: uiState.view,
-	spaceId: uiState.spaceId,
-	roomId: uiState.roomId,
-	collapsed: [...uiState.collapsedSections].sort(),
-	rooms: currentRoomIds().map((roomId) => {
-		const room = store.getRoomView(roomId);
-		if (!room) return roomId;
-		return [room.id, room.name, room.unreadTotal, room.unreadHighlights, room.encrypted ? 1 : 0, room.avatarUrl ?? "", room.kind === "dm" ? (store.getUserView(room.id, room.peer)?.presence ?? "") : ""];
-	}),
-	invites: store.getInvitedRooms().map((invite) => [invite.id, invite.name, invite.inviter ?? ""]),
-});
+const roomListSignature = () => {
+	const activeSpace = uiState.view === "dm" ? null : (uiState.spaceId ? store.getSpace(uiState.spaceId) : null);
+	return JSON.stringify({
+		ready: store.ready,
+		syncError: store.syncState === "ERROR",
+		view: uiState.view,
+		spaceId: uiState.spaceId,
+		roomId: uiState.roomId,
+		collapsed: [...uiState.collapsedSections].sort(),
+		space: activeSpace ? [activeSpace.id, activeSpace.name, activeSpace.initials, activeSpace.avatarUrl ?? "", activeSpace.virtual ? 1 : 0] : null,
+		sections: activeSpace ? activeSpace.sections.map((section) => [section.id, section.name, section.order ?? "", section.rooms]) : [],
+		canManageSections: activeSpace && !activeSpace.virtual && canManageSpaceSections(store.client, activeSpace.id) ? 1 : 0,
+		rooms: currentRoomIds().map((roomId) => {
+			const room = store.getRoomView(roomId);
+			if (!room) return roomId;
+			return [room.id, room.name, room.unreadTotal, room.unreadHighlights, room.encrypted ? 1 : 0, room.public ? 1 : 0, room.bridged ? 1 : 0, room.avatarUrl ?? "", room.kind === "dm" ? (store.getUserView(room.id, room.peer)?.presence ?? "") : ""];
+		}),
+		invites: store.getInvitedRooms().map((invite) => [invite.id, invite.name, invite.inviter ?? ""]),
+	});
+};
 
 export const renderRoomList = (container) => {
 	const list = container.querySelector(".rooms");
@@ -281,13 +276,11 @@ export const renderRoomList = (container) => {
 	}
 
 	if (uiState.view === "dm") {
-		// FLow AI entry alone at the very top (soon™ is hover-only:
-		// the visible label is just "FLow AI", no raw ghost id shown,
-		// no category header of its own), then Direct Messages.
+		// FLow AI entry alone at the very top (the visible SOON tag is
+		// its state; no tooltip), then Direct Messages.
 		const aiRow = el("div", "room ai-room");
-		aiRow.setAttribute("tabindex", "0");
+		aiRow.setAttribute("tabindex", "-1");
 		aiRow.setAttribute("aria-disabled", "true");
-		aiRow.setAttribute("tooltip", "FLow AI (soon™)");
 		const aiIcon = el("span", "room-icon ai-icon");
 		getIcon("robot").then((svg) => { aiIcon.innerHTML = svg; });
 		aiRow.append(aiIcon, el("div", "name", "FLow AI"), el("span", "soon-tag", "SOON"));
@@ -357,8 +350,10 @@ export const renderRoomList = (container) => {
 	}
 
 	let anyRoom = false;
+	let renderedNamedSection = false;
 	for (const section of space.sections) {
 		if (!section.name) {
+			if (renderedNamedSection && section.rooms.length > 0) list.append(el("div", "unsectioned-separator"));
 			for (const roomId of section.rooms) {
 				const room = store.getRoomView(roomId);
 				if (room) {
@@ -368,6 +363,7 @@ export const renderRoomList = (container) => {
 			}
 		} else {
 			anyRoom = anyRoom || section.rooms.length > 0;
+			renderedNamedSection = true;
 			list.append(sectionElement(space, section));
 		}
 	}

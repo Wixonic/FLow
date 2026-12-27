@@ -113,7 +113,6 @@
 .flow-app .you-bar .state .status {
 	min-width: 0;
 
-	font-family: var(--font-mono);
 	font-size: 0.625rem;
 	line-height: 1.25;
 

@@ -30,3 +30,14 @@
 
 	z-index: 100;
 }
+
+/* Link destinations may be long: allow wrapping instead of the usual
+   single-line clamp, up to a wide-but-viewport-bound column. */
+.flow-app .tooltip.link-tooltip {
+	height: auto;
+	max-width: min(40rem, calc(100vw - 1rem));
+	justify-content: flex-start;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-align: left;
+}

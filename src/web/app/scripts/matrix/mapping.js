@@ -11,7 +11,7 @@
 //   room   { id, name, topic, encrypted, kind ("room"|"dm"), peer,
 //            avatarUrl, membersCount, unreadTotal, unreadHighlights }
 //   space  { id, name, initials, avatarUrl, virtual, sections }
-//            section = { name: null, rooms: [roomId, ...] }
+//            section = { id, name (null = unsectioned), order, rooms }
 //   message{ id, authorId, timestamp, msgtype, text, replyToId, redacted,
 //            pending, decryptionFailure, file }
 
@@ -24,9 +24,14 @@ export const EVENT_TYPE = {
 	roomEncryption: "m.room.encryption",
 	roomCreate: "m.room.create",
 	roomMember: "m.room.member",
+	roomJoinRules: "m.room.join_rules",
 	spaceChild: "m.space.child",
+	spaceSection: "fr.wixonic.flow.space_section",
 	direct: "m.direct"
 };
+
+// Section assignment carried in the m.space.child content of a room.
+export const SPACE_SECTION_FIELD = "fr.wixonic.flow.section";
 
 // Direction.Backward in matrix-js-sdk is the string "b".
 export const BACKWARD = "b";
@@ -113,6 +118,28 @@ export const sortSpaceChildren = (children) => [...children].sort((a, b) => {
 	if (bValid) return 1;
 	return compareStrings(a.roomId, b.roomId);
 }).map((child) => child.roomId);
+
+const compareByOrderThen = (tieBreak) => (a, b) => {
+	const aValid = isValidSpaceOrder(a.order);
+	const bValid = isValidSpaceOrder(b.order);
+	if (aValid && bValid) return compareStrings(a.order, b.order) || tieBreak(a, b);
+	if (aValid) return -1;
+	if (bValid) return 1;
+	return tieBreak(a, b);
+};
+
+// Section orders are written by the section dialog as zero-padded
+// indices so lexicographic order matches display order (MSC1772
+// space orders share the same alphabet/length constraints).
+export const spaceOrderForIndex = (index) => String(Math.max(0, Math.floor(index))).padStart(4, "0");
+
+// A public room (join_rule "public", directory listing or not) never
+// shows system lines or removed messages in its timeline.
+export const messageVisibleInRoom = (view, room) => {
+	if (!view) return false;
+	if (room?.public === true && (view.system || view.redacted)) return false;
+	return true;
+};
 
 // Bump when server-side thumbnail generation changes: thumbnail
 // responses are cached for a year as immutable (HTTP cache), and the
@@ -295,6 +322,7 @@ export const roomView = (client, room, peer = null) => {
 	}
 
 	const avatarMxc = room.getMxcAvatarUrl?.() ?? stateEvent(room, EVENT_TYPE.roomAvatar, "")?.getContent?.()?.url;
+	const joinRule = stateEvent(room, EVENT_TYPE.roomJoinRules, "")?.getContent?.()?.join_rule;
 	const notificationCount = (type) => {
 		try { return room.getUnreadNotificationCount?.(type) ?? 0; } catch { return 0; }
 	};
@@ -303,6 +331,7 @@ export const roomView = (client, room, peer = null) => {
 		name,
 		topic,
 		encrypted: stateEvent(room, EVENT_TYPE.roomEncryption, "") !== null || client?.isRoomEncrypted?.(room.roomId) === true,
+		public: joinRule === "public",
 		kind: peer ? "dm" : "room",
 		bridged: isBridgedRoom(room),
 		peer,
@@ -321,18 +350,62 @@ const spaceChildren = (room) => {
 		const content = event.getContent?.() ?? {};
 		// An empty content means the child was removed from the space.
 		if (!roomId || !content || Object.keys(content).length === 0) continue;
-		children.push({ roomId, order: content.order, suggested: content.suggested === true });
+		children.push({
+			roomId,
+			order: content.order,
+			suggested: content.suggested === true,
+			via: Array.isArray(content.via) ? content.via.filter((entry) => typeof entry === "string" && entry) : [],
+			sectionId: typeof content[SPACE_SECTION_FIELD] === "string" && content[SPACE_SECTION_FIELD] ? content[SPACE_SECTION_FIELD] : null
+		});
 	}
 	return children;
 };
 
+// One named section of a space: state_key is the stable section id,
+// content is { name, order }. Empty content (deleted section) and
+// nameless events are ignored; rooms pointing at a deleted section
+// fall back to the unsectioned group in computeSpaces.
+const spaceSections = (room) => {
+	const events = stateEvent(room, EVENT_TYPE.spaceSection) ?? [];
+	const sections = [];
+	for (const event of events) {
+		const id = event.getStateKey?.();
+		const content = event.getContent?.() ?? {};
+		const name = typeof content.name === "string" ? content.name.trim() : "";
+		if (!id || !name) continue;
+		sections.push({ id, name, order: content.order });
+	}
+	return sections.sort(compareByOrderThen((a, b) => a.name.localeCompare(b.name) || compareStrings(a.id, b.id)));
+};
+
+export const spaceChildEntry = (room, roomId) =>
+	spaceChildren(room).find((child) => child.roomId === roomId) ?? null;
+
+// Section management is shared space state: it needs permission to
+// send both the section definitions and the child assignments.
+export const canManageSpaceSections = (client, spaceId) => {
+	const room = client?.getRoom?.(spaceId) ?? null;
+	const selfId = client?.getUserId?.() ?? null;
+	if (!room || !selfId) return false;
+	const maySend = (type) => {
+		try {
+			return room.currentState?.maySendStateEvent?.(type, selfId) === true;
+		} catch {
+			return false;
+		}
+	};
+	return maySend(EVENT_TYPE.spaceSection) && maySend(EVENT_TYPE.spaceChild);
+};
+
 // Joined spaces in rail order (alphabetical — Matrix defines no global
 // space order), each with its joined, non-space, non-DM child rooms in
-// m.space.child order, in a single unnamed section. Joined rooms that
-// belong to no space and are not DMs surface in a virtual "Home" space
-// so a fresh account (or a matrix.org login without spaces) is not
-// faced with an empty app; the virtual entry disappears as soon as
-// every room is covered by a real space or a DM.
+// m.space.child order, grouped into the space's named sections
+// (shared fr.wixonic.flow.space_section state) followed by one
+// trailing unsectioned group. Joined rooms that belong to no space
+// and are not DMs surface in a virtual "Home" space so a fresh
+// account (or a matrix.org login without spaces) is not faced with
+// an empty app; the virtual entry disappears as soon as every room
+// is covered by a real space or a DM.
 export const computeSpaces = (client) => {
 	const rooms = joinedRooms(client);
 	const dmIds = new Set(
@@ -345,10 +418,28 @@ export const computeSpaces = (client) => {
 	for (const room of rooms.filter(isSpace)) {
 		const children = spaceChildren(room);
 		for (const child of children) coveredIds.add(child.roomId);
-		const visible = sortSpaceChildren(children.filter((child) => {
-			const target = byId.get(child.roomId);
-			return target && !isSpace(target) && !dmIds.has(child.roomId);
+		const visible = children
+			.filter((child) => {
+				const target = byId.get(child.roomId);
+				return target && !isSpace(target) && !dmIds.has(child.roomId);
+			})
+			.sort(compareByOrderThen((a, b) => compareStrings(a.roomId, b.roomId)));
+		const sectionDefs = spaceSections(room);
+		const roomsBySection = new Map(sectionDefs.map((section) => [section.id, []]));
+		const unsectioned = [];
+		for (const child of visible) {
+			if (child.sectionId && roomsBySection.has(child.sectionId)) roomsBySection.get(child.sectionId).push(child.roomId);
+			else unsectioned.push(child.roomId);
+		}
+		const sections = sectionDefs.map((section) => ({
+			id: section.id,
+			name: section.name,
+			order: section.order ?? null,
+			rooms: roomsBySection.get(section.id) ?? []
 		}));
+		if (sections.length === 0 || unsectioned.length > 0) {
+			sections.push({ id: null, name: null, order: null, rooms: unsectioned });
+		}
 		const view = roomView(client, room);
 		spaces.push({
 			id: room.roomId,
@@ -356,7 +447,7 @@ export const computeSpaces = (client) => {
 			initials: initialsOf(view?.name, room.roomId),
 			avatarUrl: view?.avatarUrl ?? null,
 			virtual: false,
-			sections: [{ name: null, rooms: visible }]
+			sections
 		});
 	}
 	spaces.sort((a, b) => a.name.localeCompare(b.name) || compareStrings(a.id, b.id));
@@ -372,7 +463,7 @@ export const computeSpaces = (client) => {
 			initials: initialsOf(HOME_SPACE_NAME),
 			avatarUrl: null,
 			virtual: true,
-			sections: [{ name: null, rooms: orphans }]
+			sections: [{ id: null, name: null, order: null, rooms: orphans }]
 		});
 	}
 	return spaces;

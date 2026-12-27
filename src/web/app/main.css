@@ -205,14 +205,24 @@
 	color: #3fb950;
 }
 
+/* Presence pulses run only while the window is active
+   (html.flow-window-active, set by animation-policy.js); under
+   reduced motion they run only while the avatar's container is
+   hovered (see the reduced-motion block at the end of this file). */
 .flow-app .presence.online.calm-pulse {
-	animation: flow-presence-pulse 3.2s ease-out infinite;
+	animation: none;
 }
 
 .flow-app .presence.live {
 	background: #e5484d;
 	border-radius: 50%;
+}
 
+html.flow-window-active .flow-app .presence.online.calm-pulse {
+	animation: flow-presence-pulse 3.2s ease-out infinite;
+}
+
+html.flow-window-active .flow-app .presence.live {
 	animation: flow-presence-live 1.5s ease-out infinite;
 }
 
@@ -275,11 +285,47 @@
 	}
 }
 
+/* Phone: the spaces rail is hidden entirely and its column stays 0
+   during the drawer animation; the drawer/sidebar rules use their own
+   fixed offset so the you-bar never shifts when the drawer opens. */
+@media (max-width: 38rem) {
+	.flow-app {
+		--rail-width: 0px;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 
 	.flow-app *,
 	.flow-app *::before,
 	.flow-app *::after {
 		transition: none !important;
+	}
+
+	/* Under reduced motion every animation waits for a hover on the
+	   avatar's container (message, member/room row, you-bar, profile). */
+	html.flow-window-active .flow-app .presence.online.calm-pulse,
+	html.flow-window-active .flow-app .presence.live {
+		animation: none;
+	}
+
+	.flow-app .message:hover .presence.online.calm-pulse,
+	.flow-app .member:hover .presence.online.calm-pulse,
+	.flow-app .room:hover .presence.online.calm-pulse,
+	.flow-app .you-bar:hover .presence.online.calm-pulse,
+	.flow-app .you-panel:hover .presence.online.calm-pulse,
+	.flow-app .profile-popover:hover .presence.online.calm-pulse,
+	.flow-app .avatar:hover .presence.online.calm-pulse {
+		animation: flow-presence-pulse 3.2s ease-out infinite;
+	}
+
+	.flow-app .message:hover .presence.live,
+	.flow-app .member:hover .presence.live,
+	.flow-app .room:hover .presence.live,
+	.flow-app .you-bar:hover .presence.live,
+	.flow-app .you-panel:hover .presence.live,
+	.flow-app .profile-popover:hover .presence.live,
+	.flow-app .avatar:hover .presence.live {
+		animation: flow-presence-live 1.5s ease-out infinite;
 	}
 }

@@ -28,6 +28,8 @@ const showView = async (render) => {
 };
 
 export const renderApp = (container, { client, session, onLogout, onSwitchAccount, onAddAccount, accounts } = {}) => {
+	// The shell markup ships inert so nothing behind the auth screen is tabbable or announced; the auth overlay is gone by the time we render.
+	for (const child of container.children) { child.inert = false; child.removeAttribute("inert"); }
 	const main = container.querySelector("main");
 	const spacesContainer = container.querySelector(".sidebar .spaces");
 	const directMessagesButton = container.querySelector("#direct-messages");
@@ -69,7 +71,7 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 			if (self?.avatarUrl) {
 				selfAvatar.textContent = "";
 				const img = document.createElement("img");
-				void mediaCache.bindImage(img, self.avatarUrl, { kind: "avatar" });
+				void mediaCache.bindAnimatedImage(img, self.avatarUrl, { kind: "avatar" }, { kind: "avatar" });
 				img.alt = "";
 				img.addEventListener("error", () => {
 					img.remove();
@@ -184,7 +186,7 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 			initials.classList.add("icon");
 			if (space.avatarUrl) {
 				const img = document.createElement("img");
-				void mediaCache.bindImage(img, space.avatarUrl, { kind: "avatar" });
+				void mediaCache.bindAnimatedImage(img, space.avatarUrl, { kind: "avatar" }, { kind: "avatar" });
 				img.alt = "";
 				img.loading = "lazy";
 				img.addEventListener("error", () => {

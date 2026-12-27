@@ -2,14 +2,16 @@ import { openEmojiPicker } from "../../../../scripts/lib/emoji-picker.js";
 import { markdownToMatrixContent, renderMarkdownHtml } from "../../../../scripts/lib/formatting.js";
 import { getIcon } from "../../../../scripts/lib/icon.js";
 import { createRoomModerationButton, openReportDialog } from "../../../../scripts/lib/moderation.js";
-import { setRoomsToggleIcon, syncDrawerBackdrop } from "../../../../scripts/lib/drawers.js";
+import { closeAllDrawers, setRoomsToggleIcon, syncDrawerBackdrop } from "../../../../scripts/lib/drawers.js";
 import { getFlowProfiles } from "../../../../scripts/lib/flow-profile.js";
+import { maybeShowRecoveryUnlock } from "../../../../scripts/lib/recovery-ui.js";
 import { openProfilePopover } from "../../../../scripts/lib/profile-popover.js";
-import { BACKWARD, hasEarlierHistory, hasRoomCreateEvent, messageView, oldestTimeline, timelineChainEvents, timelineMessageViews } from "../../../../scripts/matrix/mapping.js";
+import { BACKWARD, hasEarlierHistory, hasRoomCreateEvent, messageView, messageVisibleInRoom, oldestTimeline, timelineChainEvents, timelineMessageViews } from "../../../../scripts/matrix/mapping.js";
 import { store, uiState } from "../../../../scripts/matrix/store.js";
 
-import { buildReactionPills, dayLabel, formatTimestamp, renderMessage } from "./message.js";
-import { avatarFallback, userAvatar } from "./user.js";
+import { buildReactionPills, formatTimestamp, hoverDatelineLabel, renderMessage } from "./message.js";
+import { roomIcon } from "./room-icon.js";
+import { userAvatar } from "./user.js";
 import { element } from "../../../../scripts/lib/element.js";
 
 const INITIAL_WINDOW = 100;
@@ -43,23 +45,6 @@ const sameLocalDay = (a, b) => {
 // least an hour apart, or fall on different local days.
 const hasTimeGap = (previous, message) => previous !== null
 	&& (message.timestamp - previous.timestamp >= 3600_000 || !sameLocalDay(previous.timestamp, message.timestamp));
-
-const roomIcon = (room) => {
-	const icon = element("span", "room-icon");
-	if (room.kind === "dm") {
-		icon.append(userAvatar(store.getUserView(room.id, room.peer)));
-	} else if (room.avatarUrl) {
-		const avatar = element("span", "avatar");
-		avatar.append(avatarFallback({ id: room.id, name: room.name, avatarUrl: room.avatarUrl }));
-		icon.append(avatar);
-	} else if (room.bridged) {
-		icon.classList.add("bridged");
-		getIcon("discord").then((svg) => { icon.innerHTML = svg; });
-	} else {
-		getIcon(room.encrypted ? "lock-key-open" : "hash").then((svg) => { icon.innerHTML = svg; });
-	}
-	return icon;
-};
 
 // Members panel preferences (desktop), persisted like the room
 // list width in bindRoomList.
@@ -125,7 +110,7 @@ const renderHeader = (header, room) => {
 	header.append(roomIcon(room), element("div", "name", room.name));
 
 	if (room.topic) {
-		header.append(element("div", "separator", "•"), element("div", "topic", room.topic));
+		header.append(element("div", "separator", "|"), element("div", "topic", room.topic));
 	}
 
 	// No member count in the header: the count lives in the members
@@ -170,14 +155,23 @@ const renderMembers = (members, roomId) => {
 	const joinedCount = store.getRoomView(roomId)?.membersCount ?? views.length;
 	const onlineCount = views.filter((member) => member.presence === "online" || member.presence === "dnd" || member.presence === "live").length;
 	const membersHead = element("div", "members-head");
-	membersHead.append(element("div", "members-title", `${joinedCount} member${joinedCount === 1 ? "" : "s"} • ${onlineCount} online`));
+	membersHead.append(element("div", "members-title", `${joinedCount} member${joinedCount === 1 ? "" : "s"} - ${onlineCount} online`));
+	// Drawer modes only (CSS): on phone/tablet the header's members
+	// toggle sits under this panel, so the panel needs its own exit.
+	const membersClose = element("button", "members-close");
+	membersClose.type = "button";
+	membersClose.setAttribute("aria-label", "Close members");
+	getIcon("x").then((svg) => { membersClose.innerHTML = svg; });
+	membersClose.addEventListener("click", () => closeAllDrawers(members.closest(".room-container") ?? members));
+	membersHead.append(membersClose);
 	members.append(membersHead);
 	// Re-appended on every render: innerHTML="" above wiped the previous one.
 	members.append(createMembersResizer(members));
 
 	for (const member of views) {
 		const invited = member.membership === "invite";
-		const row = element("div", `member${member.presence === "offline" || invited ? " offline" : ""}`);
+		const row = element("button", `member${member.presence === "offline" || invited ? " offline" : ""}`);
+		row.type = "button";
 		row.setAttribute("tooltip", `${member.id}${invited ? " (invited)" : ""}`);
 
 		const nameElement = element("span", "name", member.name);
@@ -242,6 +236,10 @@ export const displayRoom = (container, roomId) => {
 	const composer = container.querySelector(".message-input");
 	const scrollToBottomButton = container.querySelector(".scroll-to-bottom");
 	const scrollToBottomLabel = scrollToBottomButton?.querySelector(".scroll-to-bottom-label");
+	const decryptionBanner = container.querySelector(".decryption-banner");
+	const decryptionBannerText = decryptionBanner?.querySelector(".decryption-banner-text");
+	const decryptionBannerAction = decryptionBanner?.querySelector(".decryption-banner-action");
+	const decryptionBannerDismiss = decryptionBanner?.querySelector(".decryption-banner-dismiss");
 	const roomContainer = members.parentElement;
 
 	restoreMembersPreferences(roomContainer);
@@ -262,13 +260,21 @@ export const displayRoom = (container, roomId) => {
 	let scrollAnchor = null; // { id, top } relative to content viewport top
 	let editingNodeId = null;
 	let fillRunning = false;
+	let decryptionBannerDismissed = false;
 
 	const authorFor = (message) => store.getUserView(roomId, message.authorId);
+
+	// Public rooms hide system lines and removed messages everywhere
+	// in the timeline (initial window, pagination, live, edits,
+	// redactions, local echoes); the room view is re-read so a
+	// join_rules change applies without reopening the room.
+	const visibleInRoom = (view) => messageVisibleInRoom(view, store.getRoomView(roomId));
 
 	const replyFor = (message) => {
 		if (!message.replyToId) return null;
 		const parent = store.getMessageView(roomId, message.replyToId);
 		if (!parent || parent.pending) return null;
+		if (!visibleInRoom(parent)) return null;
 		const text = parent.redacted
 			? "Message removed"
 			: (parent.text.split("\n")[0] || parent.file?.name || "");
@@ -298,8 +304,55 @@ export const displayRoom = (container, roomId) => {
 	const dividerFor = (previous, message) => {
 		if (!hasTimeGap(previous, message)) return null;
 		const divider = element("div", "time-divider");
-		divider.append(element("span", "time-divider-label", `${dayLabel(message.timestamp)} · ${formatTimestamp(message.timestamp)}`));
+		const label = hoverDatelineLabel(message.timestamp);
+		const time = formatTimestamp(message.timestamp);
+		divider.append(element("span", "time-divider-label", label ? `${label} - ${time}` : time));
 		return divider;
+	};
+
+	// Collapse each run of consecutive decryption failures into its
+	// first article (later ones get .decryption-grouped, display:none)
+	// and mirror the total into the composer banner. Runs break at
+	// time dividers too, otherwise a run crossing a divider leaves
+	// empty date sections with nothing between them. Recomputed from
+	// `rendered` after every timeline mutation, so late decryptions,
+	// redactions and pagination all re-group correctly.
+	const syncDecryptionNotices = () => {
+		let total = 0;
+		let runNode = null;
+		let runCount = 0;
+		let previousView = null;
+		const flushRun = () => {
+			const line = runNode?.querySelector(".decryption-line");
+			if (line) line.textContent = runCount === 1 ? "Unable to decrypt this message" : `${runCount} messages could not be decrypted`;
+			runNode = null;
+			runCount = 0;
+		};
+		for (const view of rendered) {
+			if (previousView && hasTimeGap(previousView, view)) flushRun();
+			previousView = view;
+			const node = nodeById.get(view.id);
+			if (!view.decryptionFailure) {
+				flushRun();
+				node?.classList.remove("decryption-grouped");
+				continue;
+			}
+			total += 1;
+			if (!node) continue;
+			if (runCount === 0) {
+				runNode = node;
+				runCount = 1;
+				node.classList.remove("decryption-grouped");
+			} else {
+				runCount += 1;
+				node.classList.add("decryption-grouped");
+			}
+		}
+		flushRun();
+		if (decryptionBanner) {
+			decryptionBanner.hidden = total === 0 || decryptionBannerDismissed;
+			if (decryptionBannerText) decryptionBannerText.textContent = `${total} encrypted message${total === 1 ? "" : "s"} could not be decrypted`;
+		}
 	};
 
 	const prefersReducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true;
@@ -447,7 +500,7 @@ export const displayRoom = (container, roomId) => {
 			messages.append(historyStart);
 		}
 
-		const views = timelineMessageViews(timelineChainEvents(sdkRoom)).slice(-INITIAL_WINDOW);
+		const views = timelineMessageViews(timelineChainEvents(sdkRoom)).filter(visibleInRoom).slice(-INITIAL_WINDOW);
 		let previous = null;
 		for (const view of views) {
 			const divider = dividerFor(previous, view);
@@ -458,6 +511,7 @@ export const displayRoom = (container, roomId) => {
 			rendered.push(view);
 			previous = view;
 		}
+		syncDecryptionNotices();
 
 		if (atBottom) {
 			scrollToBottom({ smooth: false });
@@ -487,6 +541,7 @@ export const displayRoom = (container, roomId) => {
 	// during backwards pagination they fire in descending order,
 	// before the page chunk is prepended.
 	const insertRendered = (message) => {
+		if (!visibleInRoom(message)) return;
 		let index = rendered.length;
 		while (index > 0 && rendered[index - 1].timestamp > message.timestamp) index--;
 		const atEnd = index === rendered.length;
@@ -524,9 +579,11 @@ export const displayRoom = (container, roomId) => {
 				updateScrollButton();
 			}
 		}
+		syncDecryptionNotices();
 	};
 
 	const appendLive = (message) => {
+		if (!visibleInRoom(message)) return;
 		if (rendered.length > 0 && message.timestamp < rendered[rendered.length - 1].timestamp) {
 			insertRendered(message);
 			return;
@@ -547,6 +604,7 @@ export const displayRoom = (container, roomId) => {
 			unseenCount += 1;
 			updateScrollButton();
 		}
+		syncDecryptionNotices();
 	};
 
 	// The rendered tail can lag behind the SDK timeline tail (windowed
@@ -564,6 +622,7 @@ export const displayRoom = (container, roomId) => {
 		const missing = chainEvents.slice(tailIndex + 1)
 			.map((event) => messageView(event))
 			.filter(Boolean)
+			.filter(visibleInRoom)
 			.filter((view) => !nodeById.has(view.id));
 		if (missing.length === 0) return 0;
 		let previous = rendered[rendered.length - 1];
@@ -576,6 +635,7 @@ export const displayRoom = (container, roomId) => {
 			rendered.push(view);
 			previous = view;
 		}
+		syncDecryptionNotices();
 		if (pinned) {
 			setScrollTopProgrammatic(content.scrollHeight - content.clientHeight);
 			maybeSendReceipt();
@@ -604,6 +664,7 @@ export const displayRoom = (container, roomId) => {
 			const nextNode = nodeById.get(next.id);
 			if (divider && nextNode) nextNode.before(divider);
 		}
+		syncDecryptionNotices();
 	};
 
 	// Own sends appear first as local echoes (transaction id, sending
@@ -631,6 +692,11 @@ export const displayRoom = (container, roomId) => {
 					node.dataset.messageId = newId;
 				}
 			}
+			syncDecryptionNotices();
+			return;
+		}
+		if (!visibleInRoom(view)) {
+			removeRendered(previousId);
 			return;
 		}
 		rendered[index] = view;
@@ -639,6 +705,7 @@ export const displayRoom = (container, roomId) => {
 		if (node) node.replaceWith(replacement);
 		nodeById.delete(previousId);
 		nodeById.set(view.id, replacement);
+		syncDecryptionNotices();
 	};
 
 	const prependChunk = (chunk) => {
@@ -673,6 +740,7 @@ export const displayRoom = (container, roomId) => {
 			}
 		}
 		rendered = [...chunk, ...rendered];
+		syncDecryptionNotices();
 	};
 
 	const replaceMessage = (eventId, eventHint) => {
@@ -681,10 +749,17 @@ export const displayRoom = (container, roomId) => {
 		const event = eventHint ?? sdkRoom.findEventById?.(eventId);
 		const view = event ? messageView(event) : null;
 		if (!view) return false;
+		// A redaction (or system transition) in a public room removes
+		// the rendered node instead of swapping its content.
+		if (!visibleInRoom(view)) {
+			removeRendered(eventId);
+			return true;
+		}
 		rendered[index] = view;
 		const replacement = nodeFor(view, rendered[index - 1] ?? null);
 		nodeById.get(eventId)?.replaceWith(replacement);
 		nodeById.set(eventId, replacement);
+		syncDecryptionNotices();
 		return true;
 	};
 
@@ -744,11 +819,12 @@ export const displayRoom = (container, roomId) => {
 		const freshAnchor = !pinned ? captureScrollAnchor() : null;
 		const renderedIds = new Set(rendered.map((view) => view.id));
 		const candidates = timelineMessageViews(timelineChainEvents(sdkRoom))
+			.filter(visibleInRoom)
 			.filter((view) => !renderedIds.has(view.id));
 		// Only the chunk adjacent to what is on screen (plus any
 		// fetched-but-unrendered older events ahead of it), capped.
 		const firstRenderedId = rendered[0]?.id;
-		const all = timelineMessageViews(timelineChainEvents(sdkRoom));
+		const all = timelineMessageViews(timelineChainEvents(sdkRoom)).filter(visibleInRoom);
 		const firstIndex = firstRenderedId ? all.findIndex((view) => view.id === firstRenderedId) : all.length;
 		// After a timeline reset the oldest rendered message may no
 		// longer be in the chain (firstIndex < 0): only prepend chain
@@ -841,7 +917,7 @@ export const displayRoom = (container, roomId) => {
 	const refreshHeader = () => {
 		const view = store.getRoomView(roomId);
 		if (!view) return;
-		const signature = [view.name, view.topic ?? "", view.encrypted ? 1 : 0, view.kind, view.avatarUrl ?? "", view.peer ? (store.getUserView(roomId, view.peer)?.presence ?? "") : ""].join("|");
+		const signature = [view.name, view.topic ?? "", view.encrypted ? 1 : 0, view.public ? 1 : 0, view.bridged ? 1 : 0, view.kind, view.avatarUrl ?? "", view.peer ? (store.getUserView(roomId, view.peer)?.presence ?? "") : ""].join("|");
 		if (signature === lastHeaderSignature) return;
 		lastHeaderSignature = signature;
 		renderHeader(header, view);
@@ -876,6 +952,19 @@ export const displayRoom = (container, roomId) => {
 	const sendButton = container.querySelector(".send-button");
 	const depositBar = container.querySelector(".files-deposit-bar");
 	const depositText = depositBar?.querySelector(".files-deposit-text");
+	const onDecryptionBannerUnlock = async () => {
+		if (!store.client) return;
+		// No dialog appeared (already unlocked / no backup to unlock): nothing more to do here, so retire the banner for this room view.
+		const shown = await maybeShowRecoveryUnlock(store.client);
+		if (!shown) {
+			decryptionBannerDismissed = true;
+			syncDecryptionNotices();
+		}
+	};
+	const onDecryptionBannerDismiss = () => {
+		decryptionBannerDismissed = true;
+		syncDecryptionNotices();
+	};
 	const pendingCustomEmojis = new Map();
 	let pendingBigFile = null;
 	let depositExpiryDays = 7;
@@ -902,7 +991,7 @@ export const displayRoom = (container, roomId) => {
 		if (composerBarIcon) composerBarIcon.hidden = composerBar.dataset.note ? true : !replyTarget;
 		if (composerBar.dataset.note) composerBarText.textContent = composerBar.dataset.note;
 		else if (editTarget) composerBarText.textContent = "Editing message";
-		else if (replyTarget) composerBarText.textContent = `Replying to ${replyTarget.authorName} • ${replyTarget.text}`;
+		else if (replyTarget) composerBarText.textContent = `Replying to ${replyTarget.authorName} - ${replyTarget.text}`;
 		else {
 			composerBar.hidden = true;
 			return;
@@ -1713,6 +1802,8 @@ export const displayRoom = (container, roomId) => {
 	sendButton?.addEventListener("click", onSendClick);
 	scrollToBottomButton?.addEventListener("click", onScrollToBottomClick);
 	depositBar?.addEventListener("click", onDepositBarClick);
+	decryptionBannerAction?.addEventListener("click", onDecryptionBannerUnlock);
+	decryptionBannerDismiss?.addEventListener("click", onDecryptionBannerDismiss);
 	fileInput?.addEventListener("change", onFilesSelected);
 	messages.addEventListener("click", onMessagesClick);
 	messages.addEventListener("keydown", onMessagesKeydown);
@@ -1740,6 +1831,9 @@ export const displayRoom = (container, roomId) => {
 		sendButton?.removeEventListener("click", onSendClick);
 		scrollToBottomButton?.removeEventListener("click", onScrollToBottomClick);
 		depositBar?.removeEventListener("click", onDepositBarClick);
+		decryptionBannerAction?.removeEventListener("click", onDecryptionBannerUnlock);
+		decryptionBannerDismiss?.removeEventListener("click", onDecryptionBannerDismiss);
+		if (decryptionBanner) decryptionBanner.hidden = true;
 		if (depositBar) depositBar.hidden = true;
 		if (scrollToBottomButton) {
 			scrollToBottomButton.hidden = true;

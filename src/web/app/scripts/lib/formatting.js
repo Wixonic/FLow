@@ -245,7 +245,7 @@ const sanitizeNode = (node, outDoc) => {
 		try {
 			const httpUrl = store.client?.mxcUrlToHttp?.(src, 64, 64, "scale", false, false, true) ?? null;
 			if (httpUrl) {
-				void mediaCache.bindImage(img, httpUrl, { mxcUrl: src, kind: "thumbnail", width: 64, height: 64, method: "scale" });
+				void mediaCache.bindAnimatedImage(img, httpUrl, { mxcUrl: src, kind: "thumbnail", width: 64, height: 64, method: "scale" }, { kind: "gif", hoverContext: ".message" });
 			}
 		} catch {
 			// leave alt text

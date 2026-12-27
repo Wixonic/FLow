@@ -45,8 +45,8 @@ const QUOTA_OPTIONS = [
 
 let quotaPopupShownThisSession = false;
 
-export const showDialog = (dialog) => {
-	document.querySelector("dialog.media-cache-dialog")?.remove();
+export const showDialog = (dialog, { replace = true } = {}) => {
+	if (replace) document.querySelector("dialog.media-cache-dialog")?.remove();
 	// Inside .flow-app when available: the dialog styles rely on the
 	// CSS variables (--background, --text, …) defined there; appending
 	// to <body> left them undefined and the dialog transparent.
@@ -253,8 +253,8 @@ export const storageSettingsSection = async (cache, { onLogout } = {}) => {
 		const cachedPct = stored > 0 ? (cached / stored) * total * scale : 0;
 		pinnedBar.style.width = `${pinnedPct}%`;
 		cachedBar.style.width = `${cachedPct}%`;
-		statsLine.textContent = `${formatCacheBytes(pinned)} pinned • ${formatCacheBytes(cached)} cached `
-			+ `• ${stats.serverMissingCount} only on this device`;
+		statsLine.textContent = `${formatCacheBytes(pinned)} pinned - ${formatCacheBytes(cached)} cached `
+			+ `- ${stats.serverMissingCount} only on this device`;
 	};
 	const purgeButton = (label, options, extraClass = "") => {
 		const button = element("button", `button s-btn sm${extraClass ? ` ${extraClass}` : ""}`, label);

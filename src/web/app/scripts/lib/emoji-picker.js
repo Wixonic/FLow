@@ -95,7 +95,7 @@ const renderEmojiButton = (item, onPick) => {
 				img.remove();
 				btn.textContent = item.fallback;
 			});
-			void mediaCache.bindImage(img, url, { mxcUrl: item.mxcUrl, kind: "thumbnail", width: 64, height: 64, method: "scale" });
+			void mediaCache.bindAnimatedImage(img, url, { mxcUrl: item.mxcUrl, kind: "thumbnail", width: 64, height: 64, method: "scale" });
 			btn.append(img);
 		} else {
 			btn.textContent = item.fallback;
@@ -137,16 +137,19 @@ export const openEmojiPicker = ({ anchor, onSelect }) => {
 	const content = document.createElement("div");
 	content.classList.add("emoji-picker-content");
 
-	const close = () => {
+	const close = ({ restoreFocus = false } = {}) => {
 		document.removeEventListener("pointerdown", onOutside, true);
 		document.removeEventListener("keydown", onKey);
 		popover.remove();
+		if (restoreFocus) anchor?.focus?.();
 	};
 	popover._cleanup = close;
 
 	const pick = (item) => {
 		onSelect(item);
-		close();
+		// The composer picker focuses the composer in onSelect; the reaction picker does not, so only restore the anchor when focus would otherwise be lost with the popover.
+		const focusMoved = document.activeElement && document.activeElement !== document.body && !popover.contains(document.activeElement);
+		close({ restoreFocus: !focusMoved });
 	};
 
 	const renderSection = (title, items) => {
@@ -197,7 +200,7 @@ export const openEmojiPicker = ({ anchor, onSelect }) => {
 	const onKey = (event) => {
 		if (event.key === "Escape") {
 			event.stopPropagation();
-			close();
+			close({ restoreFocus: true });
 		}
 	};
 	document.addEventListener("pointerdown", onOutside, true);

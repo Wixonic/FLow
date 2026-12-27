@@ -70,7 +70,6 @@
 .flow-app .formatted .code-block-copy {
 	background: transparent;
 	color: hsla(var(--text), 70%);
-	font-family: var(--font-mono);
 	font-size: 10px;
 	border: 1px solid hsla(var(--text), 16%);
 	border-radius: var(--radius-xs);

@@ -141,3 +141,17 @@
 
 	transform: translateY(-50%);
 }
+
+/* Phone: spaces rail hidden except inside the channel selector
+   (shown at its own fixed width while the rooms drawer is open). */
+@media (max-width: 38rem) {
+	.flow-app .sidebar {
+		display: none;
+
+		width: 3.5rem;
+	}
+
+	.flow-app:has(.rooms.open) .sidebar {
+		display: flex;
+	}
+}

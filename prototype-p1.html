@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>FLow — prototype P1 (déchiffrement)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --line:1px solid hsla(0,0%,100%,.1); --line-strong:1px solid hsla(0,0%,100%,.18); --radius-sm:6px; --radius-md:8px; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; background:#050505; color:rgba(255,255,255,.94); font:14px system-ui, sans-serif; padding:28px 20px 48px; }
+h1 { font-size:17px; font-weight:700; margin:0 0 4px; }
+.sub { color:hsla(0,0%,100%,.6); font-size:12.5px; margin:0 0 24px; max-width:880px; line-height:1.55; }
+.sub code { font-family:ui-monospace,monospace; font-size:11.5px; }
+.cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(330px,1fr)); gap:20px; max-width:1020px; }
+.card { border:var(--line); border-radius:10px; overflow:hidden; background:#030303; }
+.card > h2 { font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:hsla(0,0%,100%,.6); font-family:ui-monospace,monospace; font-weight:400; margin:0; padding:12px 14px; border-bottom:var(--line); }
+.card > h2 b { color:#fff; }
+.demo { padding:14px; display:flex; flex-direction:column; gap:6px; }
+.note { font-size:11.5px; color:hsla(0,0%,100%,.55); line-height:1.55; margin:10px 0 0; }
+.note b { color:#fff; }
+.channel { border:var(--line); border-radius:var(--radius-md); overflow:hidden; display:flex; flex-direction:column; }
+.chead { height:38px; display:flex; align-items:center; gap:8px; padding:0 14px; border-bottom:var(--line); font-size:13.5px; font-weight:600; }
+.msgs { padding:12px 16px; display:flex; flex-direction:column; gap:2px; flex:1; }
+.msg { display:grid; grid-template-columns:38px minmax(0,1fr); column-gap:12px; padding:5px 10px; margin:0 -10px; border-radius:var(--radius-sm); }
+.msg .av { width:36px; height:36px; border-radius:50%; background:hsl(210 45% 40%); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:12px; }
+.msg .av.n { background:hsl(285 38% 42%); }
+.msg .who { font-size:13.5px; font-weight:600; }
+.msg .txt { font-size:13.5px; line-height:1.45; color:rgba(255,255,255,.94); }
+.msg.fail .txt, .runline { color:hsla(0,0%,100%,.55); font-style:italic; font-size:13px; }
+.runline { padding:2px 0 2px 60px; }
+.banner { display:flex; align-items:center; gap:10px; margin:0 14px 6px; padding:8px 10px; background:hsla(0,0%,100%,.03); border:var(--line-strong); border-radius:var(--radius-md); font-size:12px; color:hsla(0,0%,100%,.75); }
+.banner .bt { flex:1; min-width:0; }
+.banner .bt b { color:#fff; font-weight:600; }
+.banner button.unlock { background:#fff; color:#000; border:none; border-radius:6px; font-weight:700; font-size:12px; height:28px; padding:0 12px; cursor:pointer; flex:none; }
+.banner button.dismiss { background:transparent; color:hsla(0,0%,100%,.6); border:none; font-size:14px; cursor:pointer; padding:2px 6px; flex:none; }
+.composer { margin:0 14px 14px; border:var(--line-strong); border-radius:var(--radius-md); background:hsla(0,0%,100%,.04); padding:10px 12px; color:hsla(0,0%,100%,.45); font-size:13.5px; display:flex; align-items:center; gap:10px; }
+.composer .sp { flex:1; }
+.composer .send { width:32px; height:32px; border-radius:6px; background:#fff; color:#000; display:flex; align-items:center; justify-content:center; font-weight:700; }
+.after-banner-note { font-size:11px; color:hsla(0,0%,100%,.5); margin:2px 14px 0; line-height:1.5; }
+</style>
+</head>
+<body>
+<h1>P1 — échecs de déchiffrement regroupés</h1>
+<p class="sub">Avant : une ligne « Unable to decrypt this message » par message (23 en réel). Après : les échecs <b>consécutifs</b> se collapsent en une seule ligne agrégée à sa place dans le fil, et un bandeau unique au-dessus du composer porte le compteur total de la vue, l’action <b>Unlock</b> (réutilise le dialog de recovery existant, qui recharge la page après déblocage) et une fermeture. Un échec isolé garde sa ligne d’origine. Si Unlock ne peut rien faire (aucune clé de secours à débloquer), le bandeau se ferme tout seul.</p>
+<div class="cols">
+	<section class="card">
+		<h2>Avant — <b>un échec = une ligne</b></h2>
+		<div class="demo">
+			<div class="channel">
+				<div class="chead">◇ abcraft19</div>
+				<div class="msgs">
+					<div class="msg"><span class="av">W</span><div><div class="who">Wixonic</div><div class="txt">Premier message, lisible.</div></div></div>
+					<div class="msg fail"><span class="av n">A</span><div><div class="txt">Unable to decrypt this message</div></div></div>
+					<div class="msg fail"><span class="av n">A</span><div><div class="txt">Unable to decrypt this message</div></div></div>
+					<div class="msg fail"><span class="av">W</span><div><div class="txt">Unable to decrypt this message</div></div></div>
+					<div class="msg fail"><span class="av n">A</span><div><div class="txt">Unable to decrypt this message</div></div></div>
+					<div class="msg"><span class="av">W</span><div><div class="who">Wixonic</div><div class="txt">Message lisible à nouveau.</div></div></div>
+				</div>
+				<div class="composer"><span>+</span><span>Message abcraft19</span><span class="sp"></span><span class="send">↑</span></div>
+			</div>
+			<p class="note">Répétition illisible, aucune action proposée : l’utilisateur doit deviner qu’il faut passer par les réglages/lo unlocking au démarrage.</p>
+		</div>
+	</section>
+	<section class="card">
+		<h2>Après — <b>ligne agrégée + bandeau</b></h2>
+		<div class="demo">
+			<div class="channel">
+				<div class="chead">◇ abcraft19</div>
+				<div class="msgs">
+					<div class="msg"><span class="av">W</span><div><div class="who">Wixonic</div><div class="txt">Premier message, lisible.</div></div></div>
+					<div class="runline">4 messages could not be decrypted</div>
+					<div class="msg"><span class="av">W</span><div><div class="who">Wixonic</div><div class="txt">Message lisible à nouveau.</div></div></div>
+				</div>
+				<div class="banner"><span class="bt"><b>4 messages</b> could not be decrypted</span><button class="unlock">Unlock</button><button class="dismiss" aria-label="Fermer">×</button></div>
+				<div class="composer"><span>+</span><span>Message abcraft19</span><span class="sp"></span><span class="send">↑</span></div>
+			</div>
+			<p class="note">Le fil reste chronologique (la ligne agrégée marque l’endroit du run), le compteur du bandeau se recalcule à chaque arrivée/déchiffrage, et <b>Unlock</b> rouvre le dialog « Unlock encrypted messages » existant.</p>
+		</div>
+	</section>
+</div>
+</body>
+</html>

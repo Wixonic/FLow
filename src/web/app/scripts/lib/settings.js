@@ -278,7 +278,7 @@ const buildProfileSection = async (client, status, save) => {
 
 			status.textContent = failed.length === 0
 				? "Saved."
-				: `${done.length > 0 ? `Saved (${done.join(", ")}). ` : ""}Not saved: ${failed.join(" • ")}`;
+				: `${done.length > 0 ? `Saved (${done.join(", ")}). ` : ""}Not saved: ${failed.join(" - ")}`;
 		} catch (error) {
 			status.textContent = `Could not save: ${error?.message ?? error}`;
 		} finally {

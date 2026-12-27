@@ -4,6 +4,269 @@
 import { showDialog } from "./media-cache-ui.js";
 import { store } from "../matrix/store.js";
 import { element } from "./element.js";
+import { EVENT_TYPE, SPACE_SECTION_FIELD, canManageSpaceSections, spaceChildEntry, spaceOrderForIndex } from "../matrix/mapping.js";
+
+// Re-send a room's m.space.child assignment (section and/or order),
+// preserving its existing via/suggested/order unless overridden.
+const sendSpaceChildAssignment = async (client, spaceId, roomId, { sectionId = null, order } = {}) => {
+	const current = spaceChildEntry(store.getRoom(spaceId), roomId);
+	const via = current?.via?.length ? current.via : [client.getDomain?.()].filter(Boolean);
+	const content = { via };
+	if (current?.suggested) content.suggested = true;
+	const nextOrder = order ?? current?.order;
+	if (nextOrder) content.order = nextOrder;
+	if (sectionId) content[SPACE_SECTION_FIELD] = sectionId;
+	await client.sendStateEvent(spaceId, EVENT_TYPE.spaceChild, content, roomId);
+};
+
+const writeSectionRoomOrder = async (client, spaceId, sectionId, roomIds) => {
+	for (const [index, roomId] of roomIds.entries()) {
+		await sendSpaceChildAssignment(client, spaceId, roomId, { sectionId, order: spaceOrderForIndex(index) });
+	}
+};
+
+const writeSectionOrder = async (client, spaceId, namedSections) => {
+	for (const [index, section] of namedSections.entries()) {
+		await client.sendStateEvent(spaceId, EVENT_TYPE.spaceSection, { name: section.name, order: spaceOrderForIndex(index) }, section.id);
+	}
+};
+
+const sectionRoomName = (roomId) => store.getRoomView(roomId)?.name ?? roomId;
+
+// Section editor: rename, reorder and delete a named section, and
+// manage which rooms belong to it. With sectionId = null it creates
+// a new section appended after the existing ones.
+export const openSectionDialog = (client, spaceId, sectionId, { onUpdated } = {}) => {
+	const space = store.getSpace(spaceId);
+	if (!space || space.virtual || !canManageSpaceSections(client, spaceId)) return;
+	const namedSections = space.sections.filter((section) => section.name);
+	const existing = sectionId ? namedSections.find((section) => section.id === sectionId) ?? null : null;
+	if (sectionId && !existing) return;
+	const creating = !existing;
+	let sectionRoomIds = existing ? [...existing.rooms] : [];
+
+	const dialog = element("dialog", "media-cache-dialog");
+	dialog.style.width = "min(540px, calc(100vw - 2rem))";
+
+	const head = element("div", "settings-top");
+	const h4 = element("h4", null, creating ? "New section" : `Section - ${existing.name}`);
+	const closeBtn = element("button", "button", "×");
+	closeBtn.type = "button";
+	closeBtn.addEventListener("click", () => dialog.close());
+	head.append(h4, closeBtn);
+
+	const body = element("div", "settings-body");
+
+	const nameField = element("div", "s-field");
+	const nameLabel = element("label", null, "Section name *");
+	const nameInput = element("input", "s-inp");
+	nameInput.type = "text";
+	nameInput.value = existing?.name ?? "";
+	nameInput.placeholder = "e.g. Projects";
+	nameField.append(nameLabel, nameInput);
+	body.append(nameField);
+
+	let roomsField = null;
+	let roomRows = null;
+	let addSelect = null;
+	if (!creating) {
+		roomsField = element("div", "s-field");
+		roomsField.append(element("label", null, "Rooms in this section"));
+		roomRows = element("div", "section-room-list");
+		roomsField.append(roomRows);
+
+		const addRow = element("div", "s-row");
+		addSelect = element("select", "s-inp");
+		const addButton = element("button", "button sm", "Add room");
+		addButton.type = "button";
+
+		let roomBusy = false;
+		const refreshAddOptions = () => {
+			const freshSpace = store.getSpace(spaceId);
+			const inSection = new Set(sectionRoomIds);
+			const available = freshSpace ? freshSpace.sections.flatMap((section) => section.rooms).filter((roomId) => !inSection.has(roomId)) : [];
+			const previousValue = addSelect.value;
+			addSelect.replaceChildren(...available.map((roomId) => {
+				const option = element("option", null, sectionRoomName(roomId));
+				option.value = roomId;
+				return option;
+			}));
+			if (available.includes(previousValue)) addSelect.value = previousValue;
+			addSelect.disabled = roomBusy || available.length === 0;
+			addButton.disabled = roomBusy || available.length === 0;
+		};
+		const refreshRoomRows = () => {
+			roomRows.replaceChildren(...sectionRoomIds.map((roomId, index) => {
+				const row = element("div", "section-room-row");
+				const upButton = element("button", "button sm", "↑");
+				upButton.type = "button";
+				upButton.setAttribute("aria-label", `Move ${sectionRoomName(roomId)} up`);
+				upButton.disabled = roomBusy || index === 0;
+				const downButton = element("button", "button sm", "↓");
+				downButton.type = "button";
+				downButton.setAttribute("aria-label", `Move ${sectionRoomName(roomId)} down`);
+				downButton.disabled = roomBusy || index === sectionRoomIds.length - 1;
+				const removeButton = element("button", "button sm", "Remove");
+				removeButton.type = "button";
+				removeButton.disabled = roomBusy;
+				upButton.addEventListener("click", () => {
+					if (index === 0) return;
+					void runRoomAction(async () => {
+						const next = [...sectionRoomIds];
+						[next[index - 1], next[index]] = [next[index], next[index - 1]];
+						await writeSectionRoomOrder(client, spaceId, existing.id, next);
+						sectionRoomIds = next;
+					});
+				});
+				downButton.addEventListener("click", () => {
+					if (index >= sectionRoomIds.length - 1) return;
+					void runRoomAction(async () => {
+						const next = [...sectionRoomIds];
+						[next[index + 1], next[index]] = [next[index], next[index + 1]];
+						await writeSectionRoomOrder(client, spaceId, existing.id, next);
+						sectionRoomIds = next;
+					});
+				});
+				removeButton.addEventListener("click", () => {
+					void runRoomAction(async () => {
+						await sendSpaceChildAssignment(client, spaceId, roomId, { sectionId: null });
+						sectionRoomIds = sectionRoomIds.filter((candidate) => candidate !== roomId);
+					});
+				});
+				row.append(element("span", "section-room-name", sectionRoomName(roomId)), upButton, downButton, removeButton);
+				return row;
+			}));
+			if (sectionRoomIds.length === 0) roomRows.append(element("div", "mono", "No rooms yet."));
+			refreshAddOptions();
+		};
+		const runRoomAction = async (action) => {
+			if (roomBusy) return;
+			roomBusy = true;
+			refreshRoomRows();
+			try {
+				await action();
+				onUpdated?.();
+			} catch (error) {
+				alert(`Failed: ${error?.message || error}`);
+			} finally {
+				roomBusy = false;
+				refreshRoomRows();
+			}
+		};
+		addButton.addEventListener("click", () => {
+			const roomId = addSelect.value;
+			if (!roomId) return;
+			void runRoomAction(async () => {
+				const next = [...sectionRoomIds, roomId];
+				await writeSectionRoomOrder(client, spaceId, existing.id, next);
+				sectionRoomIds = next;
+			});
+		});
+		addRow.append(addSelect, addButton);
+		roomsField.append(addRow);
+		body.append(roomsField);
+		refreshRoomRows();
+	}
+
+	if (!creating && namedSections.length > 1) {
+		const orderField = element("div", "s-field");
+		orderField.append(element("label", null, "Section order"));
+		const orderRow = element("div", "s-row");
+		const upButton = element("button", "button sm", "Move section up");
+		upButton.type = "button";
+		const downButton = element("button", "button sm", "Move section down");
+		downButton.type = "button";
+		let sectionBusy = false;
+		const refreshOrderButtons = () => {
+			const fresh = (store.getSpace(spaceId)?.sections ?? []).filter((section) => section.name);
+			const index = fresh.findIndex((section) => section.id === existing.id);
+			upButton.disabled = sectionBusy || index <= 0;
+			downButton.disabled = sectionBusy || index < 0 || index >= fresh.length - 1;
+		};
+		const moveSection = async (delta) => {
+			if (sectionBusy) return;
+			sectionBusy = true;
+			refreshOrderButtons();
+			try {
+				const fresh = (store.getSpace(spaceId)?.sections ?? []).filter((section) => section.name);
+				const from = fresh.findIndex((section) => section.id === existing.id);
+				const to = from + delta;
+				if (from < 0 || to < 0 || to >= fresh.length) return;
+				[fresh[from], fresh[to]] = [fresh[to], fresh[from]];
+				await writeSectionOrder(client, spaceId, fresh);
+				onUpdated?.();
+			} catch (error) {
+				alert(`Failed: ${error?.message || error}`);
+			} finally {
+				sectionBusy = false;
+				refreshOrderButtons();
+			}
+		};
+		upButton.addEventListener("click", () => { void moveSection(-1); });
+		downButton.addEventListener("click", () => { void moveSection(1); });
+		orderRow.append(upButton, downButton);
+		orderField.append(orderRow);
+		refreshOrderButtons();
+		body.append(orderField);
+	}
+
+	if (!creating) {
+		const deleteButton = element("button", "button sm danger", "Delete section");
+		deleteButton.type = "button";
+		deleteButton.addEventListener("click", async () => {
+			if (!confirm(`Delete section "${existing.name}"? Its rooms stay in the space, unsectioned.`)) return;
+			deleteButton.disabled = true;
+			try {
+				for (const roomId of sectionRoomIds) {
+					await sendSpaceChildAssignment(client, spaceId, roomId, { sectionId: null });
+				}
+				await client.sendStateEvent(spaceId, EVENT_TYPE.spaceSection, {}, existing.id);
+			} catch (error) {
+				alert(`Failed: ${error?.message || error}`);
+				deleteButton.disabled = false;
+				return;
+			}
+			dialog.close();
+			onUpdated?.();
+		});
+		body.append(deleteButton);
+	}
+
+	const foot = element("div", "settings-foot");
+	const cancelBtn = element("button", "button", "Cancel");
+	cancelBtn.type = "button";
+	cancelBtn.addEventListener("click", () => dialog.close());
+
+	const saveBtn = element("button", "button media-cache-primary", creating ? "Create section" : "Save changes");
+	saveBtn.type = "button";
+	saveBtn.disabled = !nameInput.value.trim();
+	nameInput.addEventListener("input", () => { saveBtn.disabled = !nameInput.value.trim(); });
+	saveBtn.addEventListener("click", async () => {
+		saveBtn.disabled = true;
+		saveBtn.textContent = "Saving…";
+		try {
+			const name = nameInput.value.trim();
+			if (creating) {
+				const id = globalThis.crypto?.randomUUID?.() ?? `section-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+				await client.sendStateEvent(spaceId, EVENT_TYPE.spaceSection, { name, order: spaceOrderForIndex(namedSections.length) }, id);
+			} else if (name !== existing.name) {
+				const order = typeof existing.order === "string" && existing.order ? existing.order : spaceOrderForIndex(namedSections.findIndex((section) => section.id === existing.id));
+				await client.sendStateEvent(spaceId, EVENT_TYPE.spaceSection, { name, order }, existing.id);
+			}
+			dialog.close();
+			onUpdated?.();
+		} catch (error) {
+			saveBtn.disabled = false;
+			saveBtn.textContent = creating ? "Create section" : "Save changes";
+			alert(`Failed: ${error?.message || error}`);
+		}
+	});
+
+	foot.append(cancelBtn, saveBtn);
+	dialog.append(head, body, foot);
+	// Keep a parent dialog (Space Settings) alive underneath.
+	showDialog(dialog, { replace: false });
+};
 
 // --- 1. Create Space Dialog ---
 export const openCreateSpaceDialog = (client, onCreated) => {
@@ -138,7 +401,7 @@ export const openCreateSpaceDialog = (client, onCreated) => {
 };
 
 // --- 2. Create Room Dialog ---
-export const openCreateRoomDialog = (client, spaceId, onCreated) => {
+export const openCreateRoomDialog = (client, spaceId, onCreated, { sectionId = null } = {}) => {
 	const dialog = element("dialog", "media-cache-dialog");
 	dialog.style.width = "min(480px, calc(100vw - 2rem))";
 
@@ -285,7 +548,7 @@ export const openCreateRoomDialog = (client, spaceId, onCreated) => {
 			// Attach to space if valid real spaceId
 			if (roomId && spaceId && spaceId !== "home") {
 				const serverName = client.getDomain?.() || "";
-				await client.sendStateEvent(spaceId, "m.space.child", { via: [serverName], suggested: true }, roomId).catch(() => {});
+				await client.sendStateEvent(spaceId, "m.space.child", { via: [serverName], suggested: true, ...(sectionId ? { [SPACE_SECTION_FIELD]: sectionId } : {}) }, roomId).catch(() => {});
 			}
 			dialog.close();
 			if (roomId) onCreated?.(roomId);
@@ -310,7 +573,7 @@ export const openRoomSettingsDialog = (client, roomId, { spaceId, onUpdated } = 
 	dialog.style.width = "min(520px, calc(100vw - 2rem))";
 
 	const head = element("div", "settings-top");
-	const h4 = element("h4", null, `Room Settings • #${room.name}`);
+	const h4 = element("h4", null, `Room Settings - #${room.name}`);
 	const closeBtn = element("button", "button", "×");
 	closeBtn.type = "button";
 	closeBtn.addEventListener("click", () => dialog.close());
@@ -386,6 +649,31 @@ export const openRoomSettingsDialog = (client, roomId, { spaceId, onUpdated } = 
 	topicInput.value = room.topic ?? "";
 	topicField.append(topicLabel, topicInput);
 
+	// Section assignment within the current space (shared state).
+	let sectionField = null;
+	let sectionSelect = null;
+	let sectionInitialId = null;
+	if (spaceId && spaceId !== "home") {
+		const parentSpace = store.getSpace(spaceId);
+		if (parentSpace && !parentSpace.virtual) {
+			sectionInitialId = spaceChildEntry(store.getRoom(spaceId), roomId)?.sectionId ?? null;
+			sectionField = element("div", "s-field");
+			sectionField.append(element("label", null, "Section"));
+			sectionSelect = element("select", "s-inp");
+			const unsectionedOption = element("option", null, "Unsectioned");
+			unsectionedOption.value = "";
+			sectionSelect.append(unsectionedOption);
+			for (const section of parentSpace.sections.filter((candidate) => candidate.name)) {
+				const option = element("option", null, section.name);
+				option.value = section.id;
+				if (section.id === sectionInitialId) option.selected = true;
+				sectionSelect.append(option);
+			}
+			if (!canManageSpaceSections(client, spaceId)) sectionSelect.disabled = true;
+			sectionField.append(sectionSelect);
+		}
+	}
+
 	const publicRow = element("div", "s-row s-toggle-row");
 	publicRow.style.justifyContent = "space-between";
 	const publicInfo = element("div");
@@ -448,7 +736,7 @@ export const openRoomSettingsDialog = (client, roomId, { spaceId, onUpdated } = 
 	dangerBtns.append(leaveBtn);
 	dangerZone.append(dangerBtns);
 
-	body.append(avatarField, nameField, topicField, publicRow, dangerZone);
+	body.append(avatarField, nameField, topicField, ...(sectionField ? [sectionField] : []), publicRow, dangerZone);
 
 	const foot = element("div", "settings-foot");
 	const cancelBtn = element("button", "button", "Cancel");
@@ -482,6 +770,9 @@ export const openRoomSettingsDialog = (client, roomId, { spaceId, onUpdated } = 
 			if (client.setRoomDirectoryVisibility) {
 				await client.setRoomDirectoryVisibility(roomId, publicToggle.checked ? "public" : "private").catch(() => {});
 			}
+			if (sectionSelect && !sectionSelect.disabled && spaceId && (sectionSelect.value || null) !== sectionInitialId) {
+				await sendSpaceChildAssignment(client, spaceId, roomId, { sectionId: sectionSelect.value || null });
+			}
 			dialog.close();
 			onUpdated?.();
 		} catch (err) {
@@ -505,7 +796,7 @@ export const openSpaceSettingsDialog = (client, spaceId, { onUpdated } = {}) => 
 	dialog.style.width = "min(520px, calc(100vw - 2rem))";
 
 	const head = element("div", "settings-top");
-	const h4 = element("h4", null, `Space Settings • ${space.name}`);
+	const h4 = element("h4", null, `Space Settings - ${space.name}`);
 	const closeBtn = element("button", "button", "×");
 	closeBtn.type = "button";
 	closeBtn.addEventListener("click", () => dialog.close());
@@ -601,6 +892,41 @@ export const openSpaceSettingsDialog = (client, spaceId, { onUpdated } = {}) => 
 	} catch {}
 	publicRow.append(publicInfo, publicToggle);
 
+	const sectionsField = element("div", "s-field");
+	sectionsField.append(element("label", null, "Sections"));
+	const sectionsNotice = element("div", "mono", "You need permission to manage sections of this space.");
+	const sectionsList = element("div", "section-room-list");
+	const newSectionButton = element("button", "button sm", "New section");
+	newSectionButton.type = "button";
+	const openSectionEditor = (sectionId) => {
+		openSectionDialog(client, spaceId, sectionId, {
+			onUpdated: () => {
+				refreshSections();
+				onUpdated?.();
+			}
+		});
+	};
+	const refreshSections = () => {
+		const freshSpace = store.getSpace(spaceId);
+		const canManage = canManageSpaceSections(client, spaceId);
+		sectionsNotice.hidden = canManage;
+		newSectionButton.disabled = !canManage;
+		const namedSections = (freshSpace?.sections ?? []).filter((candidate) => candidate.name);
+		sectionsList.replaceChildren(...namedSections.map((section) => {
+			const row = element("div", "section-room-row");
+			const configureButton = element("button", "button sm", "Configure");
+			configureButton.type = "button";
+			configureButton.disabled = !canManage;
+			configureButton.addEventListener("click", () => openSectionEditor(section.id));
+			row.append(element("span", "section-room-name", section.name), configureButton);
+			return row;
+		}));
+		if (namedSections.length === 0) sectionsList.append(element("div", "mono", "No sections yet."));
+	};
+	newSectionButton.addEventListener("click", () => openSectionEditor(null));
+	sectionsField.append(sectionsNotice, sectionsList, newSectionButton);
+	refreshSections();
+
 	const dangerZone = element("div", "danger-zone");
 	dangerZone.append(element("b", null, "Danger Zone"));
 	dangerZone.append(element("p", null, "Leaving this space will remove your access to it."));
@@ -620,7 +946,7 @@ export const openSpaceSettingsDialog = (client, spaceId, { onUpdated } = {}) => 
 	});
 	dangerZone.append(leaveBtn);
 
-	body.append(avatarField, nameField, topicField, publicRow, dangerZone);
+	body.append(avatarField, nameField, topicField, publicRow, sectionsField, dangerZone);
 
 	const foot = element("div", "settings-foot");
 	const cancelBtn = element("button", "button", "Cancel");

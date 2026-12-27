@@ -181,7 +181,6 @@
 }
 
 .flow-app .titlebar aside.state .disconnect-pop .mono {
-	font-family: var(--font-mono);
 	font-size: 0.625rem;
 
 	color: hsla(var(--text), 60%);
@@ -208,8 +207,10 @@
 		align-items: center;
 		justify-content: center;
 
-		width: 26px;
-		height: 26px;
+		width: 36px;
+		height: 32px;
+
+		align-self: center;
 
 		background: transparent;
 		color: hsla(var(--text), 72%);

@@ -107,7 +107,6 @@ dialog.room-directory[open] {
 
 .room-directory-identity span {
 	color: hsla(var(--text), 55%);
-	font-family: var(--font-mono);
 	font-size: 0.6875rem;
 }
 

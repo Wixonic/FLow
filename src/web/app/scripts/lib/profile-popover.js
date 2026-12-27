@@ -149,7 +149,7 @@ export const openProfilePopover = async ({ anchor, userId, roomId }) => {
 		if (record?.bannerMxc) {
 			try {
 				const img = element("img", "profile-popover-banner-img");
-				void mediaCache.bindImage(img, mxcToHttp(client, record.bannerMxc, 640, 170), { kind: "thumbnail" });
+				void mediaCache.bindAnimatedImage(img, mxcToHttp(client, record.bannerMxc, 640, 170), { kind: "thumbnail" }, { kind: "gif", hoverContext: ".profile-popover" });
 				img.alt = "";
 				banner.replaceChildren(img);
 			} catch {

@@ -1,4 +1,5 @@
 import { renderFormattedInto } from "../../../../scripts/lib/formatting.js";
+import { registerAnimatedMedia } from "../../../../scripts/lib/animation-policy.js";
 import { getIcon } from "../../../../scripts/lib/icon.js";
 import { extractUrls, renderLinkEmbeds } from "../../../../scripts/lib/link-embeds.js";
 import { mediaCache } from "../../../../scripts/lib/media-cache.js";
@@ -23,6 +24,14 @@ export const dayLabel = (timestamp) => {
 	if (sameDay(date, today)) return "Today";
 	if (sameDay(date, yesterday)) return "Yesterday";
 	return formatDate(timestamp);
+};
+
+// Hover dateline in a message header: today shows the time alone,
+// other days keep "Yesterday - 18:12" / "26/12/2026 - 18:12".
+export const hoverDatelineLabel = (timestamp, now = new Date()) => {
+	const date = new Date(timestamp);
+	if (date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()) return null;
+	return dayLabel(timestamp);
 };
 
 const formatDuration = (seconds) => {
@@ -139,6 +148,9 @@ const renderVideoAttachment = (message) => {
 		stage.append(element("span", "media-corner-badge", "E2EE"));
 	}
 
+	let gifVideo = null;
+	let gifVideoUserPaused = false;
+
 	const loadAndPlay = async (asGif = false) => {
 		if (playBtn.disabled) return;
 		playBtn.disabled = true;
@@ -165,17 +177,28 @@ const renderVideoAttachment = (message) => {
 			video.playsInline = true;
 			if (asGif) {
 				// Discord gifv relay: plays like a GIF (muted, looping, no
-				// controls); clicking the video pauses/resumes it.
+				// controls) under the animation policy; clicking toggles
+				// pause, and that pause holds across policy evaluations
+				// until the user clicks play again.
 				video.muted = true;
 				video.loop = true;
-				video.addEventListener("click", () => { if (video.paused) void video.play().catch(() => {}); else video.pause(); });
+				gifVideo = video;
+				video.addEventListener("click", () => {
+					if (video.paused) {
+						gifVideoUserPaused = false;
+						void video.play().catch(() => {});
+					} else {
+						gifVideoUserPaused = true;
+						video.pause();
+					}
+				});
 			}
 			stage.replaceChildren(video);
 
 			const foot = element("div", "media-video-foot");
 			const meta = element("span", "media-video-name", file.name);
 			const size = formatSize(file.sizeBytes);
-			if (size) meta.textContent = `${file.name} • ${size}`;
+			if (size) meta.textContent = `${file.name} - ${size}`;
 			const dl = element("button", "media-icon-btn");
 			dl.type = "button";
 			dl.title = "Download";
@@ -191,8 +214,22 @@ const renderVideoAttachment = (message) => {
 	};
 
 	playBtn.addEventListener("click", () => { void loadAndPlay(); });
-	if (file.gifv && globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches !== true) {
-		void loadAndPlay(true);
+	if (file.gifv) {
+		// gifv follows the GIF policy: animates while the window is
+		// active, and only on message hover under reduced motion.
+		registerAnimatedMedia(stage, {
+			kind: "gif",
+			hoverContext: ".message",
+			onAnimate: (animate) => {
+				if (!animate) {
+					gifVideo?.pause();
+					return;
+				}
+				if (gifVideoUserPaused) return;
+				if (gifVideo) void gifVideo.play().catch(() => {});
+				else void loadAndPlay(true);
+			}
+		});
 	}
 	container.append(stage);
 	return container;
@@ -242,7 +279,7 @@ const renderAudioAttachment = (message) => {
 	const totalTimeEl = element("span", "media-audio-total", file.durationMs != null ? formatDuration(file.durationMs / 1000) : "--:--");
 	const sizeText = formatSize(file.sizeBytes);
 	timeRow.append(currentTimeEl, element("span", "media-audio-sep", "/"), totalTimeEl);
-	if (sizeText) timeRow.append(element("span", "media-audio-size", ` • ${sizeText}`));
+	if (sizeText) timeRow.append(element("span", "media-audio-size", ` - ${sizeText}`));
 
 	center.append(barWrap, timeRow);
 
@@ -379,7 +416,7 @@ export const buildReactionPills = (reactions, eventId) => {
 				img.addEventListener("error", () => {
 					img.replaceWith(document.createTextNode(fallbackText));
 				});
-				void mediaCache.bindImage(img, httpUrl, { mxcUrl: customMxc, kind: "thumbnail", width: 48, height: 48, method: "scale" });
+				void mediaCache.bindAnimatedImage(img, httpUrl, { mxcUrl: customMxc, kind: "thumbnail", width: 48, height: 48, method: "scale" }, { kind: "gif", hoverContext: ".message" });
 				pill.append(img);
 			} else {
 				pill.append(element("span", "reaction-emoji", fallbackText));
@@ -442,11 +479,14 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 	if (!grouped) {
 		avatar.append(avatarFallback(author));
 	} else {
-		const groupedTimestamp = element("time", "grouped-timestamp", formatTimestamp(message.timestamp));
-		groupedTimestamp.dateTime = new Date(message.timestamp).toISOString();
-		groupedTimestamp.title = formatDateTime(message.timestamp);
-		groupedTimestamp.setAttribute("tooltip", formatDateTime(message.timestamp));
-		avatar.append(groupedTimestamp);
+		// Grouped messages show their time in the avatar gutter,
+		// aligned on the first text line (message.css .gutter-time).
+		const gutterTime = element("time", "gutter-time", formatTimestamp(message.timestamp));
+		gutterTime.dateTime = new Date(message.timestamp).toISOString();
+		gutterTime.title = formatDateTime(message.timestamp);
+		gutterTime.setAttribute("tooltip", formatDateTime(message.timestamp));
+		gutterTime.setAttribute("tooltip-orientation", "top");
+		article.append(gutterTime);
 	}
 	article.append(avatar);
 
@@ -457,7 +497,6 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 		replyPreview.dataset.replyTo = reply.eventId ?? "";
 		replyPreview.setAttribute("role", "button");
 		replyPreview.setAttribute("tabindex", "0");
-		replyPreview.setAttribute("tooltip", "Go to message");
 		replyPreview.setAttribute("aria-label", `Go to message by ${reply.author?.name ?? ""}`);
 
 		const shareIcon = element("span", "reply-icon");
@@ -485,30 +524,40 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 		const header = element("div", "message-header");
 		const timestamp = element("time", "timestamp");
 		timestamp.dateTime = new Date(message.timestamp).toISOString();
-		timestamp.title = formatDateTime(message.timestamp);
-		timestamp.setAttribute("tooltip", formatDateTime(message.timestamp));
-		const label = dayLabel(message.timestamp);
-		const labelEl = element("span", "dateline-label", label);
-		timestamp.append(labelEl, element("span", "dateline-time", ` · ${formatTimestamp(message.timestamp)}`));
-		header.append(element("span", "author", author?.name ?? message.authorId ?? ""));
+		const label = hoverDatelineLabel(message.timestamp);
+		if (label) {
+			timestamp.append(element("span", "dateline-label", label), element("span", "dateline-time", ` - ${formatTimestamp(message.timestamp)}`));
+		} else {
+			// Today: hover shows the time alone, so the full datetime stays available as the tooltip (the only case that needs one).
+			timestamp.append(element("span", "dateline-time", formatTimestamp(message.timestamp)));
+			timestamp.setAttribute("tooltip", formatDateTime(message.timestamp));
+			timestamp.setAttribute("tooltip-orientation", "top");
+		}
+		const authorButton = element("button", "author", author?.name ?? message.authorId ?? "");
+		authorButton.type = "button";
+		header.append(authorButton);
+		const badges = element("span", "message-badges");
 		if (author?.ghost) {
 			const glyph = element("span", "dglyph");
 			glyph.setAttribute("role", "img");
 			glyph.setAttribute("aria-label", "Sent from Discord");
 			glyph.setAttribute("tooltip", "Sent from Discord");
+			glyph.setAttribute("tooltip-orientation", "top");
 			getIcon("discord").then((svg) => { glyph.innerHTML = svg; });
-			header.append(glyph);
+			badges.append(glyph);
 		}
-		header.append(timestamp);
 		if (encrypted) {
 			const lock = element("span", "message-lock");
 			lock.setAttribute("role", "img");
 			lock.setAttribute("aria-label", "End-to-end encrypted");
 			lock.setAttribute("tooltip", "End-to-end encrypted");
+			lock.setAttribute("tooltip-orientation", "top");
 			getIcon("lock-key-open").then((svg) => { lock.innerHTML = svg; });
-			header.append(lock);
+			badges.append(lock);
 		}
-		if (message.ephemeral) header.append(element("span", "chip", "EPHEMERAL"));
+		if (message.ephemeral) badges.append(element("span", "chip", "EPHEMERAL"));
+		if (badges.childNodes.length > 0) header.append(badges);
+		header.append(timestamp);
 		body.append(header);
 	}
 
@@ -516,7 +565,9 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 	if (message.pending) {
 		content.append(mutedLine("Decrypting…"));
 	} else if (message.decryptionFailure) {
-		content.append(mutedLine("Unable to decrypt this message"));
+		const failureLine = mutedLine("Unable to decrypt this message");
+		failureLine.classList.add("decryption-line");
+		content.append(failureLine);
 	} else if (message.redacted) {
 		content.append(mutedLine("Message removed"));
 	} else if (message.msgtype === "m.file" && message.file) {
@@ -616,16 +667,16 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 				frame.classList.remove("sized");
 				frame.style.width = "";
 				frame.style.aspectRatio = "";
-				const stub = element("button", "message-image-failed", "Image could not be loaded • Retry");
+				const stub = element("button", "message-image-failed", "Image could not be loaded - Retry");
 				stub.type = "button";
 				stub.addEventListener("click", () => {
 					stub.replaceWith(img);
-					void mediaCache.bindImage(img, thumbnailUrl, imageDescriptor);
+					void mediaCache.bindAnimatedImage(img, thumbnailUrl, imageDescriptor, { kind: "gif", hoverContext: ".message" });
 				});
 				img.replaceWith(stub);
 			};
 			img.addEventListener("error", showRetry);
-			void mediaCache.bindImage(img, thumbnailUrl, imageDescriptor);
+			void mediaCache.bindAnimatedImage(img, thumbnailUrl, imageDescriptor, { kind: "gif", hoverContext: ".message" });
 
 			const openViewer = async () => {
 				const viewer = element("div", "image-viewer");
@@ -734,7 +785,7 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 		details.type = "button";
 		details.dataset.action = "failed-details";
 		actions.append(resend, details);
-		const detail = element("div", "send-failed-detail", `Send status: ${message.sendStatus ?? "not_sent"} • ${formatTimestamp(message.timestamp)}`);
+		const detail = element("div", "send-failed-detail", `Send status: ${message.sendStatus ?? "not_sent"} - ${formatTimestamp(message.timestamp)}`);
 		detail.hidden = true;
 		body.append(failed, actions, detail);
 	}
@@ -753,6 +804,7 @@ export const renderMessage = ({ message, author, grouped, reply, reactions = [],
 			button.dataset.action = action;
 			button.innerHTML = ACTION_ICONS[action] ?? "";
 			button.setAttribute("tooltip", label);
+			button.setAttribute("tooltip-orientation", "top");
 			button.setAttribute("aria-label", label);
 			return button;
 		};

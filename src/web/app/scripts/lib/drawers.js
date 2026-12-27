@@ -2,9 +2,9 @@ import { getIcon } from "./icon.js";
 
 // Mobile/tablet drawers: the rooms list (phone, toggled from the
 // titlebar) and the members panel (tablet/phone, toggled from the
-// room header). Drawers start right of the rail so spaces stay
-// visible, and are mutually exclusive. `root` is any ancestor of the
-// panels (room container or the whole .flow-app shell).
+// room header). On phone the spaces rail only shows while the rooms
+// drawer is open; drawers are mutually exclusive. `root` is any
+// ancestor of the panels (room container or the whole .flow-app).
 
 const appRoot = (root) => root?.closest?.(".flow-app") ?? root;
 

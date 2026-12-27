@@ -424,7 +424,6 @@ dialog.media-cache-dialog::backdrop {
 
 .media-cache-dialog .s-preview-bio {
 	color: hsla(var(--text), 60%);
-	font-family: var(--font-mono);
 	font-size: 10px;
 
 	margin-top: 1px;
@@ -449,7 +448,6 @@ dialog.media-cache-dialog::backdrop {
 	padding: 0;
 
 	color: hsla(var(--text), 60%);
-	font-family: var(--font-mono);
 	font-size: 10px;
 	font-weight: 400;
 	letter-spacing: 0.08em;
@@ -521,8 +519,30 @@ dialog.media-cache-dialog::backdrop {
 	align-self: flex-end;
 
 	color: hsla(var(--text), 60%);
-	font-family: var(--font-mono);
 	font-size: 10px;
+}
+
+/* Section management rows (section dialog, space settings). */
+.media-cache-dialog .section-room-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.media-cache-dialog .section-room-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.media-cache-dialog .section-room-name {
+	flex: 1;
+	min-width: 0;
+
+	overflow: clip;
+
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
 .media-cache-dialog .swatch {
@@ -553,7 +573,6 @@ dialog.media-cache-dialog::backdrop {
 
 .media-cache-dialog .s-hex {
 	color: hsla(var(--text), 60%);
-	font-family: var(--font-mono);
 	font-size: 11px;
 }
 
@@ -676,7 +695,6 @@ dialog.media-cache-dialog::backdrop {
 	min-width: 0;
 
 	color: hsla(var(--text), 60%);
-	font-family: var(--font-mono);
 	font-size: 10.5px;
 
 	white-space: nowrap;
@@ -709,7 +727,6 @@ dialog.media-cache-dialog::backdrop {
 
 .media-cache-dialog .s-quota-limit {
 	color: hsla(var(--text), 60%);
-	font-family: var(--font-mono);
 	font-size: 10px;
 }
 
@@ -737,7 +754,6 @@ dialog.media-cache-dialog::backdrop {
 	margin: 0;
 
 	color: hsla(var(--text), 60%);
-	font-family: var(--font-mono);
 	font-size: 10px;
 
 	opacity: 1;

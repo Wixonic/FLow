@@ -48,7 +48,6 @@
 }
 
 .flow-app .emoji-section-title {
-	font-family: var(--font-mono);
 	font-size: 10px;
 	font-weight: 700;
 	color: hsla(var(--text), 58%);

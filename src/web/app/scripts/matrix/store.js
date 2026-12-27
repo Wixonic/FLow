@@ -44,10 +44,12 @@ export const uiState = {
 
 const STRUCTURE_STATE_TYPES = new Set([
 	"m.space.child",
+	"fr.wixonic.flow.space_section",
 	"m.space.parent",
 	"m.room.name",
 	"m.room.topic",
 	"m.room.encryption",
+	"m.room.join_rules",
 	"m.room.avatar",
 	"m.room.create",
 	"m.room.canonical_alias"

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>FLow — prototype P0 (cibles tactiles)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --line:1px solid hsla(0,0%,100%,.1); --line-strong:1px solid hsla(0,0%,100%,.18); --radius-sm:6px; --radius-md:8px; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; background:#050505; color:rgba(255,255,255,.94); font:14px system-ui, sans-serif; padding:28px 20px 48px; }
+h1 { font-size:17px; font-weight:700; margin:0 0 4px; }
+.sub { color:hsla(0,0%,100%,.6); font-size:12.5px; margin:0 0 24px; max-width:860px; line-height:1.5; }
+.cols { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:20px; max-width:980px; }
+.card { border:var(--line); border-radius:10px; overflow:hidden; background:#030303; }
+.card > h2 { font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:hsla(0,0%,100%,.6); font-family:ui-monospace,monospace; font-weight:400; margin:0; padding:12px 14px; border-bottom:var(--line); }
+.card > h2 b { color:#fff; }
+.demo { padding:14px; display:flex; flex-direction:column; gap:14px; }
+.note { font-size:11.5px; color:hsla(0,0%,100%,.55); line-height:1.5; margin:0; }
+.note b { color:#fff; }
+/* mini room list */
+.mini-list { border:var(--line); border-radius:var(--radius-md); padding:6px; display:flex; flex-direction:column; gap:2px; }
+.mini-section { display:flex; align-items:center; gap:8px; padding:4px 8px; color:hsla(0,0%,100%,.6); font-size:10px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
+.mini-room { display:grid; grid-template-columns:18px minmax(0,1fr) auto; align-items:center; column-gap:8px; padding:0 8px; border-radius:var(--radius-sm); color:rgba(255,255,255,.62); font-size:13px; background:hsla(0,0%,100%,.06); color:#fff; font-weight:600; }
+.mini-room .gear { display:inline-flex; align-items:center; justify-content:center; background:transparent; color:hsla(0,0%,100%,.7); border:none; border-radius:4px; cursor:pointer; padding:0; }
+.mini-room .gear svg { width:15px; height:15px; display:block; }
+.before .mini-room { height:29px; }
+.before .mini-room .gear { width:20px; height:20px; visibility:hidden; }
+.before .mini-room:hover .gear { visibility:visible; }
+.after .mini-room { height:40px; }
+.after .mini-room .gear { width:36px; height:36px; visibility:visible; }
+/* mini message */
+.mini-message { position:relative; display:grid; grid-template-columns:38px minmax(0,1fr); column-gap:12px; padding:8px 10px; border-radius:var(--radius-sm); }
+.mini-message .avatar { width:36px; height:36px; border-radius:50%; background:hsl(210 45% 40%); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:12px; }
+.mini-message .head { display:flex; align-items:baseline; gap:6px; }
+.mini-message .author { font-size:13.5px; font-weight:600; }
+.mini-message .time { font-size:10px; color:hsla(0,0%,100%,.6); }
+.mini-message .content { font-size:13.5px; line-height:1.45; color:rgba(255,255,255,.94); }
+.mini-actions { display:flex; align-items:center; gap:2px; position:absolute; top:-10px; right:10px; padding:2px; background:#000; border:var(--line-strong); border-radius:var(--radius-sm); box-shadow:0 6px 18px rgba(0,0,0,.8); }
+.before .mini-actions { opacity:0; visibility:hidden; }
+.mini-message:hover .mini-actions { opacity:1; visibility:visible; }
+.after .mini-actions { opacity:1; visibility:visible; }
+.mini-action { display:inline-flex; align-items:center; justify-content:center; background:transparent; border:none; color:hsla(0,0%,100%,.6); border-radius:4px; cursor:pointer; padding:0; font-size:12px; }
+.before .mini-action { width:24px; height:24px; }
+.after .mini-action { width:36px; height:36px; }
+.mini-action svg { width:14px; height:14px; display:block; }
+/* mini auth */
+.mini-auth { border:var(--line-strong); border-radius:10px; background:rgba(0,0,0,.72); padding:18px; display:flex; flex-direction:column; gap:10px; max-width:300px; }
+.mini-auth .field { border:var(--line-strong); border-radius:var(--radius-sm); background:hsla(0,0%,100%,.03); color:#fff; font-size:13px; padding:7px 10px; }
+.mini-auth .submit { background:#fff; color:#000; border:1px solid #fff; border-radius:var(--radius-sm); font-weight:700; font-size:12.5px; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+.before .mini-auth .submit { height:34px; }
+.after .mini-auth .submit { height:40px; }
+.mini-auth .toggle { background:transparent; border:1px solid transparent; color:hsla(0,0%,100%,.6); font-size:12px; font-weight:600; display:flex; align-items:center; justify-content:center; cursor:pointer; border-radius:var(--radius-sm); }
+.before .mini-auth .toggle { height:30px; }
+.after .mini-auth .toggle { height:36px; }
+.sizes { display:flex; flex-wrap:wrap; gap:6px; }
+.sizes span { font-family:ui-monospace,monospace; font-size:10px; color:hsla(0,0%,100%,.65); border:var(--line); border-radius:999px; padding:3px 8px; }
+</style>
+</head>
+<body>
+<h1>P0 — cibles tactiles &amp; actions toujours visibles au tactile</h1>
+<p class="sub">Avant (gauche) / Après (droite). Sur les pointeurs sans survol (<code>@media (hover: none)</code>), l'engrenage de salon et les actions de message deviennent toujours visibles et les cibles montent à 36px (44px en finesse pour les rangées de 40px). Sur desktop souris, le gear passe seulement de 20px à 28px et reste au survol.</p>
+<div class="cols">
+	<section class="card before">
+		<h2>Avant — <b>20px / survol seul</b></h2>
+		<div class="demo">
+			<div class="mini-list">
+				<div class="mini-section">Général</div>
+				<div class="mini-room"><span>◇</span><span>annonces</span><button class="gear" aria-label="Paramètres"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/></svg></button></div>
+			</div>
+			<div class="mini-message">
+				<span class="avatar">W</span>
+				<div><div class="head"><span class="author">Wixonic</span></div><div class="content">Actions visibles seulement au survol, boutons 24px.</div></div>
+				<div class="mini-actions"><button class="mini-action">↩</button><button class="mini-action">☺</button></div>
+			</div>
+			<div class="mini-auth">
+				<div class="field">@pseudo:domain</div>
+				<div class="field">Mot de passe</div>
+				<button class="submit">Sign in</button>
+				<button class="toggle">No account yet? Create one</button>
+			</div>
+		</div>
+	</section>
+	<section class="card after">
+		<h2>Après (tactile) — <b>36px / toujours visible</b></h2>
+		<div class="demo">
+			<div class="mini-list">
+				<div class="mini-section">Général</div>
+				<div class="mini-room"><span>◇</span><span>annonces</span><button class="gear" aria-label="Paramètres"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/></svg></button></div>
+			</div>
+			<div class="mini-message">
+				<span class="avatar">W</span>
+				<div><div class="head"><span class="author">Wixonic</span><span class="time">12:04</span></div><div class="content">Actions toujours visibles, boutons 36px, heure affichée.</div></div>
+				<div class="mini-actions"><button class="mini-action">↩</button><button class="mini-action">☺</button></div>
+			</div>
+			<div class="mini-auth">
+				<div class="field">@pseudo:domain</div>
+				<div class="field">Mot de passe</div>
+				<button class="submit">Sign in</button>
+				<button class="toggle">No account yet? Create one</button>
+			</div>
+			<p class="note">Desktop : gear <b>28px</b> au survol conservé · header membres/modération <b>36px</b> · composer <b>36px</b> · rangs membres déjà <b>40px</b> (deviennent de vrais <code>&lt;button&gt;</code>).</p>
+			<div class="sizes"><span>gear 20→28 / 36 tactile</span><span>rangée 29→40 tactile</span><span>actions 24→36 tactile</span><span>auth 34→40 · 30→36</span><span>composer 32→36</span></div>
+		</div>
+	</section>
+</div>
+</body>
+</html>
