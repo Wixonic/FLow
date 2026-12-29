@@ -28,7 +28,7 @@
 
 	transition: opacity 0.2s ease-in-out;
 
-	z-index: 100;
+	z-index: var(--layer-tooltip);
 }
 
 /* Link destinations may be long: allow wrapping instead of the usual

@@ -3,7 +3,7 @@
 
 	position: fixed;
 	inset: 0;
-	z-index: 50;
+	z-index: var(--layer-overlay);
 
 	display: flex;
 	justify-content: center;
@@ -239,44 +239,6 @@
 
 .flow-app .auth-text-input::placeholder {
 	color: hsla(var(--text), 40%);
-}
-
-/* Safari/WebKit (and Chromium) paint autofilled fields with a UA
-   background in !important, so plain `background-color` loses. Cover it
-   with a huge opaque inset shadow matching the field's own composited
-   background (3% white over the black backdrop) — a transparent shadow
-   does not reliably cover it on iOS Safari — and restore the text colour
-   with -webkit-text-fill-color, which the UA also overrides. The very
-   long background transition is only insurance against the UA paint
-   catching up later. Keep the standard :autofill rule separate: mixing
-   it into the :-webkit-autofill selector list makes engines that don't
-   know one of the selectors drop the whole rule. */
-.flow-app .auth-text-input:-webkit-autofill,
-.flow-app .auth-text-input:-webkit-autofill:hover,
-.flow-app .auth-text-input:-webkit-autofill:focus,
-.flow-app .auth-text-input:-webkit-autofill:active {
-	-webkit-text-fill-color: #fff !important;
-
-	-webkit-box-shadow: 0 0 0 100px color-mix(in srgb, #000 97%, #fff 3%) inset !important;
-	box-shadow: 0 0 0 100px color-mix(in srgb, #000 97%, #fff 3%) inset !important;
-
-	caret-color: #fff;
-
-	transition: background-color 5000s ease-in-out 0s;
-}
-
-.flow-app .auth-text-input:autofill,
-.flow-app .auth-text-input:autofill:hover,
-.flow-app .auth-text-input:autofill:focus,
-.flow-app .auth-text-input:autofill:active {
-	-webkit-text-fill-color: #fff !important;
-
-	-webkit-box-shadow: 0 0 0 100px color-mix(in srgb, #000 97%, #fff 3%) inset !important;
-	box-shadow: 0 0 0 100px color-mix(in srgb, #000 97%, #fff 3%) inset !important;
-
-	caret-color: #fff;
-
-	transition: background-color 5000s ease-in-out 0s;
 }
 
 /* `@localpart:domain` — the `@` prefix and `:domain` suffix sit in the

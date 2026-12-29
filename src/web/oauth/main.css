@@ -1,6 +1,9 @@
 /* FLow OAuth consent pages (/oauth/authorize/, /qr-login/).
    Visual language ported from FLow ID auth (src/identity-web/id/auth.css). */
 
+@import url("../shared/tokens.css");
+@import url("../shared/autofill.css");
+
 .flow-oauth {
 	--line: rgba(255, 255, 255, 0.09);
 	--line-2: rgba(255, 255, 255, 0.16);
@@ -9,8 +12,8 @@
 	--faint: rgba(255, 255, 255, 0.38);
 	--red-bg: rgba(229, 72, 77, 0.08);
 	--red-soft: #ffb1b4;
-	--mono: ui-monospace, "SF Mono", "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
-	--sans: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+	--mono: var(--font-mono);
+	--sans: var(--font-sans);
 
 	color: #fff;
 	font: 14px/1.45 var(--sans);
@@ -65,7 +68,7 @@
 .flow-oauth-page {
 	position: fixed;
 	inset: 0;
-	z-index: 60;
+	z-index: var(--layer-page);
 	overflow-y: auto;
 	background: #000 url("{{ path.flow }}/app/assets/background.webp") center / cover no-repeat;
 	padding: 32px 16px;
@@ -297,16 +300,6 @@
 	box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.045);
 }
 
-.flow-oauth-inp:-webkit-autofill,
-.flow-oauth-inp:-webkit-autofill:hover,
-.flow-oauth-inp:-webkit-autofill:focus {
-	-webkit-text-fill-color: #fff !important;
-	-webkit-box-shadow: 0 0 0 100px #0a0b0d inset !important;
-	box-shadow: 0 0 0 100px #0a0b0d inset !important;
-	caret-color: #fff;
-	transition: background-color 5000s ease-in-out 0s;
-}
-
 .flow-oauth-userbox {
 	display: flex;
 	align-items: center;
@@ -434,7 +427,7 @@
 	to { opacity: 1; transform: none; }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40rem) {
 	.flow-oauth-card {
 		padding: 20px 17px 18px;
 		border-radius: 15px;

@@ -16,7 +16,10 @@ import {
 	shouldShowEncryptionPopup,
 	shouldShowQuotaPopup
 } from "./media-cache.js";
+import { showDialog } from "./dialogs.js";
 import { element } from "./element.js";
+
+export { showDialog };
 
 export const formatCacheBytes = (bytes) => {
 	if (!Number.isFinite(bytes) || bytes === null) return "—";
@@ -43,23 +46,7 @@ const QUOTA_OPTIONS = [
 	{ label: "Unlimited", value: null }
 ];
 
-let quotaPopupShownThisSession = false;
-
-export const showDialog = (dialog, { replace = true } = {}) => {
-	if (replace) document.querySelector("dialog.media-cache-dialog")?.remove();
-	// Inside .flow-app when available: the dialog styles rely on the
-	// CSS variables (--background, --text, …) defined there; appending
-	// to <body> left them undefined and the dialog transparent.
-	(document.querySelector(".flow-app") ?? document.body).append(dialog);
-	// Clicking the backdrop (target is the dialog itself) dismisses it,
-	// like the Close button / Escape.
-	dialog.addEventListener("click", (event) => {
-		if (event.target === dialog) dialog.close();
-	});
-	if (typeof dialog.showModal === "function") dialog.showModal();
-	else dialog.setAttribute("open", "");
-	return dialog;
-};
+let quota_popup_shown_this_session = false;
 
 export const enableMediaCacheEncryption = async (cache) => {
 	cache.setEncryptionKeyProvider(createLocalKeyProvider(cache.storage));
@@ -71,9 +58,9 @@ export const maybeShowQuotaPopup = async (cache) => {
 	if (typeof document === "undefined") return false;
 	await cache.init();
 	const stats = cache.stats();
-	if (!shouldShowQuotaPopup(cache.settings, cache.now()) || quotaPopupShownThisSession) return false;
+	if (!shouldShowQuotaPopup(cache.settings, cache.now()) || quota_popup_shown_this_session) return false;
 	if (stats.quotaBytes === null || stats.storedBytes < stats.quotaBytes) return false;
-	quotaPopupShownThisSession = true;
+	quota_popup_shown_this_session = true;
 
 	const dialog = element("dialog", "media-cache-dialog quota-popup");
 	const title = element("h2", null, "Media cache is full");
@@ -102,8 +89,8 @@ export const maybeShowQuotaPopup = async (cache) => {
 		dialog.close();
 	});
 
-	const openSettings = element("button", "button", "Open storage settings");
-	openSettings.addEventListener("click", () => {
+	const open_settings = element("button", "button", "Open storage settings");
+	open_settings.addEventListener("click", () => {
 		snooze();
 		dialog.close();
 		openStorageSettings(cache);
@@ -115,7 +102,7 @@ export const maybeShowQuotaPopup = async (cache) => {
 		dialog.close();
 	});
 
-	actions.append(raise, purge, openSettings, later);
+	actions.append(raise, purge, open_settings, later);
 	dialog.append(title, body, actions);
 	showDialog(dialog);
 	return true;
@@ -160,24 +147,24 @@ export const maybeShowEncryptionPopup = async (cache) => {
 	return true;
 };
 
-export const storageSettingsSection = async (cache, { onLogout } = {}) => {
+export const storageSettingsSection = async (cache, { onLogout: on_logout } = {}) => {
 	if (typeof document === "undefined") return null;
 	await cache.init();
 
 	const section = element("div", "storage-settings");
 
 	// Quota summary: used / limit + segmented bar (pinned white, cached dim).
-	const statsBlock = element("div", "s-storage-stats");
-	const quotaHead = element("div", "s-quota-head");
-	const usedLabel = element("b", null, "");
-	const limitLabel = element("span", "mono s-quota-limit", "");
-	quotaHead.append(usedLabel, limitLabel);
-	const quotaBar = element("div", "quota-bar");
-	const pinnedBar = element("span", "pinned");
-	const cachedBar = element("span", "cached");
-	quotaBar.append(pinnedBar, cachedBar);
-	const statsLine = element("p", "media-cache-stats mono");
-	statsBlock.append(quotaHead, quotaBar, statsLine);
+	const stats_block = element("div", "s-storage-stats");
+	const quota_head = element("div", "s-quota-head");
+	const used_label = element("b", null, "");
+	const limit_label = element("span", "mono s-quota-limit", "");
+	quota_head.append(used_label, limit_label);
+	const quota_bar = element("div", "quota-bar");
+	const pinned_bar = element("span", "pinned");
+	const cached_bar = element("span", "cached");
+	quota_bar.append(pinned_bar, cached_bar);
+	const stats_line = element("p", "media-cache-stats mono");
+	stats_block.append(quota_head, quota_bar, stats_line);
 
 	const note = element("p", "media-cache-note",
 		"Cached media also archives items the server may delete by retention. "
@@ -186,104 +173,104 @@ export const storageSettingsSection = async (cache, { onLogout } = {}) => {
 	const controls = element("div", "media-cache-controls");
 
 	// Cache limit select.
-	const quotaField = element("div", "s-field");
-	const quotaLabel = element("label", null, "Cache limit");
-	const quotaSelect = element("select", "s-inp");
+	const quota_field = element("div", "s-field");
+	const quota_label = element("label", null, "Cache limit");
+	const quota_select = element("select", "s-inp");
 	for (const option of QUOTA_OPTIONS) {
 		const node = element("option", null, option.label);
 		node.value = option.value === null ? "unlimited" : String(option.value);
-		quotaSelect.append(node);
+		quota_select.append(node);
 	}
-	quotaSelect.value = cache.settings.quotaBytes === null ? "unlimited" : String(cache.settings.quotaBytes);
-	quotaLabel.htmlFor = "settings-quota-select";
-	quotaSelect.id = "settings-quota-select";
-	quotaField.append(quotaLabel, quotaSelect);
-	quotaSelect.addEventListener("change", () => {
+	quota_select.value = cache.settings.quotaBytes === null ? "unlimited" : String(cache.settings.quotaBytes);
+	quota_label.htmlFor = "settings-quota-select";
+	quota_select.id = "settings-quota-select";
+	quota_field.append(quota_label, quota_select);
+	quota_select.addEventListener("change", () => {
 		cache.updateSettings({
-			quotaBytes: quotaSelect.value === "unlimited" ? null : Number(quotaSelect.value),
+			quotaBytes: quota_select.value === "unlimited" ? null : Number(quota_select.value),
 			quotaPopupSnoozeUntil: 0
 		});
-		quotaPopupShownThisSession = false;
+		quota_popup_shown_this_session = false;
 		renderStats();
 	});
 
 	// Auto-archive toggle.
-	const archiveRow = element("div", "s-row s-toggle-row");
-	const archiveToggle = element("input", "toggle-sw");
-	archiveToggle.type = "checkbox";
-	archiveToggle.checked = cache.settings.autoArchive;
-	archiveRow.append(element("span", null, "Archive media automatically"), archiveToggle);
-	archiveToggle.addEventListener("change", () => cache.updateSettings({ autoArchive: archiveToggle.checked }));
+	const archive_row = element("div", "s-row s-toggle-row");
+	const archive_toggle = element("input", "toggle-sw");
+	archive_toggle.type = "checkbox";
+	archive_toggle.checked = cache.settings.autoArchive;
+	archive_row.append(element("span", null, "Archive media automatically"), archive_toggle);
+	archive_toggle.addEventListener("change", () => cache.updateSettings({ autoArchive: archive_toggle.checked }));
 
 	// Encryption toggle.
-	const encryptionRow = element("div", "s-row s-toggle-row");
-	const encryptionToggle = element("input", "toggle-sw");
-	encryptionToggle.type = "checkbox";
-	encryptionToggle.checked = cache.settings.encryptionEnabled;
-	encryptionRow.append(element("span", null, "Encrypt cache at rest (opt-in)"), encryptionToggle);
-	encryptionToggle.addEventListener("change", async () => {
-		encryptionToggle.disabled = true;
+	const encryption_row = element("div", "s-row s-toggle-row");
+	const encryption_toggle = element("input", "toggle-sw");
+	encryption_toggle.type = "checkbox";
+	encryption_toggle.checked = cache.settings.encryptionEnabled;
+	encryption_row.append(element("span", null, "Encrypt cache at rest (opt-in)"), encryption_toggle);
+	encryption_toggle.addEventListener("change", async () => {
+		encryption_toggle.disabled = true;
 		try {
-			if (encryptionToggle.checked) {
+			if (encryption_toggle.checked) {
 				await enableMediaCacheEncryption(cache);
 			} else {
 				cache.updateSettings({ encryptionEnabled: false });
 				await cache.migrateEncryption();
 			}
 		} finally {
-			encryptionToggle.disabled = false;
-			encryptionToggle.checked = cache.settings.encryptionEnabled;
+			encryption_toggle.disabled = false;
+			encryption_toggle.checked = cache.settings.encryptionEnabled;
 		}
 	});
 
-	controls.append(quotaField, archiveRow, encryptionRow);
+	controls.append(quota_field, archive_row, encryption_row);
 
-	const purgeActions = element("div", "media-cache-actions s-purge-actions");
+	const purge_actions = element("div", "media-cache-actions s-purge-actions");
 	const renderStats = () => {
 		const stats = cache.stats();
 		const stored = Math.max(0, stats.storedBytes ?? 0);
 		const pinned = Math.max(0, stats.pinnedBytes ?? 0);
 		const cached = Math.max(0, stored - pinned);
 		const quota = stats.quotaBytes;
-		usedLabel.textContent = `${formatCacheBytes(stored)} used`;
-		limitLabel.textContent = quota === null ? "Unlimited" : `${formatCacheBytes(quota)} limit`;
+		used_label.textContent = `${formatCacheBytes(stored)} used`;
+		limit_label.textContent = quota === null ? "Unlimited" : `${formatCacheBytes(quota)} limit`;
 		const scale = quota && quota > 0 ? Math.min(1, stored / quota) : 1;
 		const total = stored > 0 ? 100 : 0;
-		const pinnedPct = stored > 0 ? (pinned / stored) * total * scale : 0;
-		const cachedPct = stored > 0 ? (cached / stored) * total * scale : 0;
-		pinnedBar.style.width = `${pinnedPct}%`;
-		cachedBar.style.width = `${cachedPct}%`;
-		statsLine.textContent = `${formatCacheBytes(pinned)} pinned - ${formatCacheBytes(cached)} cached `
+		const pinned_pct = stored > 0 ? (pinned / stored) * total * scale : 0;
+		const cached_pct = stored > 0 ? (cached / stored) * total * scale : 0;
+		pinned_bar.style.width = `${pinned_pct}%`;
+		cached_bar.style.width = `${cached_pct}%`;
+		stats_line.textContent = `${formatCacheBytes(pinned)} pinned - ${formatCacheBytes(cached)} cached `
 			+ `- ${stats.serverMissingCount} only on this device`;
 	};
-	const purgeButton = (label, options, extraClass = "") => {
-		const button = element("button", `button s-btn sm${extraClass ? ` ${extraClass}` : ""}`, label);
+	const purgeButton = (label, options, extra_class = "") => {
+		const button = element("button", `button s-btn sm${extra_class ? ` ${extra_class}` : ""}`, label);
 		button.addEventListener("click", async () => {
 			const { removed } = await cache.purge(options);
-			statsLine.textContent = `Removed ${removed} item(s).`;
+			stats_line.textContent = `Removed ${removed} item(s).`;
 			renderStats();
 		});
 		return button;
 	};
-	purgeActions.append(
+	purge_actions.append(
 		purgeButton("Purge thumbnails", { mode: "thumbnails" }),
 		purgeButton("Purge unpinned", { mode: "unpinned" }),
 		purgeButton("Purge > 90 days", { mode: "olderThan", olderThan: 90 * 24 * 60 * 60 * 1000 }),
 		purgeButton("Purge everything", { mode: "all" })
 	);
 
-	const sections = [statsBlock, note, controls, purgeActions];
+	const sections = [stats_block, note, controls, purge_actions];
 
-	if (onLogout) {
+	if (on_logout) {
 		const logout = element("button", "button s-btn sm danger", "Log out");
 		logout.addEventListener("click", () => {
 			// No `dialog` variable exists in this scope (the section is
 			// embedded in different dialogs): close the host dialog if
 			// any, then actually log out.
 			logout.closest("dialog")?.close();
-			onLogout();
+			on_logout();
 		});
-		purgeActions.append(logout);
+		purge_actions.append(logout);
 	}
 
 	section.append(...sections);
@@ -291,12 +278,12 @@ export const storageSettingsSection = async (cache, { onLogout } = {}) => {
 	return section;
 };
 
-export const openStorageSettings = async (cache, { onLogout } = {}) => {
+export const openStorageSettings = async (cache, { onLogout: on_logout } = {}) => {
 	if (typeof document === "undefined") return null;
 
 	const dialog = element("dialog", "media-cache-dialog storage-dialog");
 	dialog.append(element("h2", null, "Storage"));
-	dialog.append(await storageSettingsSection(cache, { onLogout }));
+	dialog.append(await storageSettingsSection(cache, { onLogout: on_logout }));
 
 	const close = element("button", "button media-cache-primary", "Close");
 	close.addEventListener("click", () => dialog.close());

@@ -1,42 +1,32 @@
 // Matrix HTML sanitizer, Markdown renderer, and outgoing Markdown -> HTML converter.
+import { localpartOf } from "../../../shared/identifiers.js";
+import { escapeHtml, safeHref } from "../../../shared/markup.js";
 import { mediaCache } from "./media-cache.js";
 import { store, uiState } from "../matrix/store.js";
-
-const escapeHtml = (text = "") => String(text)
-	.replaceAll("&", "&amp;")
-	.replaceAll("<", "&lt;")
-	.replaceAll(">", "&gt;")
-	.replaceAll('"', "&quot;");
-
-const safeHref = (raw = "") => {
-	const value = String(raw).trim();
-	if (/^(https?:\/\/|mailto:)/i.test(value)) return value;
-	return null;
-};
 
 // Resolve a mention to its room member when possible so pills show the
 // display name (a Discord ghost reads "@Wixonic", not its long MXID).
 const resolveMention = (localpart, server) => {
-	const userId = server ? `@${localpart}:${server}` : null;
+	const user_id = server ? `@${localpart}:${server}` : null;
 	try {
 		const members = uiState.roomId ? store.getMembers(uiState.roomId) : [];
-		const member = members.find((candidate) => userId
-			? candidate.id === userId
-			: candidate.id.replace(/^@/, "").split(":")[0].toLowerCase() === localpart.toLowerCase());
+		const member = members.find((candidate) => user_id
+			? candidate.id === user_id
+			: localpartOf(candidate.id).toLowerCase() === localpart.toLowerCase());
 		if (member) return { userId: member.id, label: member.name };
-		if (userId) {
-			const view = store.getUserView(uiState.roomId, userId);
-			if (view?.name && view.name !== localpart) return { userId, label: view.name };
+		if (user_id) {
+			const view = store.getUserView(uiState.roomId, user_id);
+			if (view?.name && view.name !== localpart) return { userId: user_id, label: view.name };
 		}
 	} catch {
 		// Store unavailable (tests/native contexts): fall back below.
 	}
-	return { userId, label: localpart };
+	return { userId: user_id, label: localpart };
 };
 
 const mentionSpan = (localpart, server) => {
-	const { userId, label } = resolveMention(localpart, server);
-	return `<span class="mention" data-localpart="${escapeHtml(localpart)}"${userId ? ` data-user-id="${escapeHtml(userId)}"` : ""}>@${escapeHtml(label)}</span>`;
+	const { userId: user_id, label } = resolveMention(localpart, server);
+	return `<span class="mention" data-localpart="${escapeHtml(localpart)}"${user_id ? ` data-user-id="${escapeHtml(user_id)}"` : ""}>@${escapeHtml(label)}</span>`;
 };
 
 const decodeHref = (href) => {
@@ -70,8 +60,8 @@ const renderInline = (text) => {
 	});
 	work = work.replace(/\[([^\]]+)\]\(((?:https?:\/\/|www\.)[^\s)]+|mailto:[^\s)]+)\)/g, (_match, label, url) =>
 		stash(`<a class="link unlink" href="${hrefFor(url)}" target="_blank" rel="noopener noreferrer">${emphasis(label)}</a>`));
-	work = work.replace(/((?:(?:https?:\/\/|www\.)[^\s<]+)|(?<![\w.-])@([\w.-]+)(?::([\w.-]+))?)/g, (match, url, mentionUser, mentionServer) => {
-		if (mentionUser) return stash(mentionSpan(mentionUser, mentionServer));
+	work = work.replace(/((?:(?:https?:\/\/|www\.)[^\s<]+)|(?<![\w.-])@([\w.-]+)(?::([\w.-]+))?)/g, (match, url, mention_user, mention_server) => {
+		if (mention_user) return stash(mentionSpan(mention_user, mention_server));
 		const clean = url.replace(/[.,;:!?]+$/, "");
 		const href = hrefFor(clean);
 		const permalink = decodeHref(href).match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
@@ -86,8 +76,8 @@ export const renderMarkdownHtml = (text = "") => {
 	const lines = String(text).split("\n");
 	let html = "";
 	let quote = [];
-	let codeBlock = null;
-	let codeLang = "";
+	let code_block = null;
+	let code_lang = "";
 
 	const flushQuote = () => {
 		if (quote.length === 0) return;
@@ -96,27 +86,27 @@ export const renderMarkdownHtml = (text = "") => {
 	};
 
 	const flushCode = () => {
-		if (codeBlock === null) return;
-		const langAttr = codeLang ? ` class="language-${escapeHtml(codeLang)}"` : "";
-		html += `<pre><code${langAttr}>${escapeHtml(codeBlock.join("\n"))}</code></pre>`;
-		codeBlock = null;
-		codeLang = "";
+		if (code_block === null) return;
+		const lang_attr = code_lang ? ` class="language-${escapeHtml(code_lang)}"` : "";
+		html += `<pre><code${lang_attr}>${escapeHtml(code_block.join("\n"))}</code></pre>`;
+		code_block = null;
+		code_lang = "";
 	};
 
 	for (const line of lines) {
-		const fenceMatch = line.match(/^```([\w.+-]*)\s*$/);
-		if (fenceMatch) {
-			if (codeBlock === null) {
+		const fence_match = line.match(/^```([\w.+-]*)\s*$/);
+		if (fence_match) {
+			if (code_block === null) {
 				flushQuote();
-				codeBlock = [];
-				codeLang = fenceMatch[1] ?? "";
+				code_block = [];
+				code_lang = fence_match[1] ?? "";
 			} else {
 				flushCode();
 			}
 			continue;
 		}
-		if (codeBlock !== null) {
-			codeBlock.push(line);
+		if (code_block !== null) {
+			code_block.push(line);
 			continue;
 		}
 		if (line.startsWith(">")) {
@@ -139,19 +129,19 @@ export const renderMarkdownHtml = (text = "") => {
 // as org.matrix.custom.html (plain messages stay plain m.text).
 const MARKDOWN_HINT = /(\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*\s][^*]*\*|\|\|[^|]+\|\||`[^`]+`|```|^>\s?|^-#\s?|\[[^\]]+\]\((?:https?:\/\/|mailto:))/m;
 
-export const markdownToMatrixContent = (text, customEmojiMap = null) => {
-	const hasCustomEmoji = customEmojiMap && customEmojiMap.size > 0;
-	if (!MARKDOWN_HINT.test(text) && !hasCustomEmoji) {
+export const markdownToMatrixContent = (text, custom_emoji_map = null) => {
+	const has_custom_emoji = custom_emoji_map && custom_emoji_map.size > 0;
+	if (!MARKDOWN_HINT.test(text) && !has_custom_emoji) {
 		return { msgtype: "m.text", body: text };
 	}
 
 	let body = text;
 	let html = renderMarkdownHtml(text).replace(/ class="link unlink"/g, "").replace(/ class="mx-spoiler"/g, "");
 
-	if (hasCustomEmoji) {
-		for (const [token, item] of customEmojiMap.entries()) {
-			const imgHtml = `<img data-mx-emoticon src="${escapeHtml(item.mxcUrl)}" alt=":${escapeHtml(item.shortcode)}:" title=":${escapeHtml(item.shortcode)}:" height="24">`;
-			html = html.replaceAll(escapeHtml(token), imgHtml);
+	if (has_custom_emoji) {
+		for (const [token, item] of custom_emoji_map.entries()) {
+			const img_html = `<img data-mx-emoticon src="${escapeHtml(item.mxcUrl)}" alt=":${escapeHtml(item.shortcode)}:" title=":${escapeHtml(item.shortcode)}:" height="24">`;
+			html = html.replaceAll(escapeHtml(token), img_html);
 		}
 	}
 
@@ -181,9 +171,9 @@ const DROP_SUBTREE_TAGS = new Set([
 	"mx-reply", "script", "style", "iframe", "object", "embed", "svg", "math", "form", "input", "button", "textarea", "select"
 ]);
 
-const sanitizeNode = (node, outDoc) => {
+const sanitizeNode = (node, out_doc) => {
 	if (node.nodeType === Node.TEXT_NODE) {
-		return outDoc.createTextNode(node.textContent ?? "");
+		return out_doc.createTextNode(node.textContent ?? "");
 	}
 	if (node.nodeType !== Node.ELEMENT_NODE) return null;
 
@@ -191,9 +181,9 @@ const sanitizeNode = (node, outDoc) => {
 	if (DROP_SUBTREE_TAGS.has(tag)) return null;
 
 	if (!ALLOWED_TAGS.has(tag)) {
-		const frag = outDoc.createDocumentFragment();
+		const frag = out_doc.createDocumentFragment();
 		for (const child of node.childNodes) {
-			const clean = sanitizeNode(child, outDoc);
+			const clean = sanitizeNode(child, out_doc);
 			if (clean) frag.append(clean);
 		}
 		return frag;
@@ -205,16 +195,16 @@ const sanitizeNode = (node, outDoc) => {
 		const href = safeHref(node.getAttribute("href") ?? "");
 		const permalink = decodeHref(href)?.match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
 		if (permalink) {
-			const span = outDoc.createElement("span");
+			const span = out_doc.createElement("span");
 			span.className = "mention";
 			span.dataset.localpart = permalink[1];
 			span.dataset.userId = `@${permalink[1]}:${permalink[2]}`;
-			const linkText = node.textContent?.trim() ?? "";
+			const link_text = node.textContent?.trim() ?? "";
 			const { label } = resolveMention(permalink[1], permalink[2]);
-			span.textContent = linkText && !/^@[\w.-]+(?::[\w.-]+)?$/.test(linkText) ? linkText : `@${label}`;
+			span.textContent = link_text && !/^@[\w.-]+(?::[\w.-]+)?$/.test(link_text) ? link_text : `@${label}`;
 			return span;
 		}
-		const a = outDoc.createElement("a");
+		const a = out_doc.createElement("a");
 		if (href) {
 			a.href = href;
 			a.target = "_blank";
@@ -222,7 +212,7 @@ const sanitizeNode = (node, outDoc) => {
 			a.className = "link unlink";
 		}
 		for (const child of node.childNodes) {
-			const clean = sanitizeNode(child, outDoc);
+			const clean = sanitizeNode(child, out_doc);
 			if (clean) a.append(clean);
 		}
 		return a;
@@ -231,41 +221,41 @@ const sanitizeNode = (node, outDoc) => {
 	// Matrix custom emoji (MSC2545 / Element / Discord bridge)
 	if (tag === "img") {
 		const src = node.getAttribute("src") ?? "";
-		const isEmoticon = node.hasAttribute("data-mx-emoticon");
-		if (!src.startsWith("mxc://") || !isEmoticon) {
+		const is_emoticon = node.hasAttribute("data-mx-emoticon");
+		if (!src.startsWith("mxc://") || !is_emoticon) {
 			const alt = node.getAttribute("alt") ?? "";
-			return alt ? outDoc.createTextNode(alt) : null;
+			return alt ? out_doc.createTextNode(alt) : null;
 		}
-		const img = outDoc.createElement("img");
+		const img = out_doc.createElement("img");
 		img.className = "emoji";
 		img.alt = node.getAttribute("alt") ?? ":emoji:";
 		img.title = node.getAttribute("title") ?? img.alt;
 		img.dataset.mxEmoticon = "";
 		img.dataset.mxcUrl = src;
 		try {
-			const httpUrl = store.client?.mxcUrlToHttp?.(src, 64, 64, "scale", false, false, true) ?? null;
-			if (httpUrl) {
-				void mediaCache.bindAnimatedImage(img, httpUrl, { mxcUrl: src, kind: "thumbnail", width: 64, height: 64, method: "scale" }, { kind: "gif", hoverContext: ".message" });
+			const http_url = store.client?.mxcUrlToHttp?.(src, 64, 64, "scale", false, false, true) ?? null;
+			if (http_url) {
+				void mediaCache.bindAnimatedImage(img, http_url, { mxcUrl: src, kind: "thumbnail", width: 64, height: 64, method: "scale" }, { kind: "gif", hoverContext: ".message" });
 			}
 		} catch {
 			// leave alt text
 		}
 		img.addEventListener("error", () => {
-			img.replaceWith(outDoc.createTextNode(img.alt));
+			img.replaceWith(out_doc.createTextNode(img.alt));
 		});
 		return img;
 	}
 
-	const el = outDoc.createElement(tag);
+	const el = out_doc.createElement(tag);
 
 	if (tag === "span" && node.classList.contains("mention")) {
 		// FLow's own formatted mention pills: keep class + routing data
 		// (the generic span path below would drop both).
 		el.className = "mention";
 		const localpart = node.getAttribute("data-localpart");
-		const mentionUserId = node.getAttribute("data-user-id");
+		const mention_user_id = node.getAttribute("data-user-id");
 		if (localpart) el.dataset.localpart = localpart;
-		if (mentionUserId) el.dataset.userId = mentionUserId;
+		if (mention_user_id) el.dataset.userId = mention_user_id;
 	} else if (tag === "span" && node.hasAttribute("data-mx-spoiler")) {
 		el.className = "mx-spoiler";
 		el.dataset.mxSpoiler = node.getAttribute("data-mx-spoiler") ?? "";
@@ -287,7 +277,7 @@ const sanitizeNode = (node, outDoc) => {
 	}
 
 	for (const child of node.childNodes) {
-		const clean = sanitizeNode(child, outDoc);
+		const clean = sanitizeNode(child, out_doc);
 		if (clean) el.append(clean);
 	}
 	return el;
@@ -300,30 +290,30 @@ const enhanceCodeBlocks = (container) => {
 		const wrapper = document.createElement("div");
 		wrapper.className = "code-block";
 
-		const langClass = [...code.classList].find((cls) => cls.startsWith("language-"));
-		const langLabel = langClass ? langClass.slice("language-".length) : "";
+		const lang_class = [...code.classList].find((cls) => cls.startsWith("language-"));
+		const lang_label = lang_class ? lang_class.slice("language-".length) : "";
 
 		const header = document.createElement("div");
 		header.className = "code-block-header";
 		const lang = document.createElement("span");
 		lang.className = "code-block-lang";
-		lang.textContent = langLabel || "code";
+		lang.textContent = lang_label || "code";
 
-		const copyBtn = document.createElement("button");
-		copyBtn.type = "button";
-		copyBtn.className = "code-block-copy";
-		copyBtn.textContent = "Copy";
-		copyBtn.addEventListener("click", async () => {
+		const copy_btn = document.createElement("button");
+		copy_btn.type = "button";
+		copy_btn.className = "code-block-copy";
+		copy_btn.textContent = "Copy";
+		copy_btn.addEventListener("click", async () => {
 			try {
 				await navigator.clipboard.writeText(code.textContent ?? "");
-				copyBtn.textContent = "Copied";
-				setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
+				copy_btn.textContent = "Copied";
+				setTimeout(() => { copy_btn.textContent = "Copy"; }, 1400);
 			} catch {
 				// clipboard unavailable
 			}
 		});
 
-		header.append(lang, copyBtn);
+		header.append(lang, copy_btn);
 		pre.replaceWith(wrapper);
 		wrapper.append(header, pre);
 	});
@@ -342,14 +332,68 @@ const bindSpoilers = (container) => {
 	});
 };
 
-export const renderFormattedInto = (target, { text = "", format = null, formattedBody = null } = {}) => {
-	if (format === "org.matrix.custom.html" && typeof formattedBody === "string" && formattedBody.trim()) {
-		const parsed = new DOMParser().parseFromString(formattedBody, "text/html");
+// Sender HTML is rendered as-is, so bare URLs a bridge left as plain text
+// stay unclickable here (the plain-text fallback autolinks them). Wrap any
+// remaining bare URL text nodes in anchors (or mention pills for matrix.to
+// user permalinks), leaving links, code, and mentions untouched.
+const autolinkBareUrls = (root) => {
+	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+	const text_nodes = [];
+	let text_node;
+	while ((text_node = walker.nextNode())) text_nodes.push(text_node);
+	for (const node of text_nodes) {
+		// Top-level text nodes of the fragment have no parentElement; only
+		// an <a>/<code>/<pre> ancestor (none for those) excludes a node.
+		if (node.parentElement?.closest("a, code, pre")) continue;
+		const text = node.textContent ?? "";
+		if (!text.includes("http") && !text.includes("www.")) continue;
+		const fragment = document.createDocumentFragment();
+		let changed = false;
+		let last_index = 0;
+		for (const match of text.matchAll(/((?:https?:\/\/|www\.)[^\s<]+)/g)) {
+			const raw_url = match[0];
+			const clean_url = raw_url.replace(/[.,;:!?]+$/, "");
+			if (!clean_url) continue;
+			const href = clean_url.startsWith("www.") ? `https://${clean_url}` : clean_url;
+			fragment.append(document.createTextNode(text.slice(last_index, match.index)));
+			const permalink = decodeHref(href).match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
+			if (permalink) {
+				const { userId: user_id, label } = resolveMention(permalink[1], permalink[2]);
+				const span = document.createElement("span");
+				span.className = "mention";
+				span.dataset.localpart = permalink[1];
+				if (user_id) span.dataset.userId = user_id;
+				span.textContent = `@${label}`;
+				fragment.append(span);
+			} else {
+				const anchor = document.createElement("a");
+				anchor.className = "link unlink";
+				anchor.dataset.autolink = "1";
+				anchor.href = href;
+				anchor.target = "_blank";
+				anchor.rel = "noopener noreferrer";
+				anchor.textContent = clean_url;
+				fragment.append(anchor);
+			}
+			fragment.append(document.createTextNode(raw_url.slice(clean_url.length)));
+			last_index = match.index + raw_url.length;
+			changed = true;
+		}
+		if (!changed) continue;
+		fragment.append(document.createTextNode(text.slice(last_index)));
+		node.replaceWith(fragment);
+	}
+};
+
+export const renderFormattedInto = (target, { text = "", format = null, formattedBody: formatted_body = null } = {}) => {
+	if (format === "org.matrix.custom.html" && typeof formatted_body === "string" && formatted_body.trim()) {
+		const parsed = new DOMParser().parseFromString(formatted_body, "text/html");
 		const frag = document.createDocumentFragment();
 		for (const child of parsed.body.childNodes) {
 			const clean = sanitizeNode(child, document);
 			if (clean) frag.append(clean);
 		}
+		autolinkBareUrls(frag);
 		target.append(frag);
 	} else if (text) {
 		const wrapper = document.createElement("div");

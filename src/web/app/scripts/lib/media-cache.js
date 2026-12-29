@@ -25,415 +25,31 @@
 //                createLocalKeyProvider for the webview-local fallback)
 
 import { registerAnimatedMedia } from "./animation-policy.js";
+import { isAnimatedImageBytes } from "./media-animation.js";
+import { createDefaultBackend } from "./media-cache-backends.js";
+import { compress, createFetchBytes, decompress, sha256Hex, toUint8Array } from "./media-cache-bytes.js";
+import { createLocalKeyProvider, decryptAttachment } from "./media-cache-encryption.js";
+import { classifyMediaFetch, isCompressibleMime, mediaCacheKey, parseMxcUrl } from "./media-cache-policy.js";
+import { loadSettings, resolveStorage, saveSettings, shouldShowQuotaPopup } from "./media-cache-settings.js";
 
-export const DEFAULT_QUOTA_BYTES = 10 * 1024 ** 3; // 10 GiB
-export const QUOTA_POPUP_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
-export const ENCRYPTION_PROMPT_SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
+export { isAnimatedImageBytes } from "./media-animation.js";
+export { CacheStorageBackend, createDefaultBackend, MemoryBackend, TauriBackend } from "./media-cache-backends.js";
+export { createFetchBytes } from "./media-cache-bytes.js";
+export { createLocalKeyProvider, decryptAttachment } from "./media-cache-encryption.js";
+export { classifyMediaFetch, isCompressibleMime, mediaCacheKey, parseMxcUrl } from "./media-cache-policy.js";
+export { createMemoryStorage, DEFAULT_QUOTA_BYTES, ENCRYPTION_PROMPT_SNOOZE_MS, loadSettings, QUOTA_POPUP_SNOOZE_MS, saveSettings, shouldShowEncryptionPopup, shouldShowQuotaPopup } from "./media-cache-settings.js";
 
-const SETTINGS_KEY = "flow.mediaCache.settings.v1";
 const INDEX_KEY = "flow.mediaCache.index.v1";
-const KEY_MATERIAL_KEY = "flow.mediaCache.encryptionKey.v1";
 const STILL_MAX_DIMENSION = 1024;
 
-const matchesAscii = (bytes, offset, text) => {
-	if (offset < 0 || offset + text.length > bytes.length) return false;
-	for (let index = 0; index < text.length; index += 1) {
-		if (bytes[offset + index] !== text.charCodeAt(index)) return false;
-	}
-	return true;
-};
-
-const hasRiffChunk = (bytes, chunkId) => {
-	let offset = 12;
-	while (offset + 8 <= bytes.length) {
-		if (matchesAscii(bytes, offset, chunkId)) return true;
-		const size = (bytes[offset + 4] | (bytes[offset + 5] << 8) | (bytes[offset + 6] << 16) | (bytes[offset + 7] << 24)) >>> 0;
-		offset += 8 + size + (size & 1);
-	}
-	return false;
-};
-
-const hasPngChunk = (bytes, chunkId) => {
-	let offset = 8;
-	while (offset + 12 <= bytes.length) {
-		if (matchesAscii(bytes, offset + 4, chunkId)) return true;
-		const length = ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
-		offset += 12 + length;
-	}
-	return false;
-};
-
-// Only animated raster images need a first-frame still: static PNG/WebP
-// and static GIFs keep their normal single-source rendering.
-export const isAnimatedImageBytes = (input, contentType = "") => {
-	const bytes = input instanceof Uint8Array ? input : new Uint8Array(input ?? []);
-	const mime = String(contentType ?? "").split(";")[0].trim().toLowerCase();
-	if (mime === "image/gif") {
-		if (!(matchesAscii(bytes, 0, "GIF87a") || matchesAscii(bytes, 0, "GIF89a"))) return false;
-		let graphicsControls = 0;
-		for (let offset = 0; offset + 2 < bytes.length; offset += 1) {
-			if (bytes[offset] === 0x21 && bytes[offset + 1] === 0xf9 && bytes[offset + 2] === 0x04) {
-				graphicsControls += 1;
-				if (graphicsControls > 1) return true;
-			}
-		}
-		return false;
-	}
-	if (mime === "image/webp") {
-		if (!(matchesAscii(bytes, 0, "RIFF") && matchesAscii(bytes, 8, "WEBP"))) return false;
-		return hasRiffChunk(bytes, "ANIM");
-	}
-	if (mime === "image/png" || mime === "image/apng") {
-		if (!matchesAscii(bytes, 0, "\x89PNG\r\n\x1a\n")) return false;
-		return hasPngChunk(bytes, "acTL");
-	}
-	return false;
-};
-
-const defaultSettings = () => ({
-	quotaBytes: DEFAULT_QUOTA_BYTES, // null = unlimited
-	autoArchive: true,
-	encryptionEnabled: false,
-	quotaPopupSnoozeUntil: 0,
-	lastQuotaPopupAt: 0,
-	encryptionPromptSnoozeUntil: 0,
-	encryptionPromptDismissed: false
-});
-
-export const createMemoryStorage = () => {
-	const map = new Map();
-	return {
-		getItem: (key) => map.get(key) ?? null,
-		setItem: (key, value) => void map.set(key, String(value)),
-		removeItem: (key) => void map.delete(key)
-	};
-};
-
-const resolveStorage = (storage) => {
-	if (storage) return storage;
-	try {
-		if (globalThis.localStorage) return globalThis.localStorage;
-	} catch {
-		// Access can throw in hardened contexts; fall through to memory.
-	}
-	return createMemoryStorage();
-};
-
-export const loadSettings = (storage) => {
-	try {
-		const raw = resolveStorage(storage).getItem(SETTINGS_KEY);
-		return { ...defaultSettings(), ...(raw ? JSON.parse(raw) : {}) };
-	} catch {
-		return defaultSettings();
-	}
-};
-
-export const saveSettings = (storage, settings) => {
-	try {
-		resolveStorage(storage).setItem(SETTINGS_KEY, JSON.stringify(settings));
-	} catch {
-		// Persistence is best-effort; in-memory settings still apply.
-	}
-};
-
-export const shouldShowQuotaPopup = (settings, now = Date.now()) =>
-	settings.quotaBytes !== null && now >= (settings.quotaPopupSnoozeUntil ?? 0);
-
-export const shouldShowEncryptionPopup = (settings, now = Date.now()) =>
-	!settings.encryptionEnabled
-	&& !settings.encryptionPromptDismissed
-	&& now >= (settings.encryptionPromptSnoozeUntil ?? 0);
-
-// ---- Keys -----------------------------------------------------------
-
-export const parseMxcUrl = (mxcUrl) => {
-	if (typeof mxcUrl !== "string") return null;
-	const match = /^mxc:\/\/([^/]+)\/(.+)$/.exec(mxcUrl.trim());
-	if (!match) return null;
-	return { server: match[1].toLowerCase(), mediaId: match[2] };
-};
-
-const variantOf = ({ kind, width, height, method } = {}) => {
-	if (kind === "avatar") return `thumb:${width ?? 64}x${height ?? 64}:${method ?? "crop"}`;
-	if (kind === "thumbnail" || width || height) return `thumb:${width ?? 96}x${height ?? 96}:${method ?? "scale"}`;
-	return "original";
-};
-
-// Accepts { mxcUrl } / { server, mediaId } / { url } plus variant fields
-// (kind/width/height/method). Generic http(s) media URLs (e.g. the
-// thumbnail URLs produced by mapping.js avatarUrl) key on the full URL.
-export const mediaCacheKey = (descriptor = {}) => {
-	const parsed = descriptor.mxcUrl ? parseMxcUrl(descriptor.mxcUrl) : null;
-	const server = (descriptor.server ?? parsed?.server ?? "").toLowerCase();
-	const mediaId = descriptor.mediaId ?? parsed?.mediaId ?? "";
-	if (server && mediaId) return `mxc:${server}/${encodeURIComponent(mediaId)}:${variantOf(descriptor)}`;
-	if (descriptor.url) return `url:${descriptor.url}:${variantOf(descriptor)}`;
-	if (descriptor.key) return descriptor.key;
-	throw new Error("mediaCacheKey: descriptor needs mxcUrl, server+mediaId, or url");
-};
-
-const COMPRESSIBLE_PREFIXES = ["text/", "application/json", "application/xml", "application/javascript"];
-const COMPRESSIBLE_EXACT = new Set(["application/pdf", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon"]);
-
-export const isCompressibleMime = (mimetype) => {
-	if (!mimetype) return false;
-	const mime = String(mimetype).split(";")[0].trim().toLowerCase();
-	return COMPRESSIBLE_PREFIXES.some((prefix) => mime.startsWith(prefix)) || COMPRESSIBLE_EXACT.has(mime);
-};
-
-// ---- Hybrid fetch policy ---------------------------------------------
-
-// context: where the media is needed. "archive" = fetch and persist now;
-// "lazy" = fetch for display (the fetched bytes are still cached, but
-// nothing is fetched proactively); "skip" = do not fetch for this
-// context (background archival of a non-pinned history original).
-export const classifyMediaFetch = (context, { autoArchive = true, pinned = false } = {}) => {
-	switch (context) {
-		case "avatar":
-		case "thumbnail-render":
-			return { action: "archive", variant: "thumbnail", priority: "high" };
-		case "history-thumbnail":
-			return { action: "archive", variant: "thumbnail", priority: "low" };
-		case "original-open":
-		case "original-play":
-			return { action: "archive", variant: "original", priority: "high" };
-		case "timeline-archive":
-			return autoArchive
-				? { action: "archive", variant: "original", priority: "low" }
-				: { action: "skip", variant: "original", priority: "low" };
-		case "history-original":
-			return pinned
-				? { action: "archive", variant: "original", priority: "low" }
-				: { action: "skip", variant: "original", priority: "low" };
-		default:
-			return { action: "lazy", variant: "original", priority: "normal" };
-	}
-};
-
-// ---- Backends ---------------------------------------------------------
-
-const toUint8Array = async (value) => {
-	if (value instanceof Uint8Array) return value;
-	if (value instanceof ArrayBuffer) return new Uint8Array(value);
-	if (typeof Blob !== "undefined" && value instanceof Blob) return new Uint8Array(await value.arrayBuffer());
-	if (Array.isArray(value)) return Uint8Array.from(value);
-	throw new Error("media-cache: unsupported byte payload");
-};
-
-const sha256Hex = async (text) => {
-	const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-	return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-};
-
-export class MemoryBackend {
-	constructor() {
-		this.map = new Map();
-	}
-	async get(storageId) {
-		return this.map.get(storageId) ?? null;
-	}
-	async put(storageId, record) {
-		this.map.set(storageId, record);
-	}
-	async delete(storageId) {
-		this.map.delete(storageId);
-	}
-	async clear() {
-		this.map.clear();
-	}
-}
-
-export class CacheStorageBackend {
-	constructor(name = "flow-media-v1") {
-		this.name = name;
-		this.cachePromise = null;
-	}
-	async cache() {
-		this.cachePromise ??= globalThis.caches.open(this.name);
-		return this.cachePromise;
-	}
-	requestId(storageId) {
-		return `https://flow-cache.invalid/${encodeURIComponent(storageId)}`;
-	}
-	async get(storageId) {
-		const response = await (await this.cache()).match(this.requestId(storageId));
-		if (!response) return null;
-		return { bytes: new Uint8Array(await response.arrayBuffer()), contentType: response.headers.get("content-type") };
-	}
-	async put(storageId, { bytes, contentType }) {
-		await (await this.cache()).put(this.requestId(storageId), new Response(bytes, {
-			headers: contentType ? { "content-type": contentType } : {}
-		}));
-	}
-	async delete(storageId) {
-		await (await this.cache()).delete(this.requestId(storageId));
-	}
-	async clear() {
-		await globalThis.caches.delete(this.name);
-		this.cachePromise = null;
-	}
-}
-
-// Desktop backend: files under appData/cache/media via the Rust commands
-// in src/app/src-tauri/src/lib.rs (media_cache_get/put/delete/clear).
-// Keys travel as strings; filenames are hex-encoded key ids on the Rust
-// side, so no path traversal is possible from JS.
-export class TauriBackend {
-	constructor(invoke) {
-		this.invoke = invoke ?? globalThis.__TAURI__?.core?.invoke;
-	}
-	available() {
-		return typeof this.invoke === "function";
-	}
-	async get(storageId) {
-		const bytes = await this.invoke("media_cache_get", { key: storageId });
-		if (!bytes) return null;
-		return { bytes: await toUint8Array(bytes), contentType: null };
-	}
-	async put(storageId, { bytes }) {
-		await this.invoke("media_cache_put", { key: storageId, bytes: [...bytes] });
-	}
-	async delete(storageId) {
-		await this.invoke("media_cache_delete", { key: storageId });
-	}
-	async clear() {
-		await this.invoke("media_cache_clear");
-	}
-}
-
-export const createDefaultBackend = () => {
-	const tauri = new TauriBackend();
-	if (tauri.available()) return tauri;
-	if (typeof globalThis.caches !== "undefined") return new CacheStorageBackend();
-	return new MemoryBackend();
-};
-
-// ---- Byte pipelines (compression / encryption) ------------------------
-
-const streamBytes = async (bytes, transform) => {
-	const stream = new Blob([bytes]).stream().pipeThrough(transform);
-	return new Uint8Array(await new Response(stream).arrayBuffer());
-};
-
-const compress = async (bytes) => streamBytes(bytes, new CompressionStream("gzip"));
-const decompress = async (bytes) => streamBytes(bytes, new DecompressionStream("gzip"));
-
-// WebCrypto AES-GCM key provider with the raw key kept in (webview-local)
-// storage. This is the fallback; on desktop the key should move to the
-// OS keychain (roadmap M10) — the provider interface is the seam.
-export const createLocalKeyProvider = (storage) => async () => {
-	const resolved = resolveStorage(storage);
-	const existing = resolved.getItem(KEY_MATERIAL_KEY);
-	if (existing) {
-		const raw = Uint8Array.from(atob(existing), (char) => char.charCodeAt(0));
-		return globalThis.crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
-	}
-	const key = await globalThis.crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
-	const raw = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", key));
-	resolved.setItem(KEY_MATERIAL_KEY, btoa(String.fromCharCode(...raw)));
-	return key;
-};
-
-// fetchBytes contract: (url) => Uint8Array | ArrayBuffer | Blob |
-// { bytes, contentType }. Plain fetch with an optional bearer token is
-// the default for matrix media URLs produced by mxcUrlToHttp.
-export const createFetchBytes = ({ accessToken } = {}) => async (url) => {
-	const response = await fetch(url, {
-		headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
-	});
-	if (!response.ok) {
-		const error = new Error(`media-cache: HTTP ${response.status} for ${url}`);
-		error.httpStatus = response.status;
-		throw error;
-	}
-	return { bytes: new Uint8Array(await response.arrayBuffer()), contentType: response.headers.get("content-type") };
-};
-
-// Matrix encrypted attachment decryption (AES-CTR, key/iv/hashes from
-// content.file). The counter increments the last 64 bits (spec); if a
-// sha256 hash is present it is verified, with a 128-bit fallback.
-const base64UrlToBytes = (value) => {
-	const base64 = value.replaceAll("-", "+").replaceAll("_", "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
-	return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
-};
-
-export const decryptAttachment = async (ciphertext, encryptedFile) => {
-	const subtle = globalThis.crypto?.subtle;
-	if (!subtle || !encryptedFile?.key?.k || !encryptedFile?.iv) {
-		throw new Error("media-cache: cannot decrypt attachment (missing key/iv)");
-	}
-	const key = await subtle.importKey(
-		"jwk",
-		{ kty: "oct", k: encryptedFile.key.k },
-		{ name: "AES-CTR" },
-		false,
-		["decrypt"]
-	);
-	const iv = base64UrlToBytes(encryptedFile.iv);
-	const expectedHash = encryptedFile.hashes?.sha256;
-	const expected = expectedHash ? base64UrlToBytes(expectedHash) : null;
-	const matchesHash = async (bytes) => {
-		if (!expected) return true;
-		const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
-		return expected.length === digest.length && expected.every((byte, index) => byte === digest[index]);
-	};
-
-	const viaWebCrypto = async () => new Uint8Array(await subtle.decrypt({ name: "AES-CTR", counter: iv, length: 64 }, key, ciphertext));
-
-	// Manual CTR with a little-endian 64-bit counter (bytes 8..15,
-	// least significant first): some senders use this instead of the
-	// WebCrypto big-endian increment. Per-block AES via length:0
-	// (counter used as-is for a single block), XOR locally.
-	const viaLittleEndian64 = async () => {
-		const plain = new Uint8Array(ciphertext.length);
-		const counter = new Uint8Array(iv);
-		const zeroes = new Uint8Array(16);
-		for (let offset = 0; offset < ciphertext.length; offset += 16) {
-			const keystream = new Uint8Array(await subtle.encrypt({ name: "AES-CTR", counter, length: 0 }, key, zeroes));
-			const block = ciphertext.slice(offset, offset + 16);
-			for (let i = 0; i < block.length; i++) plain[offset + i] = block[i] ^ keystream[i];
-			for (let i = 8; i < 16; i++) {
-				counter[i] += 1;
-				if (counter[i] !== 0) break;
-			}
-		}
-		return plain;
-	};
-
-	let lastError = null;
-	// Fast path first (spec-mode increment, single call).
-	try {
-		const plain = await viaWebCrypto();
-		if (!expected || await matchesHash(plain)) return plain;
-		// Some senders hash the ciphertext by mistake; if that hash
-		// matches, the decryption above is still the right plaintext.
-		if (await matchesHash(ciphertext)) {
-			console.warn("media-cache: attachment hash covers ciphertext, accepting decryption");
-			return plain;
-		}
-		lastError = new Error("media-cache: attachment hash mismatch");
-	} catch (error) {
-		lastError = error;
-	}
-	try {
-		const plain = await viaLittleEndian64();
-		if (!expected || await matchesHash(plain)) return plain;
-	} catch (error) {
-		lastError = error;
-	}
-	throw lastError ?? new Error("media-cache: attachment decryption failed");
-};
-
-// ---- MediaCache --------------------------------------------------------
-
 export class MediaCache {
-	constructor({ backend, fetchBytes, storage, encryptionKeyProvider, onQuotaExceeded, onEncryptionNeeded, now } = {}) {
+	constructor({ backend, fetchBytes: fetch_bytes, storage, encryptionKeyProvider: encryption_key_provider, onQuotaExceeded: on_quota_exceeded, onEncryptionNeeded: on_encryption_needed, now } = {}) {
 		this.backend = backend ?? null; // resolved lazily in init()
-		this.fetchBytes = fetchBytes ?? createFetchBytes();
+		this.fetchBytes = fetch_bytes ?? createFetchBytes();
 		this.storage = resolveStorage(storage);
-		this.encryptionKeyProvider = encryptionKeyProvider ?? null;
-		this.onQuotaExceeded = onQuotaExceeded ?? null;
-		this.onEncryptionNeeded = onEncryptionNeeded ?? null;
+		this.encryptionKeyProvider = encryption_key_provider ?? null;
+		this.onQuotaExceeded = on_quota_exceeded ?? null;
+		this.onEncryptionNeeded = on_encryption_needed ?? null;
 		this.now = now ?? (() => Date.now());
 		this.settings = loadSettings(this.storage);
 		this.index = new Map();
@@ -496,32 +112,32 @@ export class MediaCache {
 	}
 
 	stats() {
-		let storedBytes = 0;
-		let originalBytes = 0;
-		let pinnedBytes = 0;
-		const byKind = {};
+		let stored_bytes = 0;
+		let original_bytes = 0;
+		let pinned_bytes = 0;
+		const by_kind = {};
 		for (const entry of this.index.values()) {
-			storedBytes += entry.storedBytes ?? 0;
-			originalBytes += entry.sizeBytes ?? 0;
-			if (entry.pinned) pinnedBytes += entry.storedBytes ?? 0;
-			byKind[entry.kind ?? "original"] = (byKind[entry.kind ?? "original"] ?? 0) + 1;
+			stored_bytes += entry.storedBytes ?? 0;
+			original_bytes += entry.sizeBytes ?? 0;
+			if (entry.pinned) pinned_bytes += entry.storedBytes ?? 0;
+			by_kind[entry.kind ?? "original"] = (by_kind[entry.kind ?? "original"] ?? 0) + 1;
 		}
 		return {
 			count: this.index.size,
-			storedBytes,
-			originalBytes,
-			pinnedBytes,
-			evictableBytes: storedBytes - pinnedBytes,
+			storedBytes: stored_bytes,
+			originalBytes: original_bytes,
+			pinnedBytes: pinned_bytes,
+			evictableBytes: stored_bytes - pinned_bytes,
 			serverMissingCount: [...this.index.values()].filter((entry) => entry.serverMissing).length,
-			byKind,
+			byKind: by_kind,
 			quotaBytes: this.settings.quotaBytes
 		};
 	}
 
-	async encodeForStore(bytes, contentType) {
+	async encodeForStore(bytes, content_type) {
 		let data = bytes;
 		let codec = "none";
-		if (isCompressibleMime(contentType) && typeof CompressionStream !== "undefined") {
+		if (isCompressibleMime(content_type) && typeof CompressionStream !== "undefined") {
 			try {
 				const compressed = await compress(bytes);
 				if (compressed.length < data.length) {
@@ -543,8 +159,8 @@ export class MediaCache {
 		return { bytes: data, codec, encrypted };
 	}
 
-	async decodeFromStore(storedBytes, entry) {
-		let data = storedBytes;
+	async decodeFromStore(stored_bytes, entry) {
+		let data = stored_bytes;
 		if (entry.encrypted) {
 			const key = await this.encryptionKeyProvider?.();
 			if (!key) throw new Error("media-cache: encrypted entry but no key provider configured");
@@ -662,20 +278,20 @@ export class MediaCache {
 			if (!descriptor.fetchUrl) return null;
 
 			const fetched = await this.fetchBytes(descriptor.fetchUrl);
-			const isRecord = fetched && typeof fetched === "object" && "bytes" in fetched;
-			let bytes = await toUint8Array(isRecord ? fetched.bytes : fetched);
+			const is_record = fetched && typeof fetched === "object" && "bytes" in fetched;
+			let bytes = await toUint8Array(is_record ? fetched.bytes : fetched);
 			// E2EE attachments arrive as ciphertext: decrypt before
 			// caching/serving so the cache only holds plaintext.
 			if (descriptor.encryptedFile) {
 				bytes = await decryptAttachment(bytes, descriptor.encryptedFile);
 			}
-			const contentType = descriptor.contentType ?? (isRecord ? fetched.contentType : null) ?? null;
+			const content_type = descriptor.contentType ?? (is_record ? fetched.contentType : null) ?? null;
 
 			if (descriptor.encryptedSource && !this.settings.encryptionEnabled) {
-				this.onEncryptionNeeded?.({ key, contentType });
+				this.onEncryptionNeeded?.({ key, contentType: content_type });
 			}
-			await this.storeBytes(key, bytes, { ...descriptor, contentType });
-			return { bytes, contentType, key, fromCache: false };
+			await this.storeBytes(key, bytes, { ...descriptor, contentType: content_type });
+			return { bytes, contentType: content_type, key, fromCache: false };
 		})().finally(() => this.pending.delete(key));
 
 		this.pending.set(key, promise);
@@ -685,19 +301,19 @@ export class MediaCache {
 	async storeBytes(key, bytes, descriptor = {}) {
 		await this.init();
 		const plain = await toUint8Array(bytes);
-		const contentType = descriptor.contentType ?? null;
-		const { bytes: stored, codec, encrypted } = await this.encodeForStore(plain, contentType);
-		const storageId = await this.storageId(key);
-		await this.backend.put(storageId, { bytes: stored, contentType });
+		const content_type = descriptor.contentType ?? null;
+		const { bytes: stored, codec, encrypted } = await this.encodeForStore(plain, content_type);
+		const storage_id = await this.storageId(key);
+		await this.backend.put(storage_id, { bytes: stored, contentType: content_type });
 		const parsed = descriptor.mxcUrl ? parseMxcUrl(descriptor.mxcUrl) : null;
 		const now = this.now();
 		this.index.set(key, {
 			key,
-			storageId,
+			storageId: storage_id,
 			kind: descriptor.kind ?? (descriptor.width || descriptor.height ? "thumbnail" : "original"),
 			server: descriptor.server ?? parsed?.server ?? null,
 			mediaId: descriptor.mediaId ?? parsed?.mediaId ?? null,
-			contentType,
+			contentType: content_type,
 			sizeBytes: plain.length,
 			storedBytes: stored.length,
 			codec,
@@ -721,10 +337,10 @@ export class MediaCache {
 	// resolved; fall back to the direct URL when the cache is
 	// unavailable (direct fetches still benefit from the server's
 	// immutable Cache-Control on media).
-	async bindImage(img, fetchUrl, descriptor = {}) {
-		if (!img || !fetchUrl) return false;
+	async bindImage(img, fetch_url, descriptor = {}) {
+		if (!img || !fetch_url) return false;
 		try {
-			const url = await this.getObjectUrl({ ...descriptor, url: fetchUrl, fetchUrl, context: descriptor.context ?? "thumbnail-render" });
+			const url = await this.getObjectUrl({ ...descriptor, url: fetch_url, fetchUrl: fetch_url, context: descriptor.context ?? "thumbnail-render" });
 			if (url) {
 				img.src = url;
 				return true;
@@ -733,7 +349,7 @@ export class MediaCache {
 			// Cache failure: fall through to the direct URL.
 			if (descriptor.encryptedFile) console.warn("media-cache: encrypted bindImage failed, falling back to direct URL", error);
 		}
-		img.src = fetchUrl;
+		img.src = fetch_url;
 		return false;
 	}
 
@@ -777,27 +393,27 @@ export class MediaCache {
 	// path (no canvas re-encode, no policy registration).
 	// `options.kind` is "gif" (media) or "avatar"; `options.hoverContext`
 	// overrides the hover container.
-	async bindAnimatedImage(img, fetchUrl, descriptor = {}, { kind = "gif", hoverContext = null } = {}) {
-		if (!img || !fetchUrl) return false;
+	async bindAnimatedImage(img, fetch_url, descriptor = {}, { kind = "gif", hoverContext: hover_context = null } = {}) {
+		if (!img || !fetch_url) return false;
 		try {
-			const resolvedDescriptor = { ...descriptor, url: fetchUrl, fetchUrl, context: descriptor.context ?? "thumbnail-render" };
-			const record = await this.resolveBytes(resolvedDescriptor);
+			const resolved_descriptor = { ...descriptor, url: fetch_url, fetchUrl: fetch_url, context: descriptor.context ?? "thumbnail-render" };
+			const record = await this.resolveBytes(resolved_descriptor);
 			const url = this.ensureObjectUrl(record);
 			if (url) {
 				if (!this.isAnimatedRecord(record)) {
 					img.src = url;
 					return true;
 				}
-				const stillUrl = await this.stillObjectUrlForRecord(record).catch(() => null);
-				if (!stillUrl) {
+				const still_url = await this.stillObjectUrlForRecord(record).catch(() => null);
+				if (!still_url) {
 					img.src = url;
 					return true;
 				}
 				registerAnimatedMedia(img, {
 					kind,
-					hoverContext,
+					hoverContext: hover_context,
 					onAnimate: (animate) => {
-						const next = animate ? url : stillUrl;
+						const next = animate ? url : still_url;
 						if (img.src !== next) img.src = next;
 					}
 				});
@@ -806,13 +422,13 @@ export class MediaCache {
 		} catch (error) {
 			if (descriptor.encryptedFile) console.warn("media-cache: encrypted bindAnimatedImage failed, falling back to direct URL", error);
 		}
-		img.src = fetchUrl;
+		img.src = fetch_url;
 		return false;
 	}
 
-	async setPinned(keyOrDescriptor, pinned = true) {
+	async setPinned(key_or_descriptor, pinned = true) {
 		await this.init();
-		const key = typeof keyOrDescriptor === "string" ? keyOrDescriptor : mediaCacheKey(keyOrDescriptor);
+		const key = typeof key_or_descriptor === "string" ? key_or_descriptor : mediaCacheKey(key_or_descriptor);
 		const entry = this.index.get(key);
 		if (!entry) return false;
 		entry.pinned = pinned;
@@ -820,9 +436,9 @@ export class MediaCache {
 		return true;
 	}
 
-	async markServerMissing(keyOrDescriptor) {
+	async markServerMissing(key_or_descriptor) {
 		await this.init();
-		const key = typeof keyOrDescriptor === "string" ? keyOrDescriptor : mediaCacheKey(keyOrDescriptor);
+		const key = typeof key_or_descriptor === "string" ? key_or_descriptor : mediaCacheKey(key_or_descriptor);
 		const entry = this.index.get(key);
 		if (!entry) return false;
 		entry.serverMissing = true;
@@ -857,14 +473,14 @@ export class MediaCache {
 	}
 
 	// mode: "all" | "thumbnails" | "unpinned" | "olderThan" | "server"
-	async purge({ mode = "all", olderThan = null, server = null } = {}) {
+	async purge({ mode = "all", olderThan: older_than = null, server = null } = {}) {
 		await this.init();
 		const now = this.now();
 		const victims = [];
 		for (const entry of this.index.values()) {
 			if (mode === "thumbnails" && entry.kind !== "thumbnail" && entry.kind !== "avatar") continue;
 			if (mode === "unpinned" && entry.pinned) continue;
-			if (mode === "olderThan" && (olderThan === null || (entry.lastAccessAt ?? 0) >= now - olderThan)) continue;
+			if (mode === "olderThan" && (older_than === null || (entry.lastAccessAt ?? 0) >= now - older_than)) continue;
 			if (mode === "server" && entry.server !== server) continue;
 			victims.push(entry.key);
 		}

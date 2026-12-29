@@ -1,6 +1,8 @@
 /* FLow embeds - shared stylesheet for /embed/:FLowID, /embed/contact/:FLowID and /embed/full/:FLowID.
    Ported verbatim from docs/embed-cards-mockup.html (v3); only the mockup page chrome is removed. */
 
+@import url("../shared/tokens.css");
+
 [hidden] { display: none !important; }
 
 /* Standalone embed page: the embed fills its iframe; Full keeps natural height. */
@@ -28,8 +30,8 @@ a { color: inherit; }
 ::selection { background: rgba(255, 255, 255, 0.2); }
 
 :root {
-	--mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
-	--sans: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+	--mono: var(--font-mono);
+	--sans: var(--font-sans);
 }
 
 /* ------------------------------------------------------------------ */

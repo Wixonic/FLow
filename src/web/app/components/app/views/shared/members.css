@@ -19,7 +19,7 @@
 
 	overscroll-behavior: contain;
 
-	z-index: 4;
+	z-index: var(--layer-drawer);
 }
 
 @media (min-width: 50.01rem) {
@@ -203,7 +203,7 @@
 	right: calc(min(var(--members-width), var(--members-max-width), calc(100% - var(--rail-width) - var(--room-list-width) - var(--members-min-channel-width))) - 4px);
 	bottom: 0;
 
-	z-index: 5;
+	z-index: var(--layer-header);
 }
 
 /* No transition lag while dragging the panel (it would trail the pointer):
@@ -234,7 +234,7 @@
 		transform: translateX(105%);
 		transition: transform 0.2s ease-in-out;
 
-		z-index: 4;
+		z-index: var(--layer-drawer);
 	}
 
 	.flow-app .room-container .members.open {

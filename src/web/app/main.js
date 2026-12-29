@@ -1,3 +1,5 @@
+import { session_storage } from "../shared/storage.js";
+import { STORAGE_KEYS } from "./scripts/config.js";
 import "./scripts/lib/tooltip.js";
 
 import { renderApp } from "./components/app/app.js";
@@ -19,7 +21,6 @@ const configureCacheForSession = (session) => configureMediaCache({
 // Set right before reloading into the auth screen to add an account;
 // the stored accounts are untouched, so cancelling there reloads back
 // into the previously active account.
-const ADD_ACCOUNT_KEY = "flow.addAccount.v1";
 
 const start = async (container) => {
 	const handleLogout = async (client) => {
@@ -33,38 +34,38 @@ const start = async (container) => {
 	// restart is safer than swapping the client in place.
 	const appCallbacks = (client) => ({
 		onLogout: handleLogout,
-		onSwitchAccount: (userId) => {
-			if (!switchAccount(userId)) return;
+		onSwitchAccount: (user_id) => {
+			if (!switchAccount(user_id)) return;
 			store.stop();
 			try { client?.stopClient(); } catch { /* Already stopped. */ }
 			location.reload();
 		},
 		onAddAccount: () => {
 			try { client?.stopClient(); } catch { /* Already stopped. */ }
-			globalThis.sessionStorage?.setItem(ADD_ACCOUNT_KEY, "1");
+			session_storage.setItem(STORAGE_KEYS.add_account, "1");
 			location.reload();
 		}
 	});
 
-	const showAuth = (previousSession) => {
-		let cleanupAuth = null;
-		cleanupAuth = renderAuth(container, {
-			onSuccess: async ({ client, session: nextSession }) => {
-				cleanupAuth?.();
-				await configureCacheForSession(nextSession);
+	const showAuth = (previous_session) => {
+		let cleanup_auth = null;
+		cleanup_auth = renderAuth(container, {
+			onSuccess: async ({ client, session: next_session }) => {
+				cleanup_auth?.();
+				await configureCacheForSession(next_session);
 				attachVerificationListeners(client);
-				renderApp(container, { client, session: nextSession, ...appCallbacks(client), accounts: listAccounts() });
+				renderApp(container, { client, session: next_session, ...appCallbacks(client), accounts: listAccounts() });
 				void maybeShowRecoveryUnlock(client);
 			},
-			onCancel: previousSession ? () => location.reload() : null
+			onCancel: previous_session ? () => location.reload() : null
 		});
 	};
 
-	const addingAccount = globalThis.sessionStorage?.getItem(ADD_ACCOUNT_KEY) === "1";
-	if (addingAccount) globalThis.sessionStorage?.removeItem(ADD_ACCOUNT_KEY);
+	const adding_account = session_storage.getItem(STORAGE_KEYS.add_account) === "1";
+	if (adding_account) session_storage.removeItem(STORAGE_KEYS.add_account);
 
 	const session = loadSession();
-	if (addingAccount) {
+	if (adding_account) {
 		showAuth(session);
 		return;
 	}
@@ -99,9 +100,9 @@ const start = async (container) => {
 const LEADER_LOCK = "flow-web-leader";
 
 const showAlreadyOpen = (container) => {
-	container.innerHTML = "";
+	container.replaceChildren();
 	const notice = document.createElement("div");
-	notice.style.cssText = "display:flex;align-items:center;justify-content:center;min-height:100vh;padding:2rem;text-align:center;";
+	notice.className = "flow-already-open";
 	notice.textContent = "FLow is already open in another tab. Close that tab to use this one.";
 	container.append(notice);
 };

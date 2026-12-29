@@ -1,9 +1,10 @@
 // Emoji picker: standard Unicode emojis + FLow custom emojis (with Unicode
 // fallback so Matrix standard clients and the Discord bridge keep working).
+import { local_storage } from "../../../shared/storage.js";
+import { STORAGE_KEYS } from "../config.js";
 import { mediaCache } from "./media-cache.js";
 import { store } from "../matrix/store.js";
 
-const RECENTS_KEY = "flow.emoji.recents.v1";
 const MAX_RECENTS = 16;
 
 export const STANDARD_EMOJIS = [
@@ -58,24 +59,18 @@ export const FLOW_CUSTOM_EMOJIS = [
 ];
 
 const loadRecents = () => {
-	try {
-		const parsed = JSON.parse(globalThis.localStorage?.getItem(RECENTS_KEY) ?? "[]");
-		return Array.isArray(parsed) ? parsed : [];
-	} catch {
-		return [];
-	}
+	const entries = local_storage.getJson(STORAGE_KEYS.emoji_recents);
+	return Array.isArray(entries) ? entries.filter((entry) => entry && typeof entry === "object") : [];
 };
 
 const recentKey = (item) => item.type === "custom" ? `flow:${item.id}` : item.emoji;
 
 const saveRecent = (item) => {
-	try {
-		const next = [item, ...loadRecents().filter((entry) => recentKey(entry) !== recentKey(item))].slice(0, MAX_RECENTS);
-		globalThis.localStorage?.setItem(RECENTS_KEY, JSON.stringify(next));
-	} catch { /* best effort */ }
+	const entries = [item, ...loadRecents().filter((entry) => recentKey(entry) !== recentKey(item))].slice(0, MAX_RECENTS);
+	local_storage.setJson(STORAGE_KEYS.emoji_recents, entries);
 };
 
-const renderEmojiButton = (item, onPick) => {
+const renderEmojiButton = (item, on_pick) => {
 	const btn = document.createElement("button");
 	btn.type = "button";
 	btn.className = item.type === "custom" ? "emoji-item custom" : "emoji-item";
@@ -108,18 +103,18 @@ const renderEmojiButton = (item, onPick) => {
 
 	btn.addEventListener("click", () => {
 		saveRecent(item);
-		onPick(item);
+		on_pick(item);
 	});
 	return btn;
 };
 
-export const openEmojiPicker = ({ anchor, onSelect }) => {
+export const openEmojiPicker = ({ anchor, onSelect: on_select }) => {
 	const existing = document.querySelector(".emoji-picker-popover");
 	if (existing) {
-		const sameAnchor = existing._anchor === anchor;
+		const same_anchor = existing._anchor === anchor;
 		existing._cleanup?.();
 		existing.remove();
-		if (sameAnchor) return;
+		if (same_anchor) return;
 	}
 
 	const popover = document.createElement("div");
@@ -128,46 +123,46 @@ export const openEmojiPicker = ({ anchor, onSelect }) => {
 	popover.setAttribute("role", "dialog");
 	popover.setAttribute("aria-label", "Emoji picker");
 
-	const searchInput = document.createElement("input");
-	searchInput.type = "search";
-	searchInput.className = "emoji-picker-search";
-	searchInput.placeholder = "Search emoji…";
-	searchInput.setAttribute("aria-label", "Search emoji");
+	const search_input = document.createElement("input");
+	search_input.type = "search";
+	search_input.className = "emoji-picker-search";
+	search_input.placeholder = "Search emoji…";
+	search_input.setAttribute("aria-label", "Search emoji");
 
 	const content = document.createElement("div");
 	content.classList.add("emoji-picker-content");
 
-	const close = ({ restoreFocus = false } = {}) => {
+	const close = ({ restoreFocus: restore_focus = false } = {}) => {
 		document.removeEventListener("pointerdown", onOutside, true);
 		document.removeEventListener("keydown", onKey);
 		popover.remove();
-		if (restoreFocus) anchor?.focus?.();
+		if (restore_focus) anchor?.focus?.();
 	};
 	popover._cleanup = close;
 
 	const pick = (item) => {
-		onSelect(item);
+		on_select(item);
 		// The composer picker focuses the composer in onSelect; the reaction picker does not, so only restore the anchor when focus would otherwise be lost with the popover.
-		const focusMoved = document.activeElement && document.activeElement !== document.body && !popover.contains(document.activeElement);
-		close({ restoreFocus: !focusMoved });
+		const focus_moved = document.activeElement && document.activeElement !== document.body && !popover.contains(document.activeElement);
+		close({ restoreFocus: !focus_moved });
 	};
 
 	const renderSection = (title, items) => {
 		if (items.length === 0) return;
-		const sectionEl = document.createElement("div");
-		sectionEl.classList.add("emoji-section");
-		const titleEl = document.createElement("div");
-		titleEl.className = "emoji-section-title";
-		titleEl.textContent = title;
+		const section_el = document.createElement("div");
+		section_el.classList.add("emoji-section");
+		const title_el = document.createElement("div");
+		title_el.className = "emoji-section-title";
+		title_el.textContent = title;
 		const grid = document.createElement("div");
 		grid.classList.add("emoji-grid");
 		for (const item of items) grid.append(renderEmojiButton(item, pick));
-		sectionEl.append(titleEl, grid);
-		content.append(sectionEl);
+		section_el.append(title_el, grid);
+		content.append(section_el);
 	};
 
 	const renderList = (filter = "") => {
-		content.innerHTML = "";
+		content.replaceChildren();
 		const query = filter.toLowerCase().trim();
 
 		if (!query) renderSection("Recents", loadRecents());
@@ -191,8 +186,8 @@ export const openEmojiPicker = ({ anchor, onSelect }) => {
 	};
 
 	renderList();
-	searchInput.addEventListener("input", (event) => renderList(event.target.value));
-	popover.append(searchInput, content);
+	search_input.addEventListener("input", (event) => renderList(event.target.value));
+	popover.append(search_input, content);
 
 	const onOutside = (event) => {
 		if (!popover.contains(event.target) && !anchor.contains(event.target)) close();
@@ -209,10 +204,10 @@ export const openEmojiPicker = ({ anchor, onSelect }) => {
 	(document.querySelector(".flow-app") ?? document.body).append(popover);
 
 	const rect = anchor.getBoundingClientRect();
-	const popWidth = 320;
-	const popHeight = 360;
-	popover.style.left = `${Math.max(8, Math.min(rect.right - popWidth, window.innerWidth - popWidth - 8))}px`;
-	if (rect.top >= popHeight + 12 || rect.top >= window.innerHeight - rect.bottom) {
+	const pop_width = 320;
+	const pop_height = 360;
+	popover.style.left = `${Math.max(8, Math.min(rect.right - pop_width, window.innerWidth - pop_width - 8))}px`;
+	if (rect.top >= pop_height + 12 || rect.top >= window.innerHeight - rect.bottom) {
 		popover.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 8)}px`;
 		popover.style.top = "";
 	} else {
@@ -220,5 +215,5 @@ export const openEmojiPicker = ({ anchor, onSelect }) => {
 		popover.style.bottom = "";
 	}
 
-	searchInput.focus();
+	search_input.focus();
 };

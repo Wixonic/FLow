@@ -1,3 +1,4 @@
+import { localpartOf } from "../../../shared/identifiers.js";
 import { createClient, IndexedDBStore, preloadRustCrypto } from "matrix-js-sdk";
 import { initAsync } from "@matrix-org/matrix-sdk-crypto-wasm";
 // Not re-exported from the SDK entry point in this version; deep imports
@@ -326,10 +327,9 @@ const resolveBaseUrl = async (rawValue) => {
 	return base;
 };
 
-const localpartOf = (rawUserId) => {
-	const trimmed = rawUserId.trim();
-	if (!trimmed.startsWith("@")) return trimmed;
-	return trimmed.slice(1).split(":")[0];
+const registrationLocalpart = (raw_user_id) => {
+	const trimmed = raw_user_id.trim();
+	return trimmed.startsWith("@") ? localpartOf(trimmed) : trimmed;
 };
 
 const createAuthedClient = async ({ baseUrl, accessToken, userId, deviceId }) => {
@@ -379,7 +379,7 @@ export const loginToHomeserver = async ({ server, userId, password }) => {
 export const registerToHomeserver = async ({ server, userId, password }) => {
 	const baseUrl = await resolveBaseUrl(server);
 	const unauthenticated = createClient({ baseUrl });
-	const response = await unauthenticated.register(localpartOf(userId), password, null, { type: "m.login.dummy" });
+	const response = await unauthenticated.register(registrationLocalpart(userId), password, null, { type: "m.login.dummy" });
 	return finishAuth(baseUrl, response);
 };
 

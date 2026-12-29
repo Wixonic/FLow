@@ -4,7 +4,7 @@
 	position: absolute;
 	left: 0.5rem;
 	bottom: 4rem;
-	z-index: 20;
+	z-index: var(--layer-popover);
 	display: none;
 	width: 17.875rem;
 	overflow: clip;
@@ -97,6 +97,10 @@
 	height: 0.875rem;
 }
 
+.flow-app .yp-primary .ic:empty {
+	display: none;
+}
+
 .flow-app .yp-bottom {
 	display: flex;
 	flex-direction: column;
@@ -159,21 +163,21 @@
 	width: 0.875rem;
 	height: 0.875rem;
 	flex: none;
-	color: #3fb950;
+	color: var(--status-online);
 	line-height: 0;
 }
 
 .flow-app .yp-status-icon svg { display: block; width: 100%; height: 100%; }
-.flow-app .yp-status-icon.idle { color: #f5b83d; }
-.flow-app .yp-status-icon.dnd { color: #e5484d; }
-.flow-app .yp-status-icon.invisible { color: #6b7280; }
+.flow-app .yp-status-icon.idle { color: var(--status-idle); }
+.flow-app .yp-status-icon.dnd { color: var(--status-dnd); }
+.flow-app .yp-status-icon.invisible { color: var(--status-invisible); }
 .flow-app .yp-status-icon.offline { display: none; }
 
 .flow-app .presence-menu {
 	position: absolute;
 	left: 18.875rem;
 	bottom: 4rem;
-	z-index: 21;
+	z-index: calc(var(--layer-popover) + 1);
 	display: none;
 	width: 13rem;
 	padding: 0.3125rem;
@@ -235,7 +239,7 @@
 	width: 0.875rem;
 	height: 0.875rem;
 	flex: none;
-	color: #3fb950;
+	color: var(--status-online);
 	line-height: 0;
 }
 
@@ -243,9 +247,9 @@
 .flow-app .pm-chevron svg,
 .flow-app .pm-back-icon svg { display: block; width: 100%; height: 100%; }
 
-.flow-app .pm-icon.idle { color: #f5b83d; }
-.flow-app .pm-icon.dnd { color: #e5484d; }
-.flow-app .pm-icon.invisible { color: #6b7280; }
+.flow-app .pm-icon.idle { color: var(--status-idle); }
+.flow-app .pm-icon.dnd { color: var(--status-dnd); }
+.flow-app .pm-icon.invisible { color: var(--status-invisible); }
 
 .flow-app .pm-chevron {
 	width: 0.625rem;
@@ -267,7 +271,7 @@
 	position: absolute;
 	left: 18.875rem;
 	bottom: 4rem;
-	z-index: 20;
+	z-index: var(--layer-popover);
 	display: none;
 	width: 17.875rem;
 	padding: 0.4375rem;
@@ -431,7 +435,7 @@
 	.flow-app .web-switcher {
 		left: calc(var(--rail-width) + 0.5rem);
 		max-width: calc(100vw - var(--rail-width) - 1rem);
-		z-index: 22;
+		z-index: calc(var(--layer-popover) + 2);
 	}
 }
 

@@ -29,7 +29,7 @@ test("inline formatting escapes markup and only links to HTTPS", async () => {
 	const { formatInline } = await import("../web/shared/markup.js");
 
 	assert.equal(formatInline("<img src=x> **bold**"), "&lt;img src=x&gt; <b>bold</b>");
-	assert.match(formatInline("[site](https://example.org)"), /<a href="https:\/\/example\.org"/);
+	assert.match(formatInline("[site](https://example.org)"), /<a href="https:\/\/example\.org\/"/);
 	assert.doesNotMatch(formatInline("[bad](javascript:alert(1))"), /<a /);
 });
 

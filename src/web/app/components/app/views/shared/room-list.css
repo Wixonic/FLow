@@ -356,7 +356,7 @@
 	left: calc(var(--rail-width) + var(--room-list-width) - 4px);
 	bottom: 0;
 
-	z-index: 6;
+	z-index: var(--layer-panel);
 }
 
 @media (max-width: 38rem) {
@@ -376,6 +376,12 @@
 /* No caret column here: align the label with the room row icons. */
 .flow-app .rooms .section-header.dm-section-header>.name {
 	grid-column: 1;
+}
+
+.flow-app .rooms .section-header.space-header-root {
+	margin-top: 2px;
+	margin-bottom: 6px;
+	cursor: default;
 }
 
 .flow-app .rooms .room.ai-room {
@@ -570,7 +576,7 @@
 		transform: translateX(calc(-100% - 3.5rem - 1rem));
 		transition: transform 0.2s ease-in-out;
 
-		z-index: 4;
+		z-index: var(--layer-drawer);
 	}
 
 	.flow-app .rooms.open {

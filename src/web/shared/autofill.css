@@ -1,0 +1,11 @@
+/* An opaque inset shadow covers the autofill background painted by the browser. */
+:is(.flow-app .auth-text-input, .flow-id .inp, .flow-oauth-inp):is(:autofill, :-webkit-autofill) {
+	-webkit-text-fill-color: #fff !important;
+	box-shadow: 0 0 0 100px var(--autofill-background, var(--autofill-background-surface)) inset !important;
+	caret-color: #fff;
+	transition: background-color 5000s ease-in-out 0s;
+}
+
+.flow-app .auth-text-input {
+	--autofill-background: var(--autofill-background-auth);
+}

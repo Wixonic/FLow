@@ -6,18 +6,38 @@ export const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (ch
 	"'": "&#39;"
 })[character]);
 
-// Escaped text with **bold** and [label](https://…) links.
-export const formatInline = (value) => {
-	const escaped = escapeHtml(value);
-	const bold = (text) => text.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
-	const linkPattern = /\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g;
-	let output = "";
-	let lastIndex = 0;
-	let match;
-	while ((match = linkPattern.exec(escaped))) {
-		output += bold(escaped.slice(lastIndex, match.index));
-		output += `<a href="${match[2]}" target="_blank" rel="noopener noreferrer">${match[1]}</a>`;
-		lastIndex = linkPattern.lastIndex;
+export const safeHref = (raw_value = "", { allowed_protocols = ["https:", "http:", "mailto:"] } = {}) => {
+	const trimmed = String(raw_value).trim();
+	if (!trimmed) return null;
+	try {
+		const parsed = new URL(trimmed);
+		if (allowed_protocols.includes(parsed.protocol)) return parsed.href;
+	} catch {
+		return null;
 	}
-	return output + bold(escaped.slice(lastIndex));
+	return null;
+};
+
+export const formatInline = (value, { allow_http = false, rich = false, bold_tag = "b" } = {}) => {
+	const source = String(value ?? "");
+	const tag = bold_tag === "strong" ? "strong" : "b";
+	const formatText = (text) => {
+		const formatted = escapeHtml(text).replace(/\*\*([^*]+)\*\*/g, `<${tag}>$1</${tag}>`);
+		return rich ? formatted.replace(/\*([^*]+)\*/g, "<i>$1</i>").replace(/`([^`]+)`/g, "<code>$1</code>") : formatted;
+	};
+	const link_pattern = allow_http
+		? /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g
+		: /\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g;
+	const allowed_protocols = allow_http ? ["https:", "http:"] : ["https:"];
+	let output = "";
+	let last_index = 0;
+	let match;
+	while ((match = link_pattern.exec(source))) {
+		output += formatText(source.slice(last_index, match.index));
+		const label = rich ? formatText(match[1]) : escapeHtml(match[1]);
+		const href = safeHref(match[2], { allowed_protocols });
+		output += href ? `<a href="${escapeHtml(href)}"${rich ? "" : ' target="_blank"'} rel="noopener noreferrer">${label}</a>` : label;
+		last_index = link_pattern.lastIndex;
+	}
+	return output + formatText(source.slice(last_index));
 };

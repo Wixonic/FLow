@@ -1,5 +1,8 @@
+import { local_storage } from "../../../../../shared/storage.js";
+import { MEDIA_QUERIES, PANEL_BOUNDS, STORAGE_KEYS } from "../../../../scripts/config.js";
 import { element as el } from "../../../../scripts/lib/element.js";
-import { getIcon } from "../../../../scripts/lib/icon.js";
+import { applyIcon } from "../../../../scripts/lib/icon.js";
+import { PanelResizer } from "../../../../scripts/lib/panel-resizer.js";
 import { closeAllDrawers } from "../../../../scripts/lib/drawers.js";
 import { closeModerationPanel, createSpaceModerationButton, decorateRoomModerationRow } from "../../../../scripts/lib/moderation.js";
 import { store, uiState } from "../../../../scripts/matrix/store.js";
@@ -10,55 +13,55 @@ import { displayRoom } from "./room.js";
 import { roomIcon } from "./room-icon.js";
 import { userAvatar } from "./user.js";
 
-let currentCleanup = null;
-let listUnsubscribe = null;
+let current_cleanup = null;
+let list_unsubscribe = null;
 
 export const cleanupRoomList = () => {
-	listUnsubscribe?.();
-	listUnsubscribe = null;
-	currentCleanup?.();
-	currentCleanup = null;
+	list_unsubscribe?.();
+	list_unsubscribe = null;
+	current_cleanup?.();
+	current_cleanup = null;
 };
 
-export const selectRoom = (container, roomId) => {
-	if (!roomId) return;
+export const selectRoom = (container, room_id) => {
+	if (!room_id) return;
 	closeModerationPanel(container);
-	currentCleanup?.();
-	currentCleanup = displayRoom(container, roomId);
+	current_cleanup?.();
+	current_cleanup = displayRoom(container, room_id);
 	closeAllDrawers(container);
 
 	document.querySelectorAll(".rooms .room.selected").forEach((row) => row.classList.remove("selected"));
 	for (const row of container.querySelectorAll(".rooms .room")) {
-		if (row.dataset.roomId === roomId) {
+		if (row.dataset.roomId === room_id) {
 			row.classList.add("selected");
 			row.querySelector(".room-badge, .room-unread-dot")?.remove();
 		}
 	}
-	renderedListSignature = roomListSignature();
+	rendered_list_signature = roomListSignature();
 };
 
 export const clearSelectedRoom = (container) => {
 	closeModerationPanel(container);
-	currentCleanup?.();
-	currentCleanup = null;
+	current_cleanup?.();
+	current_cleanup = null;
 	uiState.roomId = null;
 	const header = container.querySelector(".header");
 	const messages = container.querySelector(".messages");
 	const members = container.querySelector(".members");
-	if (header) header.innerHTML = "";
-	if (messages) messages.innerHTML = "";
-	if (members) members.innerHTML = "";
+	if (header) header.replaceChildren();
+	if (messages) messages.replaceChildren();
+	if (members) members.replaceChildren();
 	const composer = container.querySelector(".message-input");
 	if (composer) {
 		composer.placeholder = "";
 		composer.removeAttribute("data-placeholder");
 	}
-	renderedListSignature = roomListSignature();
+	rendered_list_signature = roomListSignature();
 };
 
 // Room ids visible in the current list, in display order.
 export const currentRoomIds = () => {
-	if (uiState.view === "dm") return store.getDirectMessages().map(({ roomId }) => roomId);
+	if (uiState.view === "dm") return store.getDirectMessages().map(({ roomId: room_id }) => room_id);
 	const space = uiState.spaceId ? store.getSpace(uiState.spaceId) : null;
 	return space ? space.sections.flatMap((section) => section.rooms) : [];
 };
@@ -84,14 +87,14 @@ const roomRow = (room) => {
 	const settings = el("button", "settings");
 	settings.setAttribute("tooltip", "Room settings");
 	settings.setAttribute("aria-label", "Room settings");
-	getIcon("gear").then((svg) => { settings.innerHTML = svg; });
+	void applyIcon(settings, "gear");
 	settings.addEventListener("click", (event) => {
 		event.stopPropagation();
-		const appContainer = event.target.closest(".flow-app");
+		const app_container = event.target.closest(".flow-app");
 		openRoomSettingsDialog(store.client, room.id, {
 			spaceId: uiState.spaceId,
 			onUpdated: () => {
-				if (appContainer) renderRoomList(appContainer);
+				if (app_container) renderRoomList(app_container);
 			}
 		});
 	});
@@ -138,18 +141,18 @@ const inviteRow = (invite) => {
 };
 
 const sectionElement = (space, section) => {
-	const sectionKey = `${space.id}/${section.id}`;
-	const collapsed = uiState.collapsedSections.has(sectionKey);
+	const section_key = `${space.id}/${section.id}`;
+	const collapsed = uiState.collapsedSections.has(section_key);
 
 	const header = el("div", "section-header");
 	if (collapsed) header.classList.add("collapsed");
-	header.dataset.sectionKey = sectionKey;
+	header.dataset.sectionKey = section_key;
 	header.setAttribute("role", "button");
 	header.setAttribute("tabindex", "0");
 	header.setAttribute("aria-expanded", String(!collapsed));
 
 	const collapse = el("span", "collapse");
-	getIcon("caret-down").then((svg) => { collapse.innerHTML = svg; });
+	void applyIcon(collapse, "caret-down");
 	header.append(collapse, el("div", "name", section.name));
 
 	// Section management is shared state: without state permission
@@ -158,77 +161,62 @@ const sectionElement = (space, section) => {
 		const settings = el("button", "settings");
 		settings.setAttribute("tooltip", "Configure section");
 		settings.setAttribute("aria-label", "Configure section");
-		getIcon("gear").then((svg) => { settings.innerHTML = svg; });
+		void applyIcon(settings, "gear");
 
-		const createRoom = el("button", "create-room");
-		createRoom.setAttribute("tooltip", "Create room");
-		createRoom.setAttribute("aria-label", "Create room");
-		getIcon("plus").then((svg) => { createRoom.innerHTML = svg; });
+		const create_room = el("button", "create-room");
+		create_room.setAttribute("tooltip", "Create room");
+		create_room.setAttribute("aria-label", "Create room");
+		void applyIcon(create_room, "plus");
 
-		createRoom.addEventListener("click", (event) => {
+		create_room.addEventListener("click", (event) => {
 			event.stopPropagation();
-			const appContainer = event.target.closest(".flow-app");
-			openCreateRoomDialog(store.client, space.id, (roomId) => {
-				selectRoom(appContainer, roomId);
+			const app_container = event.target.closest(".flow-app");
+			openCreateRoomDialog(store.client, space.id, (room_id) => {
+				selectRoom(app_container, room_id);
 			}, { sectionId: section.id });
 		});
 
 		settings.addEventListener("click", (event) => {
 			event.stopPropagation();
-			const appContainer = event.target.closest(".flow-app");
+			const app_container = event.target.closest(".flow-app");
 			openSectionDialog(store.client, space.id, section.id, {
 				onUpdated: () => {
-					if (appContainer) renderRoomList(appContainer);
+					if (app_container) renderRoomList(app_container);
 				}
 			});
 		});
 
-		header.append(settings, createRoom);
+		header.append(settings, create_room);
 	}
 
 	const container = el("div", `section-container${collapsed ? " collapsed" : ""}`);
-	const sectionRooms = el("div", "section-rooms");
-	for (const roomId of section.rooms) {
-		const room = store.getRoomView(roomId);
-		if (room) sectionRooms.append(roomRow(room));
+	const section_rooms = el("div", "section-rooms");
+	for (const room_id of section.rooms) {
+		const room = store.getRoomView(room_id);
+		if (room) section_rooms.append(roomRow(room));
 	}
-	container.append(sectionRooms);
+	container.append(section_rooms);
 
 	const wrapper = el("div", "section");
 	wrapper.append(header, container);
 	return wrapper;
 };
 
-// Desktop drag handle for the room list width (fixed-positioned so
-// it does not scroll with the list; hidden in drawer modes).
-const createRoomsResizer = (list) => {
-	const resizer = el("span", "panel-resizer rooms-resizer");
-	resizer.setAttribute("aria-hidden", "true");
-	resizer.addEventListener("pointerdown", (event) => {
-		if (!window.matchMedia("(min-width: 38.01rem)").matches) return;
-		event.preventDefault();
-		const startX = event.clientX;
-		const startWidth = list.getBoundingClientRect().width;
-		const appRoot = document.querySelector(".flow-app");
-
-		list.classList.add("rooms-dragging");
-		const onMove = (moveEvent) => {
-			const width = Math.min(448, Math.max(192, Math.round(startWidth + moveEvent.clientX - startX)));
-			appRoot?.style.setProperty("--room-list-width", `${width}px`);
-		};
-		const onUp = () => {
-			document.removeEventListener("pointermove", onMove);
-			document.removeEventListener("pointerup", onUp);
-			list.classList.remove("rooms-dragging");
-			try {
-				localStorage.setItem("flow:room-list-width", appRoot?.style.getPropertyValue("--room-list-width") ?? "");
-			} catch { /* storage unavailable */ }
-		};
-		document.addEventListener("pointermove", onMove);
-		document.addEventListener("pointerup", onUp);
-	});
-	return resizer;
-};
+const createRoomsResizer = (list) => new PanelResizer({
+	panel_element: list,
+	class_name: "rooms-resizer",
+	dragging_element: list,
+	dragging_class: "rooms-dragging",
+	css_variable: "--room-list-width",
+	media_query: MEDIA_QUERIES.desktop_rooms,
+	compute_width: (move_event, { start_x, start_width }) => Math.min(
+		PANEL_BOUNDS.room_list_max_width_px,
+		Math.max(PANEL_BOUNDS.room_list_min_width_px, Math.round(start_width + move_event.clientX - start_x))
+	),
+	on_resize_end: (width_value) => {
+		local_storage.setItem(STORAGE_KEYS.room_list_width, width_value);
+	}
+}).getElement();
 
 const hintText = () => {
 	if (!store.ready) return store.syncState === "ERROR" ? "Connection lost — retrying…" : "Syncing…";
@@ -238,10 +226,10 @@ const hintText = () => {
 
 // Signature of everything the list renders: store notifications fire
 // on every sync, and rebuilding identical rows flashed every icon.
-let renderedListSignature = "";
+let rendered_list_signature = "";
 
 const roomListSignature = () => {
-	const activeSpace = uiState.view === "dm" ? null : (uiState.spaceId ? store.getSpace(uiState.spaceId) : null);
+	const active_space = uiState.view === "dm" ? null : (uiState.spaceId ? store.getSpace(uiState.spaceId) : null);
 	return JSON.stringify({
 		ready: store.ready,
 		syncError: store.syncState === "ERROR",
@@ -249,12 +237,12 @@ const roomListSignature = () => {
 		spaceId: uiState.spaceId,
 		roomId: uiState.roomId,
 		collapsed: [...uiState.collapsedSections].sort(),
-		space: activeSpace ? [activeSpace.id, activeSpace.name, activeSpace.initials, activeSpace.avatarUrl ?? "", activeSpace.virtual ? 1 : 0] : null,
-		sections: activeSpace ? activeSpace.sections.map((section) => [section.id, section.name, section.order ?? "", section.rooms]) : [],
-		canManageSections: activeSpace && !activeSpace.virtual && canManageSpaceSections(store.client, activeSpace.id) ? 1 : 0,
-		rooms: currentRoomIds().map((roomId) => {
-			const room = store.getRoomView(roomId);
-			if (!room) return roomId;
+		space: active_space ? [active_space.id, active_space.name, active_space.initials, active_space.avatarUrl ?? "", active_space.virtual ? 1 : 0] : null,
+		sections: active_space ? active_space.sections.map((section) => [section.id, section.name, section.order ?? "", section.rooms]) : [],
+		canManageSections: active_space && !active_space.virtual && canManageSpaceSections(store.client, active_space.id) ? 1 : 0,
+		rooms: currentRoomIds().map((room_id) => {
+			const room = store.getRoomView(room_id);
+			if (!room) return room_id;
 			return [room.id, room.name, room.unreadTotal, room.unreadHighlights, room.encrypted ? 1 : 0, room.public ? 1 : 0, room.bridged ? 1 : 0, room.avatarUrl ?? "", room.kind === "dm" ? (store.getUserView(room.id, room.peer)?.presence ?? "") : ""];
 		}),
 		invites: store.getInvitedRooms().map((invite) => [invite.id, invite.name, invite.inviter ?? ""]),
@@ -264,33 +252,33 @@ const roomListSignature = () => {
 export const renderRoomList = (container) => {
 	const list = container.querySelector(".rooms");
 	if (!list) return;
-	renderedListSignature = roomListSignature();
-	const scrollTop = list.scrollTop;
-	list.innerHTML = "";
+	rendered_list_signature = roomListSignature();
+	const scroll_top = list.scrollTop;
+	list.replaceChildren();
 	list.append(createRoomsResizer(list));
 
 	if (!store.ready) {
 		list.append(el("div", "room-list-hint", hintText()));
-		list.scrollTop = scrollTop;
+		list.scrollTop = scroll_top;
 		return;
 	}
 
 	if (uiState.view === "dm") {
 		// FLow AI entry alone at the very top (the visible SOON tag is
 		// its state; no tooltip), then Direct Messages.
-		const aiRow = el("div", "room ai-room");
-		aiRow.setAttribute("tabindex", "-1");
-		aiRow.setAttribute("aria-disabled", "true");
-		const aiIcon = el("span", "room-icon ai-icon");
-		getIcon("robot").then((svg) => { aiIcon.innerHTML = svg; });
-		aiRow.append(aiIcon, el("div", "name", "FLow AI"), el("span", "soon-tag", "SOON"));
-		list.append(aiRow);
+		const ai_row = el("div", "room ai-room");
+		ai_row.setAttribute("tabindex", "-1");
+		ai_row.setAttribute("aria-disabled", "true");
+		const ai_icon = el("span", "room-icon ai-icon");
+		void applyIcon(ai_icon, "robot");
+		ai_row.append(ai_icon, el("div", "name", "FLow AI"), el("span", "soon-tag", "SOON"));
+		list.append(ai_row);
 
-		const dmHeader = el("div", "section-header dm-section-header");
-		dmHeader.append(el("div", "name", "Direct Messages"));
-		list.append(dmHeader);
+		const dm_header = el("div", "section-header dm-section-header");
+		dm_header.append(el("div", "name", "Direct Messages"));
+		list.append(dm_header);
 
-		const roomIds = currentRoomIds();
+		const room_ids = currentRoomIds();
 		const invites = store.getInvitedRooms();
 		if (invites.length > 0) {
 			const header = el("div", "section-header");
@@ -298,89 +286,84 @@ export const renderRoomList = (container) => {
 			list.append(header);
 			for (const invite of invites) list.append(inviteRow(invite));
 		}
-		if (roomIds.length === 0 && invites.length === 0) list.append(el("div", "room-list-hint", hintText()));
-		for (const roomId of roomIds) {
-			const room = store.getRoomView(roomId);
+		if (room_ids.length === 0 && invites.length === 0) list.append(el("div", "room-list-hint", hintText()));
+		for (const room_id of room_ids) {
+			const room = store.getRoomView(room_id);
 			if (room) list.append(roomRow(room));
 		}
-		list.scrollTop = scrollTop;
+		list.scrollTop = scroll_top;
 		return;
 	}
 
 	const space = uiState.spaceId ? store.getSpace(uiState.spaceId) : null;
 	if (!space) {
 		list.append(el("div", "room-list-hint", hintText()));
-		list.scrollTop = scrollTop;
+		list.scrollTop = scroll_top;
 		return;
 	}
 
 	if (!space.virtual) {
-		const spaceHeader = el("div", "section-header space-header-root");
-		spaceHeader.style.marginTop = "2px";
-		spaceHeader.style.marginBottom = "6px";
-		spaceHeader.style.cursor = "default";
-		const spaceNameEl = el("div", "name", space.name);
+		const space_header = el("div", "section-header space-header-root");
+		const space_name_el = el("div", "name", space.name);
 
-		const spaceSettings = el("button", "settings");
-		spaceSettings.setAttribute("tooltip", "Space settings");
-		spaceSettings.setAttribute("aria-label", "Space settings");
-		getIcon("gear").then((svg) => { spaceSettings.innerHTML = svg; });
-		spaceSettings.addEventListener("click", (event) => {
+		const space_settings = el("button", "settings");
+		space_settings.setAttribute("tooltip", "Space settings");
+		space_settings.setAttribute("aria-label", "Space settings");
+		void applyIcon(space_settings, "gear");
+		space_settings.addEventListener("click", (event) => {
 			event.stopPropagation();
 			openSpaceSettingsDialog(store.client, space.id, {
 				onUpdated: () => renderRoomList(container)
 			});
 		});
 
-		const spaceCreateRoom = el("button", "create-room");
-		spaceCreateRoom.setAttribute("tooltip", "Create room");
-		spaceCreateRoom.setAttribute("aria-label", "Create room");
-		getIcon("plus").then((svg) => { spaceCreateRoom.innerHTML = svg; });
-		spaceCreateRoom.addEventListener("click", (event) => {
+		const space_create_room = el("button", "create-room");
+		space_create_room.setAttribute("tooltip", "Create room");
+		space_create_room.setAttribute("aria-label", "Create room");
+		void applyIcon(space_create_room, "plus");
+		space_create_room.addEventListener("click", (event) => {
 			event.stopPropagation();
-			openCreateRoomDialog(store.client, space.id, (roomId) => {
-				selectRoom(container, roomId);
+			openCreateRoomDialog(store.client, space.id, (room_id) => {
+				selectRoom(container, room_id);
 			});
 		});
 
-		const spaceModeration = createSpaceModerationButton(store.client, space.id);
-		if (spaceModeration) spaceHeader.classList.add("has-moderation");
-		spaceHeader.append(el("span"), spaceNameEl, ...(spaceModeration ? [spaceModeration] : []), spaceSettings, spaceCreateRoom);
-		list.append(spaceHeader);
+		const space_moderation = createSpaceModerationButton(store.client, space.id);
+		if (space_moderation) space_header.classList.add("has-moderation");
+		space_header.append(el("span"), space_name_el, ...(space_moderation ? [space_moderation] : []), space_settings, space_create_room);
+		list.append(space_header);
 	}
 
-	let anyRoom = false;
-	let renderedNamedSection = false;
+	let any_room = false;
+	let rendered_named_section = false;
 	for (const section of space.sections) {
 		if (!section.name) {
-			if (renderedNamedSection && section.rooms.length > 0) list.append(el("div", "unsectioned-separator"));
-			for (const roomId of section.rooms) {
-				const room = store.getRoomView(roomId);
+			if (rendered_named_section && section.rooms.length > 0) list.append(el("div", "unsectioned-separator"));
+			for (const room_id of section.rooms) {
+				const room = store.getRoomView(room_id);
 				if (room) {
-					anyRoom = true;
+					any_room = true;
 					list.append(roomRow(room));
 				}
 			}
 		} else {
-			anyRoom = anyRoom || section.rooms.length > 0;
-			renderedNamedSection = true;
+			any_room = any_room || section.rooms.length > 0;
+			rendered_named_section = true;
 			list.append(sectionElement(space, section));
 		}
 	}
-	if (!anyRoom) list.append(el("div", "room-list-hint", hintText()));
-	list.scrollTop = scrollTop;
+	if (!any_room) list.append(el("div", "room-list-hint", hintText()));
+	list.scrollTop = scroll_top;
 };
 
 export const bindRoomList = (container) => {
 	const list = container.querySelector(".rooms");
 	if (!list) return;
 
-	try {
-		const savedWidth = localStorage.getItem("flow:room-list-width");
-		if (savedWidth && /^\d+px$/.test(savedWidth)) {
-			document.querySelector(".flow-app")?.style.setProperty("--room-list-width", savedWidth);
-		}
-	} catch { /* storage unavailable */ }
+	const saved_width = local_storage.getItem(STORAGE_KEYS.room_list_width);
+	if (saved_width && /^\d+px$/.test(saved_width)) {
+		document.querySelector(".flow-app")?.style.setProperty("--room-list-width", saved_width);
+	}
 
 	// Click/keydown binding is once per container (handlers read
 	// uiState); the store subscription below is re-created on every
@@ -391,17 +374,17 @@ export const bindRoomList = (container) => {
 	list.addEventListener("click", (event) => {
 		if (event.target.closest("button")) return;
 
-		const sectionHeader = event.target.closest(".section-header");
-		if (sectionHeader) {
-			const key = sectionHeader.dataset.sectionKey;
+		const section_header = event.target.closest(".section-header");
+		if (section_header) {
+			const key = section_header.dataset.sectionKey;
 			if (!key) return;
-			const willCollapse = !uiState.collapsedSections.has(key);
-			if (willCollapse) uiState.collapsedSections.add(key);
+			const will_collapse = !uiState.collapsedSections.has(key);
+			if (will_collapse) uiState.collapsedSections.add(key);
 			else uiState.collapsedSections.delete(key);
-			sectionHeader.classList.toggle("collapsed", willCollapse);
-			sectionHeader.setAttribute("aria-expanded", String(!willCollapse));
-			sectionHeader.nextElementSibling?.classList.toggle("collapsed", willCollapse);
-			renderedListSignature = roomListSignature();
+			section_header.classList.toggle("collapsed", will_collapse);
+			section_header.setAttribute("aria-expanded", String(!will_collapse));
+			section_header.nextElementSibling?.classList.toggle("collapsed", will_collapse);
+			rendered_list_signature = roomListSignature();
 			return;
 		}
 
@@ -420,16 +403,16 @@ export const bindRoomList = (container) => {
 	// Keep the list in step with the store: rebuild rows (cheap at
 	// this scale), preserve scroll, and repair the selection if the
 	// open room left the visible list.
-	if (!listUnsubscribe) listUnsubscribe = store.subscribe((descriptor) => {
+	if (!list_unsubscribe) list_unsubscribe = store.subscribe((descriptor) => {
 		if (!["structure", "sync", "user", "members"].includes(descriptor.type)) return;
 		// Nothing visible changed: skip the rebuild (and its flash).
-		if (roomListSignature() === renderedListSignature && store.ready) return;
+		if (roomListSignature() === rendered_list_signature && store.ready) return;
 		renderRoomList(container);
 		if (!store.ready) return;
-		const roomIds = currentRoomIds();
-		if (roomIds.length > 0 && !roomIds.includes(uiState.roomId)) {
-			selectRoom(container, roomIds[0]);
-		} else if (roomIds.length === 0 && uiState.roomId) {
+		const room_ids = currentRoomIds();
+		if (room_ids.length > 0 && !room_ids.includes(uiState.roomId)) {
+			selectRoom(container, room_ids[0]);
+		} else if (room_ids.length === 0 && uiState.roomId) {
 			clearSelectedRoom(container);
 		}
 	});

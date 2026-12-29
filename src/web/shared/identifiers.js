@@ -1,0 +1,1 @@
+export const localpartOf = (user_id = "") => String(user_id).replace(/^@/, "").split(":")[0] ?? "";

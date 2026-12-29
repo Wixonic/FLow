@@ -57,7 +57,7 @@ html, body {
 	color: rgba(255, 255, 255, 46%);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40rem) {
 	.p404 {
 		padding: 30px 20px 70px;
 	}

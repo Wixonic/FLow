@@ -6,8 +6,10 @@
 @import url("./styles/you-panel.css");
 
 @import url("./views/shared/room-container.css");
+@import url("./views/shared/composer.css");
 @import url("./views/shared/room-list.css");
 @import url("./views/shared/message.css");
+@import url("./views/shared/media-cards.css");
 @import url("./views/shared/members.css");
 @import url("./views/shared/profile-popover.css");
 
@@ -17,6 +19,7 @@
 	left: var(--rail-width);
 
 	display: block;
+	text-align: left;
 
 	width: calc(100% - var(--rail-width));
 	height: calc(100% - var(--titlebar-height));

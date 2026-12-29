@@ -1,5 +1,8 @@
 /* FLow ID auth — ported from docs/flow-id-mockup.css (v4). */
 
+@import url("../../web/shared/tokens.css");
+@import url("../../web/shared/autofill.css");
+
 .flow-id {
 	--page: #050506;
 	--ink: #000;
@@ -15,13 +18,13 @@
 	--green: #55c878;
 	--green-soft: #c8f2d4;
 	--green-bg: rgba(85, 200, 120, 0.08);
-	--red: #e5484d;
+	--red: var(--status-dnd);
 	--red-soft: #ffb1b4;
 	--red-bg: rgba(229, 72, 77, 0.08);
 	--amber: #edbb62;
 	--amber-bg: rgba(237, 187, 98, 0.08);
-	--mono: ui-monospace, "SF Mono", "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
-	--sans: "Open Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+	--mono: var(--font-mono);
+	--sans: var(--font-sans);
 }
 
 .flow-id,
@@ -137,7 +140,7 @@
 .flow-id.auth-page {
 	position: fixed;
 	inset: 0;
-	z-index: 60;
+	z-index: var(--layer-page);
 	overflow-y: auto;
 	background: #000 url("{{ path.flow }}/app/assets/background.webp") center / cover no-repeat;
 	padding: 32px 16px;
@@ -338,16 +341,6 @@
 	border-color: rgba(255, 255, 255, 0.58);
 	background: rgba(255, 255, 255, 0.06);
 	box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.045);
-}
-
-.flow-id .inp:-webkit-autofill,
-.flow-id .inp:-webkit-autofill:hover,
-.flow-id .inp:-webkit-autofill:focus {
-	-webkit-text-fill-color: #fff !important;
-	-webkit-box-shadow: 0 0 0 100px #0a0b0d inset !important;
-	box-shadow: 0 0 0 100px #0a0b0d inset !important;
-	caret-color: #fff;
-	transition: background-color 5000s ease-in-out 0s;
 }
 
 .flow-id .btn {
@@ -646,7 +639,7 @@
 	to { opacity: 1; transform: none; }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 40rem) {
 	.flow-id .auth-card {
 		padding: 20px 17px 18px;
 		border-radius: 15px;

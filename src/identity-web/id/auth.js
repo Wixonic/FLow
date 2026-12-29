@@ -1,26 +1,21 @@
-import { ApiError, apiFetch, apiUrl, escapeHtml, safeReturnTo } from "./api.js";
+import { ApiError, apiFetch, apiUrl, safeReturnTo } from "./api.js";
+import { bindHandlePanel } from "./auth-handle.js";
+import { bindConsentPanel } from "./auth-consent.js";
+import { session_storage } from "../../web/shared/storage.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
 const params = new URLSearchParams(location.search);
-const returnToKey = "flow.id.returnTo";
-let returnTo = safeReturnTo(params.get("return_to") ?? sessionStorage.getItem(returnToKey));
-if (params.get("return_to")) {
-	try { sessionStorage.setItem(returnToKey, returnTo ?? ""); } catch { /* storage unavailable */ }
-}
-let oauthConfig = { discord: false, github: false };
-let verifyEmail = "";
-let resendInterval = null;
-let handleContext = null;
-let currentHandle = "";
-let handleAvailable = false;
-let handleCheckSequence = 0;
-let handleDebounce = null;
-let resetToken = "";
-let consentState = null;
+const return_to_key = "flow.id.returnTo";
+let return_to = safeReturnTo(params.get("return_to") ?? session_storage.getItem(return_to_key));
+if (params.get("return_to")) session_storage.setItem(return_to_key, return_to ?? "");
+let oauth_config = { discord: false, github: false };
+let verify_email = "";
+let resend_interval = null;
+let reset_token = "";
 
-const friendlyErrors = {
+const friendly_errors = {
 	INVALID_CREDENTIALS: "Incorrect email or password.",
 	EMAIL_TAKEN: "This email address is already in use.",
 	HANDLE_TAKEN: "This handle is unavailable.",
@@ -37,7 +32,7 @@ const friendlyErrors = {
 };
 
 const errorText = (error) => {
-	if (error instanceof ApiError) return error.message || friendlyErrors[error.code] || "Something went wrong.";
+	if (error instanceof ApiError) return error.message || friendly_errors[error.code] || "Something went wrong.";
 	return error?.message || "Something went wrong.";
 };
 
@@ -72,14 +67,14 @@ const setPanel = (name) => {
 	$$("[data-auth-panel]").forEach((card) => card.classList.toggle("is-active", card.dataset.authPanel === name));
 	const root = panel(name);
 	if (root) {
-		const firstField = $("input:not([type=hidden])", root);
-		if (firstField && window.matchMedia?.("(pointer: fine)")?.matches) setTimeout(() => firstField.focus(), 20);
+		const first_field = $("input:not([type=hidden])", root);
+		if (first_field && window.matchMedia?.("(pointer: fine)")?.matches) setTimeout(() => first_field.focus(), 20);
 	}
 };
 
 const completeAuth = () => {
-	try { sessionStorage.removeItem(returnToKey); } catch { /* ignore */ }
-	location.href = returnTo ?? "/account/";
+	session_storage.removeItem(return_to_key);
+	location.href = return_to ?? "/account/";
 };
 
 const cleanUrl = () => {
@@ -89,24 +84,22 @@ const cleanUrl = () => {
 const applyOAuthAvailability = () => {
 	$$("[data-oauth]").forEach((button) => {
 		const provider = button.dataset.oauth;
-		const configured = Boolean(oauthConfig[provider]);
+		const configured = Boolean(oauth_config[provider]);
 		button.setAttribute("aria-disabled", String(!configured));
 	});
 };
 
 const startOAuth = (provider) => {
 	const container = document.querySelector(".auth-card.is-active");
-	const configured = Boolean(oauthConfig[provider]);
+	const configured = Boolean(oauth_config[provider]);
 	if (!configured) {
 		const current = container?.dataset.authPanel;
-		if (current) showError(current, friendlyErrors.NOT_CONFIGURED);
+		if (current) showError(current, friendly_errors.NOT_CONFIGURED);
 		return;
 	}
-	if (returnTo) {
-		try { sessionStorage.setItem(returnToKey, returnTo); } catch { /* ignore */ }
-	}
+	if (return_to) session_storage.setItem(return_to_key, return_to);
 	const url = new URL(apiUrl(`/api/v1/oauth/${provider}/start`));
-	if (returnTo) url.searchParams.set("returnTo", returnTo);
+	if (return_to) url.searchParams.set("returnTo", return_to);
 	location.href = url.toString();
 };
 
@@ -119,9 +112,9 @@ $$("[data-auth-jump]").forEach((button) => {
 		const target = button.dataset.authJump;
 		if (target) {
 			if (target === "forgot") {
-				const signinEmail = $("#signin-form [name=email]")?.value ?? "";
-				const forgotEmail = $("#forgot-form [name=email]");
-				if (forgotEmail && signinEmail) forgotEmail.value = signinEmail;
+				const signin_email = $("#signin-form [name=email]")?.value ?? "";
+				const forgot_email = $("#forgot-form [name=email]");
+				if (forgot_email && signin_email) forgot_email.value = signin_email;
 				const notice = $("[data-forgot-notice]", panel("forgot"));
 				if (notice) notice.hidden = true;
 			}
@@ -132,14 +125,14 @@ $$("[data-auth-jump]").forEach((button) => {
 
 /* ---------- Resend verification countdown ---------- */
 const stopResend = () => {
-	if (resendInterval) clearInterval(resendInterval);
-	resendInterval = null;
+	if (resend_interval) clearInterval(resend_interval);
+	resend_interval = null;
 };
 
 const startResendCountdown = (seconds = 60) => {
 	stopResend();
-	const verifyPanel = panel("verify");
-	const button = $("[data-resend]", verifyPanel);
+	const verify_panel = panel("verify");
+	const button = $("[data-resend]", verify_panel);
 	if (!button) return;
 	let remaining = seconds;
 	const render = () => {
@@ -154,15 +147,15 @@ const startResendCountdown = (seconds = 60) => {
 		remaining--;
 	};
 	render();
-	resendInterval = setInterval(render, 1000);
+	resend_interval = setInterval(render, 1000);
 };
 
 $("[data-resend]")?.addEventListener("click", async () => {
-	if (!verifyEmail) return;
+	if (!verify_email) return;
 	const button = $("[data-resend]", panel("verify"));
 	button.disabled = true;
 	try {
-		await apiFetch("/api/v1/emails/resend", { method: "POST", body: { email: verifyEmail } });
+		await apiFetch("/api/v1/emails/resend", { method: "POST", body: { email: verify_email } });
 		startResendCountdown(60);
 	} catch (error) {
 		button.disabled = false;
@@ -171,20 +164,20 @@ $("[data-resend]")?.addEventListener("click", async () => {
 });
 
 /* ---------- Verify email panel ---------- */
-const showVerifyPanel = async (email, { requestResend = false } = {}) => {
-	verifyEmail = email;
-	const verifyPanel = panel("verify");
-	clearPanelMessages(verifyPanel);
-	const emailOut = $("[data-verify-email]", verifyPanel);
-	if (emailOut) emailOut.textContent = verifyEmail;
+const showVerifyPanel = async (email, { requestResend: request_resend = false } = {}) => {
+	verify_email = email;
+	const verify_panel = panel("verify");
+	clearPanelMessages(verify_panel);
+	const email_out = $("[data-verify-email]", verify_panel);
+	if (email_out) email_out.textContent = verify_email;
 	setPanel("verify");
-	if (!requestResend) {
+	if (!request_resend) {
 		startResendCountdown(60);
 		return;
 	}
 	startResendCountdown(60);
 	try {
-		await apiFetch("/api/v1/emails/resend", { method: "POST", body: { email: verifyEmail } });
+		await apiFetch("/api/v1/emails/resend", { method: "POST", body: { email: verify_email } });
 	} catch {
 		startResendCountdown(0);
 	}
@@ -291,14 +284,14 @@ $("#reset-form")?.addEventListener("submit", async (event) => {
 	submit.disabled = true;
 	submit.textContent = "Saving…";
 	try {
-		await apiFetch("/api/v1/passwords/reset", { method: "POST", body: { token: resetToken, password } });
+		await apiFetch("/api/v1/passwords/reset", { method: "POST", body: { token: reset_token, password } });
 		form.reset();
 		const signin = panel("signin");
 		clearPanelMessages(signin);
-		const noticeEl = $("[data-auth-notice]", signin);
-		if (noticeEl) {
-			noticeEl.textContent = "Password updated. Sign in with your new password.";
-			noticeEl.hidden = false;
+		const notice_el = $("[data-auth-notice]", signin);
+		if (notice_el) {
+			notice_el.textContent = "Password updated. Sign in with your new password.";
+			notice_el.hidden = false;
 		}
 		setPanel("signin");
 	} catch (error) {
@@ -309,215 +302,46 @@ $("#reset-form")?.addEventListener("submit", async (event) => {
 	}
 });
 
-/* ---------- Handle selection ---------- */
-const setHandleCheck = (state, text) => {
-	const check = $("[data-handle-check]", panel("handle"));
-	if (!check) return;
-	if (!text) {
-		check.hidden = true;
-		check.textContent = "";
-		check.className = "handle-check";
-		return;
-	}
-	check.hidden = false;
-	check.className = `handle-check${state === "ok" ? "" : state === "pending" ? " pending" : " bad"}`;
-	check.innerHTML = state === "ok"
-		? `<svg class="ic xs" aria-hidden="true"><use href="#i-check"/></svg>${escapeHtml(text)}`
-		: escapeHtml(text);
-};
-
-const syncHandleSubmit = () => {
-	const submit = $("[data-handle-submit]", panel("handle"));
-	if (!submit) return;
-	submit.disabled = !(handleAvailable && handleContext);
-	submit.textContent = currentHandle ? `Claim @${currentHandle}` : "Claim handle";
-};
-
-const setupHandle = (context) => {
-	handleContext = context;
-	handleAvailable = false;
-	currentHandle = "";
-	const form = panel("handle");
-	clearPanelMessages(form);
-	const input = $("[data-handle-input]", form);
-	if (input) input.value = "";
-	setHandleCheck("pending", "");
-	syncHandleSubmit();
-	const pill = $("[data-verified-pill]", form);
-	const kicker = $("[data-handle-kicker]", form);
-	if (context.type === "oauth") {
-		if (pill) {
-			pill.hidden = false;
-			const email = $("[data-verified-email]", pill);
-			if (email) email.textContent = context.email;
-			const use = $("[data-verified-icon]", pill);
-			if (use) use.setAttribute("href", `#b-${context.provider === "discord" ? "discord" : "github"}`);
-		}
-		if (kicker) kicker.hidden = true;
-	} else {
-		if (pill) pill.hidden = true;
-		if (kicker) kicker.hidden = false;
-	}
-	setPanel("handle");
-	if (window.matchMedia?.("(pointer: fine)")?.matches) setTimeout(() => input?.focus(), 30);
-};
-
-const checkHandle = async (raw) => {
-	const value = raw.trim().toLowerCase();
-	currentHandle = value;
-	syncHandleSubmit();
-	if (!value) {
-		setHandleCheck("pending", "");
-		return;
-	}
-	if (!/^[a-z][a-z0-9_]{2,29}$/.test(value)) {
-		handleAvailable = false;
-		setHandleCheck("bad", "invalid");
-		syncHandleSubmit();
-		return;
-	}
-	const sequence = ++handleCheckSequence;
-	setHandleCheck("pending", "checking");
-	try {
-		const result = await apiFetch(`/api/v1/handles/${encodeURIComponent(value)}`);
-		if (sequence !== handleCheckSequence) return;
-		handleAvailable = Boolean(result.available);
-		if (handleAvailable) setHandleCheck("ok", "available");
-		else setHandleCheck("bad", result.reason === "reserved" ? "reserved" : "taken");
-	} catch {
-		if (sequence !== handleCheckSequence) return;
-		handleAvailable = false;
-		setHandleCheck("bad", "unavailable");
-	}
-	syncHandleSubmit();
-};
-
-$("[data-handle-input]", panel("handle"))?.addEventListener("input", (event) => {
-	const raw = event.currentTarget.value;
-	if (handleDebounce) clearTimeout(handleDebounce);
-	const value = raw.trim().toLowerCase();
-	currentHandle = value;
-	handleAvailable = false;
-	syncHandleSubmit();
-	if (value === "") {
-		setHandleCheck("pending", "");
-		return;
-	}
-	if (!/^[a-z][a-z0-9_]{2,29}$/.test(value)) {
-		setHandleCheck("bad", "invalid");
-		return;
-	}
-	setHandleCheck("pending", "checking");
-	handleDebounce = setTimeout(() => { void checkHandle(raw); }, 220);
-});
-
-$("#handle-form")?.addEventListener("submit", async (event) => {
-	event.preventDefault();
-	if (!handleContext || !handleAvailable) return;
-	const form = event.currentTarget;
-	clearPanelMessages(form);
-	const submit = $("[data-handle-submit]", form);
-	submit.disabled = true;
-	try {
-		if (handleContext.type === "oauth") {
-			await apiFetch("/api/v1/oauth/complete", { method: "POST", body: { handle: currentHandle } });
-		} else {
-			await apiFetch("/api/v1/handles/claim", { method: "POST", body: { token: handleContext.token, handle: currentHandle } });
-		}
-		completeAuth();
-	} catch (error) {
-		submit.disabled = false;
-		syncHandleSubmit();
-		showError("handle", errorText(error));
-		if (error instanceof ApiError && (error.code === "HANDLE_TAKEN" || error.code === "INVALID_HANDLE")) {
-			handleAvailable = false;
-			setHandleCheck("bad", "taken");
-			syncHandleSubmit();
-		}
+const setup_handle = bindHandlePanel({ $, panel, clearPanelMessages, setPanel, completeAuth, showError, errorText });
+const setup_consent = bindConsentPanel({
+	$, $$, panel, clearPanelMessages, setPanel, showError, errorText,
+	rememberReturnTo: (url) => {
+		return_to = safeReturnTo(url);
+		session_storage.setItem(return_to_key, return_to ?? "");
 	}
 });
-
-/* ---------- OIDC consent ---------- */
-const pendingConsentKey = "flow.id.consent";
-const setupConsent = async (requestId) => {
-	const root = panel("consent");
-	clearPanelMessages(root);
-	try {
-		const info = await apiFetch(`/api/v1/oidc/consent/${encodeURIComponent(requestId)}`);
-		const me = await apiFetch("/api/v1/me");
-		consentState = { requestId, csrfToken: me.csrfToken ?? "" };
-		const clientOut = $("[data-consent-client]", root);
-		if (clientOut) clientOut.textContent = info.clientName || "this application";
-		const scopes = $("[data-consent-scopes]", root);
-		if (scopes) {
-			scopes.innerHTML = String(info.scope || "openid").split(/\s+/).filter(Boolean).map((scope) => `<span>${escapeHtml(scope)}</span>`).join("");
-		}
-		setPanel("consent");
-	} catch (error) {
-		if (error instanceof ApiError && error.status === 401) {
-			returnTo = safeReturnTo(location.href);
-			try { sessionStorage.setItem(returnToKey, returnTo ?? ""); } catch { /* ignore */ }
-			setPanel("signin");
-			showError("signin", "Sign in to continue.");
-			return;
-		}
-		setPanel("signin");
-		showError("signin", errorText(error));
-	}
-};
-
-$$("[data-consent-decision]").forEach((button) => {
-	button.addEventListener("click", async () => {
-		if (!consentState) return;
-		const root = panel("consent");
-		clearPanelMessages(root);
-		button.disabled = true;
-		try {
-			const result = await apiFetch("/api/v1/oidc/consent", {
-				method: "POST",
-				headers: { "x-csrf-token": consentState.csrfToken },
-				body: { requestId: consentState.requestId, decision: button.dataset.consentDecision }
-			});
-			location.href = result.redirectUrl;
-		} catch (error) {
-			button.disabled = false;
-			showError("consent", errorText(error));
-		}
-	});
-});
-try { sessionStorage.removeItem(pendingConsentKey); } catch { /* ignore */ }
 
 /* ---------- Initial routing ---------- */
 const boot = async () => {
 	try {
 		const config = await apiFetch("/api/v1/config");
-		oauthConfig = { discord: Boolean(config.oauthProviders?.discord), github: Boolean(config.oauthProviders?.github) };
+		oauth_config = { discord: Boolean(config.oauthProviders?.discord), github: Boolean(config.oauthProviders?.github) };
 	} catch {
-		oauthConfig = { discord: false, github: false };
+		oauth_config = { discord: false, github: false };
 	}
 	applyOAuthAvailability();
 
-	const errorCode = params.get("error");
-	if (errorCode) {
+	const error_code = params.get("error");
+	if (error_code) {
 		setPanel("signin");
-		showError("signin", friendlyErrors[errorCode] || "Sign-in failed. Try again.");
+		showError("signin", friendly_errors[error_code] || "Sign-in failed. Try again.");
 		cleanUrl();
 		return;
 	}
 
-	const consentId = params.get("consent");
-	if (consentId) {
-		await setupConsent(consentId);
+	const consent_id = params.get("consent");
+	if (consent_id) {
+		await setup_consent(consent_id);
 		return;
 	}
 
-	const verifyToken = params.get("verify");
-	if (verifyToken) {
-		const isChange = params.get("change") === "1";
+	const verify_token = params.get("verify");
+	if (verify_token) {
+		const is_change = params.get("change") === "1";
 		cleanUrl();
 		try {
-			if (isChange) {
-				await apiFetch("/api/v1/emails/change/verify", { method: "POST", body: { token: verifyToken } });
+			if (is_change) {
+				await apiFetch("/api/v1/emails/change/verify", { method: "POST", body: { token: verify_token } });
 				setPanel("signin");
 				const notice = $("[data-auth-notice]", panel("signin"));
 				if (notice) {
@@ -525,10 +349,10 @@ const boot = async () => {
 					notice.hidden = false;
 				}
 			} else {
-				const result = await apiFetch("/api/v1/emails/verify", { method: "POST", body: { token: verifyToken } });
+				const result = await apiFetch("/api/v1/emails/verify", { method: "POST", body: { token: verify_token } });
 				if (result.needsHandle && result.handleToken) {
-					verifyEmail = result.account?.email ?? "";
-					setupHandle({ type: "email", token: result.handleToken });
+					verify_email = result.account?.email ?? "";
+					setup_handle({ type: "email", token: result.handleToken });
 				} else {
 					completeAuth();
 				}
@@ -543,7 +367,7 @@ const boot = async () => {
 	const reset = params.get("reset");
 	if (reset) {
 		cleanUrl();
-		resetToken = reset;
+		reset_token = reset;
 		setPanel("reset");
 		return;
 	}
@@ -552,7 +376,7 @@ const boot = async () => {
 		cleanUrl();
 		try {
 			const pending = await apiFetch("/api/v1/oauth/pending");
-			setupHandle({ type: "oauth", provider: pending.provider, email: pending.email });
+			setup_handle({ type: "oauth", provider: pending.provider, email: pending.email });
 		} catch (error) {
 			setPanel("signin");
 			showError("signin", errorText(error));

@@ -20,7 +20,7 @@
 
 	overflow: visible;
 
-	z-index: 5;
+	z-index: var(--layer-header);
 }
 
 .flow-app .titlebar>* {
@@ -107,21 +107,11 @@
 }
 
 .flow-app .titlebar aside.state .server-logo .mark {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-
+	display: block;
 	width: 13px;
 	height: 13px;
 
 	flex: none;
-}
-
-.flow-app .titlebar aside.state .server-logo .mark svg {
-	display: block;
-
-	width: 100%;
-	height: 100%;
 }
 
 .flow-app .titlebar aside.state .server-logo .sep {
@@ -145,17 +135,10 @@
 	color: hsla(var(--text), 55%);
 }
 
-.flow-app .titlebar aside.state .server-logo.notflow .mark {
-	color: #f59e0b;
-}
-
 .flow-app .titlebar aside.state.disconnected .server-logo {
-	color: #e5484d;
+	color: var(--status-dnd);
 }
 
-.flow-app .titlebar aside.state.disconnected .server-logo .mark {
-	color: #e5484d;
-}
 
 .flow-app .titlebar aside.state .disconnect-pop {
 	position: absolute;
@@ -177,7 +160,7 @@
 
 	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.85);
 
-	z-index: 40;
+	z-index: var(--layer-toast);
 }
 
 .flow-app .titlebar aside.state .disconnect-pop .mono {

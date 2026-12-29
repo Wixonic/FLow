@@ -1,530 +1,171 @@
-// Modal & UI helper for Spaces, Rooms, Settings and Explore Directory.
-// Implements the exact design validated in docs/mockup-features.html.
-
-import { showDialog } from "./media-cache-ui.js";
+import { ConfirmDialog, NoticeDialog, showDialog } from "./dialogs.js";
+import { AvatarPicker, toggleField } from "./settings-dialog-fields.js";
 import { store } from "../matrix/store.js";
 import { element } from "./element.js";
-import { EVENT_TYPE, SPACE_SECTION_FIELD, canManageSpaceSections, spaceChildEntry, spaceOrderForIndex } from "../matrix/mapping.js";
+import { SPACE_SECTION_FIELD, canManageSpaceSections, spaceChildEntry } from "../matrix/mapping.js";
 
-// Re-send a room's m.space.child assignment (section and/or order),
-// preserving its existing via/suggested/order unless overridden.
-const sendSpaceChildAssignment = async (client, spaceId, roomId, { sectionId = null, order } = {}) => {
-	const current = spaceChildEntry(store.getRoom(spaceId), roomId);
-	const via = current?.via?.length ? current.via : [client.getDomain?.()].filter(Boolean);
-	const content = { via };
-	if (current?.suggested) content.suggested = true;
-	const nextOrder = order ?? current?.order;
-	if (nextOrder) content.order = nextOrder;
-	if (sectionId) content[SPACE_SECTION_FIELD] = sectionId;
-	await client.sendStateEvent(spaceId, EVENT_TYPE.spaceChild, content, roomId);
-};
+import { openSectionDialog, sendSpaceChildAssignment } from "./space-section-dialog.js";
 
-const writeSectionRoomOrder = async (client, spaceId, sectionId, roomIds) => {
-	for (const [index, roomId] of roomIds.entries()) {
-		await sendSpaceChildAssignment(client, spaceId, roomId, { sectionId, order: spaceOrderForIndex(index) });
-	}
-};
-
-const writeSectionOrder = async (client, spaceId, namedSections) => {
-	for (const [index, section] of namedSections.entries()) {
-		await client.sendStateEvent(spaceId, EVENT_TYPE.spaceSection, { name: section.name, order: spaceOrderForIndex(index) }, section.id);
-	}
-};
-
-const sectionRoomName = (roomId) => store.getRoomView(roomId)?.name ?? roomId;
-
-// Section editor: rename, reorder and delete a named section, and
-// manage which rooms belong to it. With sectionId = null it creates
-// a new section appended after the existing ones.
-export const openSectionDialog = (client, spaceId, sectionId, { onUpdated } = {}) => {
-	const space = store.getSpace(spaceId);
-	if (!space || space.virtual || !canManageSpaceSections(client, spaceId)) return;
-	const namedSections = space.sections.filter((section) => section.name);
-	const existing = sectionId ? namedSections.find((section) => section.id === sectionId) ?? null : null;
-	if (sectionId && !existing) return;
-	const creating = !existing;
-	let sectionRoomIds = existing ? [...existing.rooms] : [];
-
-	const dialog = element("dialog", "media-cache-dialog");
-	dialog.style.width = "min(540px, calc(100vw - 2rem))";
-
-	const head = element("div", "settings-top");
-	const h4 = element("h4", null, creating ? "New section" : `Section - ${existing.name}`);
-	const closeBtn = element("button", "button", "×");
-	closeBtn.type = "button";
-	closeBtn.addEventListener("click", () => dialog.close());
-	head.append(h4, closeBtn);
-
-	const body = element("div", "settings-body");
-
-	const nameField = element("div", "s-field");
-	const nameLabel = element("label", null, "Section name *");
-	const nameInput = element("input", "s-inp");
-	nameInput.type = "text";
-	nameInput.value = existing?.name ?? "";
-	nameInput.placeholder = "e.g. Projects";
-	nameField.append(nameLabel, nameInput);
-	body.append(nameField);
-
-	let roomsField = null;
-	let roomRows = null;
-	let addSelect = null;
-	if (!creating) {
-		roomsField = element("div", "s-field");
-		roomsField.append(element("label", null, "Rooms in this section"));
-		roomRows = element("div", "section-room-list");
-		roomsField.append(roomRows);
-
-		const addRow = element("div", "s-row");
-		addSelect = element("select", "s-inp");
-		const addButton = element("button", "button sm", "Add room");
-		addButton.type = "button";
-
-		let roomBusy = false;
-		const refreshAddOptions = () => {
-			const freshSpace = store.getSpace(spaceId);
-			const inSection = new Set(sectionRoomIds);
-			const available = freshSpace ? freshSpace.sections.flatMap((section) => section.rooms).filter((roomId) => !inSection.has(roomId)) : [];
-			const previousValue = addSelect.value;
-			addSelect.replaceChildren(...available.map((roomId) => {
-				const option = element("option", null, sectionRoomName(roomId));
-				option.value = roomId;
-				return option;
-			}));
-			if (available.includes(previousValue)) addSelect.value = previousValue;
-			addSelect.disabled = roomBusy || available.length === 0;
-			addButton.disabled = roomBusy || available.length === 0;
-		};
-		const refreshRoomRows = () => {
-			roomRows.replaceChildren(...sectionRoomIds.map((roomId, index) => {
-				const row = element("div", "section-room-row");
-				const upButton = element("button", "button sm", "↑");
-				upButton.type = "button";
-				upButton.setAttribute("aria-label", `Move ${sectionRoomName(roomId)} up`);
-				upButton.disabled = roomBusy || index === 0;
-				const downButton = element("button", "button sm", "↓");
-				downButton.type = "button";
-				downButton.setAttribute("aria-label", `Move ${sectionRoomName(roomId)} down`);
-				downButton.disabled = roomBusy || index === sectionRoomIds.length - 1;
-				const removeButton = element("button", "button sm", "Remove");
-				removeButton.type = "button";
-				removeButton.disabled = roomBusy;
-				upButton.addEventListener("click", () => {
-					if (index === 0) return;
-					void runRoomAction(async () => {
-						const next = [...sectionRoomIds];
-						[next[index - 1], next[index]] = [next[index], next[index - 1]];
-						await writeSectionRoomOrder(client, spaceId, existing.id, next);
-						sectionRoomIds = next;
-					});
-				});
-				downButton.addEventListener("click", () => {
-					if (index >= sectionRoomIds.length - 1) return;
-					void runRoomAction(async () => {
-						const next = [...sectionRoomIds];
-						[next[index + 1], next[index]] = [next[index], next[index + 1]];
-						await writeSectionRoomOrder(client, spaceId, existing.id, next);
-						sectionRoomIds = next;
-					});
-				});
-				removeButton.addEventListener("click", () => {
-					void runRoomAction(async () => {
-						await sendSpaceChildAssignment(client, spaceId, roomId, { sectionId: null });
-						sectionRoomIds = sectionRoomIds.filter((candidate) => candidate !== roomId);
-					});
-				});
-				row.append(element("span", "section-room-name", sectionRoomName(roomId)), upButton, downButton, removeButton);
-				return row;
-			}));
-			if (sectionRoomIds.length === 0) roomRows.append(element("div", "mono", "No rooms yet."));
-			refreshAddOptions();
-		};
-		const runRoomAction = async (action) => {
-			if (roomBusy) return;
-			roomBusy = true;
-			refreshRoomRows();
-			try {
-				await action();
-				onUpdated?.();
-			} catch (error) {
-				alert(`Failed: ${error?.message || error}`);
-			} finally {
-				roomBusy = false;
-				refreshRoomRows();
-			}
-		};
-		addButton.addEventListener("click", () => {
-			const roomId = addSelect.value;
-			if (!roomId) return;
-			void runRoomAction(async () => {
-				const next = [...sectionRoomIds, roomId];
-				await writeSectionRoomOrder(client, spaceId, existing.id, next);
-				sectionRoomIds = next;
-			});
-		});
-		addRow.append(addSelect, addButton);
-		roomsField.append(addRow);
-		body.append(roomsField);
-		refreshRoomRows();
-	}
-
-	if (!creating && namedSections.length > 1) {
-		const orderField = element("div", "s-field");
-		orderField.append(element("label", null, "Section order"));
-		const orderRow = element("div", "s-row");
-		const upButton = element("button", "button sm", "Move section up");
-		upButton.type = "button";
-		const downButton = element("button", "button sm", "Move section down");
-		downButton.type = "button";
-		let sectionBusy = false;
-		const refreshOrderButtons = () => {
-			const fresh = (store.getSpace(spaceId)?.sections ?? []).filter((section) => section.name);
-			const index = fresh.findIndex((section) => section.id === existing.id);
-			upButton.disabled = sectionBusy || index <= 0;
-			downButton.disabled = sectionBusy || index < 0 || index >= fresh.length - 1;
-		};
-		const moveSection = async (delta) => {
-			if (sectionBusy) return;
-			sectionBusy = true;
-			refreshOrderButtons();
-			try {
-				const fresh = (store.getSpace(spaceId)?.sections ?? []).filter((section) => section.name);
-				const from = fresh.findIndex((section) => section.id === existing.id);
-				const to = from + delta;
-				if (from < 0 || to < 0 || to >= fresh.length) return;
-				[fresh[from], fresh[to]] = [fresh[to], fresh[from]];
-				await writeSectionOrder(client, spaceId, fresh);
-				onUpdated?.();
-			} catch (error) {
-				alert(`Failed: ${error?.message || error}`);
-			} finally {
-				sectionBusy = false;
-				refreshOrderButtons();
-			}
-		};
-		upButton.addEventListener("click", () => { void moveSection(-1); });
-		downButton.addEventListener("click", () => { void moveSection(1); });
-		orderRow.append(upButton, downButton);
-		orderField.append(orderRow);
-		refreshOrderButtons();
-		body.append(orderField);
-	}
-
-	if (!creating) {
-		const deleteButton = element("button", "button sm danger", "Delete section");
-		deleteButton.type = "button";
-		deleteButton.addEventListener("click", async () => {
-			if (!confirm(`Delete section "${existing.name}"? Its rooms stay in the space, unsectioned.`)) return;
-			deleteButton.disabled = true;
-			try {
-				for (const roomId of sectionRoomIds) {
-					await sendSpaceChildAssignment(client, spaceId, roomId, { sectionId: null });
-				}
-				await client.sendStateEvent(spaceId, EVENT_TYPE.spaceSection, {}, existing.id);
-			} catch (error) {
-				alert(`Failed: ${error?.message || error}`);
-				deleteButton.disabled = false;
-				return;
-			}
-			dialog.close();
-			onUpdated?.();
-		});
-		body.append(deleteButton);
-	}
-
-	const foot = element("div", "settings-foot");
-	const cancelBtn = element("button", "button", "Cancel");
-	cancelBtn.type = "button";
-	cancelBtn.addEventListener("click", () => dialog.close());
-
-	const saveBtn = element("button", "button media-cache-primary", creating ? "Create section" : "Save changes");
-	saveBtn.type = "button";
-	saveBtn.disabled = !nameInput.value.trim();
-	nameInput.addEventListener("input", () => { saveBtn.disabled = !nameInput.value.trim(); });
-	saveBtn.addEventListener("click", async () => {
-		saveBtn.disabled = true;
-		saveBtn.textContent = "Saving…";
-		try {
-			const name = nameInput.value.trim();
-			if (creating) {
-				const id = globalThis.crypto?.randomUUID?.() ?? `section-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-				await client.sendStateEvent(spaceId, EVENT_TYPE.spaceSection, { name, order: spaceOrderForIndex(namedSections.length) }, id);
-			} else if (name !== existing.name) {
-				const order = typeof existing.order === "string" && existing.order ? existing.order : spaceOrderForIndex(namedSections.findIndex((section) => section.id === existing.id));
-				await client.sendStateEvent(spaceId, EVENT_TYPE.spaceSection, { name, order }, existing.id);
-			}
-			dialog.close();
-			onUpdated?.();
-		} catch (error) {
-			saveBtn.disabled = false;
-			saveBtn.textContent = creating ? "Create section" : "Save changes";
-			alert(`Failed: ${error?.message || error}`);
-		}
-	});
-
-	foot.append(cancelBtn, saveBtn);
-	dialog.append(head, body, foot);
-	// Keep a parent dialog (Space Settings) alive underneath.
-	showDialog(dialog, { replace: false });
-};
+export { openSectionDialog };
 
 // --- 1. Create Space Dialog ---
-export const openCreateSpaceDialog = (client, onCreated) => {
-	const dialog = element("dialog", "media-cache-dialog");
-	dialog.style.width = "min(480px, calc(100vw - 2rem))";
+export const openCreateSpaceDialog = (client, on_created) => {
+	const dialog = element("dialog", "media-cache-dialog dialog-compact");
+	dialog.addEventListener("close", () => dialog.remove(), { once: true });
 
 	const head = element("div", "settings-top");
 	const h4 = element("h4", null, "Create Space");
-	const closeBtn = element("button", "button", "×");
-	closeBtn.type = "button";
-	closeBtn.addEventListener("click", () => dialog.close());
-	head.append(h4, closeBtn);
+	const close_btn = element("button", "button", "×");
+	close_btn.type = "button";
+	close_btn.addEventListener("click", () => dialog.close());
+	head.append(h4, close_btn);
 
 	const body = element("div", "settings-body");
 
-	let avatarFile = null;
-	let avatarPreviewUrl = null;
+	const avatar = new AvatarPicker(dialog, { label: "Space avatar (optional)", initials: "S" });
 
-	const avatarField = element("div", "s-field");
-	const avatarLabel = element("label", null, "Space avatar (optional)");
-	const avatarRow = element("div", "s-row");
-	const avatarPreview = element("div", "s-preview-av", "S");
-	avatarPreview.style.background = "hsl(210 45% 40%)";
-	avatarPreview.style.marginTop = "0";
+	const name_field = element("div", "s-field");
+	const name_label = element("label", null, "Space name *");
+	const name_input = element("input", "s-inp");
+	name_input.type = "text";
+	name_input.placeholder = "e.g. Design & Development";
+	name_field.append(name_label, name_input);
 
-	const avatarInput = element("input");
-	avatarInput.type = "file";
-	avatarInput.accept = "image/*";
-	avatarInput.hidden = true;
+	const topic_field = element("div", "s-field");
+	const topic_label = element("label", null, "Topic (optional)");
+	const topic_input = element("textarea", "s-inp");
+	topic_input.rows = 2;
+	topic_input.placeholder = "Short description of this space…";
+	topic_field.append(topic_label, topic_input);
 
-	const chooseAvatarBtn = element("button", "button", "Choose image…");
-	chooseAvatarBtn.type = "button";
-	chooseAvatarBtn.addEventListener("click", () => avatarInput.click());
+	const { row: public_row, input: public_toggle } = toggleField("Public directory listing", "Visible in public space exploration");
+	public_toggle.checked = true;
 
-	avatarInput.addEventListener("change", () => {
-		if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
-		avatarPreviewUrl = null;
-		avatarFile = avatarInput.files?.[0] ?? null;
-		if (avatarFile) {
-			avatarPreviewUrl = URL.createObjectURL(avatarFile);
-			avatarPreview.style.backgroundImage = `url("${avatarPreviewUrl}")`;
-			avatarPreview.style.backgroundSize = "cover";
-			avatarPreview.textContent = "";
-		}
-	});
-
-	avatarRow.append(avatarPreview, chooseAvatarBtn, avatarInput);
-	avatarField.append(avatarLabel, avatarRow);
-
-	const nameField = element("div", "s-field");
-	const nameLabel = element("label", null, "Space name *");
-	const nameInput = element("input", "s-inp");
-	nameInput.type = "text";
-	nameInput.placeholder = "e.g. Design & Development";
-	nameField.append(nameLabel, nameInput);
-
-	const topicField = element("div", "s-field");
-	const topicLabel = element("label", null, "Topic (optional)");
-	const topicInput = element("textarea", "s-inp");
-	topicInput.rows = 2;
-	topicInput.placeholder = "Short description of this space…";
-	topicField.append(topicLabel, topicInput);
-
-	const publicRow = element("div", "s-row s-toggle-row");
-	publicRow.style.justifyContent = "space-between";
-	const publicInfo = element("div");
-	publicInfo.append(
-		element("div", null, "Public directory listing"),
-		element("div", "mono", "Visible in public space exploration")
-	);
-	publicInfo.lastChild.style.fontSize = "11.5px";
-	publicInfo.lastChild.style.color = "var(--text-dim)";
-	const publicToggle = element("input", "toggle-sw");
-	publicToggle.type = "checkbox";
-	publicToggle.checked = true;
-	publicRow.append(publicInfo, publicToggle);
-
-	body.append(avatarField, nameField, topicField, publicRow);
+	body.append(avatar.field, name_field, topic_field, public_row);
 
 	const foot = element("div", "settings-foot");
-	const cancelBtn = element("button", "button", "Cancel");
-	cancelBtn.type = "button";
-	cancelBtn.addEventListener("click", () => dialog.close());
+	const cancel_btn = element("button", "button", "Cancel");
+	cancel_btn.type = "button";
+	cancel_btn.addEventListener("click", () => dialog.close());
 
-	const submitBtn = element("button", "button media-cache-primary", "Create space");
-	submitBtn.type = "button";
-	submitBtn.disabled = true;
+	const submit_btn = element("button", "button media-cache-primary", "Create space");
+	submit_btn.type = "button";
+	submit_btn.disabled = true;
 
-	nameInput.addEventListener("input", () => {
-		submitBtn.disabled = !nameInput.value.trim();
+	name_input.addEventListener("input", () => {
+		submit_btn.disabled = !name_input.value.trim();
 	});
 
-	submitBtn.addEventListener("click", async () => {
-		submitBtn.disabled = true;
-		submitBtn.textContent = "Creating…";
+	submit_btn.addEventListener("click", async () => {
+		submit_btn.disabled = true;
+		submit_btn.textContent = "Creating…";
 		try {
-			let avatarMxc = null;
-			if (avatarFile && client?.uploadContent) {
-				const uploaded = await client.uploadContent(avatarFile);
-				avatarMxc = uploaded?.content_uri ?? null;
+			let avatar_mxc = null;
+			if (avatar.file && client?.uploadContent) {
+				const uploaded = await client.uploadContent(avatar.file);
+				avatar_mxc = uploaded?.content_uri ?? null;
 			}
-			const name = nameInput.value.trim();
-			const topic = topicInput.value.trim();
-			const isPublic = publicToggle.checked;
+			const name = name_input.value.trim();
+			const topic = topic_input.value.trim();
+			const is_public = public_toggle.checked;
 
 			const created = await client.createRoom({
 				name,
 				topic: topic || undefined,
-				preset: isPublic ? "public_chat" : "private_chat",
-				visibility: isPublic ? "public" : "private",
+				preset: is_public ? "public_chat" : "private_chat",
+				visibility: is_public ? "public" : "private",
 				creation_content: { type: "m.space" }
 			});
-			const roomId = created?.room_id;
-			if (roomId && avatarMxc) {
-				await client.sendStateEvent(roomId, "m.room.avatar", { url: avatarMxc }, "");
+			const room_id = created?.room_id;
+			if (room_id && avatar_mxc) {
+				await client.sendStateEvent(room_id, "m.room.avatar", { url: avatar_mxc }, "");
 			}
-			if (roomId && isPublic) {
-				await client.setRoomDirectoryVisibility?.(roomId, "public").catch(() => {});
+			if (room_id && is_public) {
+				await client.setRoomDirectoryVisibility?.(room_id, "public").catch(() => {});
 			}
 			dialog.close();
-			if (roomId) onCreated?.(roomId);
+			if (room_id) on_created?.(room_id);
 		} catch (err) {
-			submitBtn.disabled = false;
-			submitBtn.textContent = "Create space";
-			alert(`Failed to create space: ${err?.message || err}`);
+			submit_btn.disabled = false;
+			submit_btn.textContent = "Create space";
+			await NoticeDialog.open({ title: "Failed to create space", message: err?.message || String(err) });
 		}
 	});
 
-	foot.append(cancelBtn, submitBtn);
+	foot.append(cancel_btn, submit_btn);
 	dialog.append(head, body, foot);
 	showDialog(dialog);
 };
 
 // --- 2. Create Room Dialog ---
-export const openCreateRoomDialog = (client, spaceId, onCreated, { sectionId = null } = {}) => {
-	const dialog = element("dialog", "media-cache-dialog");
-	dialog.style.width = "min(480px, calc(100vw - 2rem))";
+export const openCreateRoomDialog = (client, space_id, on_created, { sectionId: section_id = null } = {}) => {
+	const dialog = element("dialog", "media-cache-dialog dialog-compact");
+	dialog.addEventListener("close", () => dialog.remove(), { once: true });
 
-	const space = spaceId ? store.getSpace(spaceId) : null;
-	const spaceName = space ? space.name : "FLow";
+	const space = space_id ? store.getSpace(space_id) : null;
+	const space_name = space ? space.name : "FLow";
 
 	const head = element("div", "settings-top");
-	const h4 = element("h4", null, `Create Room in ${spaceName}`);
-	const closeBtn = element("button", "button", "×");
-	closeBtn.type = "button";
-	closeBtn.addEventListener("click", () => dialog.close());
-	head.append(h4, closeBtn);
+	const h4 = element("h4", null, `Create Room in ${space_name}`);
+	const close_btn = element("button", "button", "×");
+	close_btn.type = "button";
+	close_btn.addEventListener("click", () => dialog.close());
+	head.append(h4, close_btn);
 
 	const body = element("div", "settings-body");
 
-	let avatarFile = null;
-	let avatarPreviewUrl = null;
+	const avatar = new AvatarPicker(dialog, { label: "Room avatar (optional)", initials: "#", colour: "green" });
 
-	const avatarField = element("div", "s-field");
-	const avatarLabel = element("label", null, "Room avatar (optional)");
-	const avatarRow = element("div", "s-row");
-	const avatarPreview = element("div", "s-preview-av", "#");
-	avatarPreview.style.background = "hsl(150 40% 32%)";
-	avatarPreview.style.marginTop = "0";
+	const name_field = element("div", "s-field");
+	const name_label = element("label", null, "Room name *");
+	const name_input = element("input", "s-inp");
+	name_input.type = "text";
+	name_input.placeholder = "e.g. general, announcements";
+	name_field.append(name_label, name_input);
 
-	const avatarInput = element("input");
-	avatarInput.type = "file";
-	avatarInput.accept = "image/*";
-	avatarInput.hidden = true;
+	const topic_field = element("div", "s-field");
+	const topic_label = element("label", null, "Topic (optional)");
+	const topic_input = element("textarea", "s-inp");
+	topic_input.rows = 2;
+	topic_input.placeholder = "What is this room about?";
+	topic_field.append(topic_label, topic_input);
 
-	const chooseAvatarBtn = element("button", "button", "Choose image…");
-	chooseAvatarBtn.type = "button";
-	chooseAvatarBtn.addEventListener("click", () => avatarInput.click());
+	const { row: public_row, input: public_toggle } = toggleField("Public directory listing", "Publish this room in the public room directory");
 
-	avatarInput.addEventListener("change", () => {
-		if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
-		avatarPreviewUrl = null;
-		avatarFile = avatarInput.files?.[0] ?? null;
-		if (avatarFile) {
-			avatarPreviewUrl = URL.createObjectURL(avatarFile);
-			avatarPreview.style.backgroundImage = `url("${avatarPreviewUrl}")`;
-			avatarPreview.style.backgroundSize = "cover";
-			avatarPreview.textContent = "";
-		}
-	});
+	const { row: e2ee_row, input: e2ee_toggle } = toggleField("End-to-end encryption (E2EE)", "Secure messages with Megolm");
 
-	avatarRow.append(avatarPreview, chooseAvatarBtn, avatarInput);
-	avatarField.append(avatarLabel, avatarRow);
-
-	const nameField = element("div", "s-field");
-	const nameLabel = element("label", null, "Room name *");
-	const nameInput = element("input", "s-inp");
-	nameInput.type = "text";
-	nameInput.placeholder = "e.g. general, announcements";
-	nameField.append(nameLabel, nameInput);
-
-	const topicField = element("div", "s-field");
-	const topicLabel = element("label", null, "Topic (optional)");
-	const topicInput = element("textarea", "s-inp");
-	topicInput.rows = 2;
-	topicInput.placeholder = "What is this room about?";
-	topicField.append(topicLabel, topicInput);
-
-	const publicRow = element("div", "s-row s-toggle-row");
-	publicRow.style.justifyContent = "space-between";
-	const publicInfo = element("div");
-	publicInfo.append(
-		element("div", null, "Public directory listing"),
-		element("div", "mono", "Publish this room in the public room directory")
-	);
-	publicInfo.lastChild.style.fontSize = "11.5px";
-	publicInfo.lastChild.style.color = "var(--text-dim)";
-	const publicToggle = element("input", "toggle-sw");
-	publicToggle.type = "checkbox";
-	publicToggle.checked = false;
-	publicRow.append(publicInfo, publicToggle);
-
-	const e2eeRow = element("div", "s-row s-toggle-row");
-	e2eeRow.style.justifyContent = "space-between";
-	const e2eeInfo = element("div");
-	e2eeInfo.append(
-		element("div", null, "End-to-end encryption (E2EE)"),
-		element("div", "mono", "Secure messages with Megolm")
-	);
-	e2eeInfo.lastChild.style.fontSize = "11.5px";
-	e2eeInfo.lastChild.style.color = "var(--text-dim)";
-	const e2eeToggle = element("input", "toggle-sw");
-	e2eeToggle.type = "checkbox";
-	e2eeToggle.checked = false;
-	e2eeRow.append(e2eeInfo, e2eeToggle);
-
-	body.append(avatarField, nameField, topicField, publicRow, e2eeRow);
+	body.append(avatar.field, name_field, topic_field, public_row, e2ee_row);
 
 	const foot = element("div", "settings-foot");
-	const cancelBtn = element("button", "button", "Cancel");
-	cancelBtn.type = "button";
-	cancelBtn.addEventListener("click", () => dialog.close());
+	const cancel_btn = element("button", "button", "Cancel");
+	cancel_btn.type = "button";
+	cancel_btn.addEventListener("click", () => dialog.close());
 
-	const submitBtn = element("button", "button media-cache-primary", "Create room");
-	submitBtn.type = "button";
-	submitBtn.disabled = true;
+	const submit_btn = element("button", "button media-cache-primary", "Create room");
+	submit_btn.type = "button";
+	submit_btn.disabled = true;
 
-	nameInput.addEventListener("input", () => {
-		submitBtn.disabled = !nameInput.value.trim();
+	name_input.addEventListener("input", () => {
+		submit_btn.disabled = !name_input.value.trim();
 	});
 
-	submitBtn.addEventListener("click", async () => {
-		submitBtn.disabled = true;
-		submitBtn.textContent = "Creating…";
+	submit_btn.addEventListener("click", async () => {
+		submit_btn.disabled = true;
+		submit_btn.textContent = "Creating…";
 		try {
-			let avatarMxc = null;
-			if (avatarFile && client?.uploadContent) {
-				const uploaded = await client.uploadContent(avatarFile);
-				avatarMxc = uploaded?.content_uri ?? null;
+			let avatar_mxc = null;
+			if (avatar.file && client?.uploadContent) {
+				const uploaded = await client.uploadContent(avatar.file);
+				avatar_mxc = uploaded?.content_uri ?? null;
 			}
-			const name = nameInput.value.trim();
-			const topic = topicInput.value.trim();
-			const isPublic = publicToggle.checked;
-			const encrypted = e2eeToggle.checked;
+			const name = name_input.value.trim();
+			const topic = topic_input.value.trim();
+			const is_public = public_toggle.checked;
+			const encrypted = e2ee_toggle.checked;
 
-			const initialState = [];
+			const initial_state = [];
 			if (encrypted) {
-				initialState.push({
+				initial_state.push({
 					type: "m.room.encryption",
 					state_key: "",
 					content: { algorithm: "m.megolm.v1.aes-sha2" }
@@ -534,461 +175,338 @@ export const openCreateRoomDialog = (client, spaceId, onCreated, { sectionId = n
 			const created = await client.createRoom({
 				name,
 				topic: topic || undefined,
-				preset: isPublic ? "public_chat" : "private_chat",
-				visibility: isPublic ? "public" : "private",
-				...(initialState.length > 0 ? { initial_state: initialState } : {})
+				preset: is_public ? "public_chat" : "private_chat",
+				visibility: is_public ? "public" : "private",
+				...(initial_state.length > 0 ? { initial_state: initial_state } : {})
 			});
-			const roomId = created?.room_id;
-			if (roomId && avatarMxc) {
-				await client.sendStateEvent(roomId, "m.room.avatar", { url: avatarMxc }, "");
+			const room_id = created?.room_id;
+			if (room_id && avatar_mxc) {
+				await client.sendStateEvent(room_id, "m.room.avatar", { url: avatar_mxc }, "");
 			}
-			if (roomId && isPublic) {
-				await client.setRoomDirectoryVisibility?.(roomId, "public").catch(() => {});
+			if (room_id && is_public) {
+				await client.setRoomDirectoryVisibility?.(room_id, "public").catch(() => {});
 			}
 			// Attach to space if valid real spaceId
-			if (roomId && spaceId && spaceId !== "home") {
-				const serverName = client.getDomain?.() || "";
-				await client.sendStateEvent(spaceId, "m.space.child", { via: [serverName], suggested: true, ...(sectionId ? { [SPACE_SECTION_FIELD]: sectionId } : {}) }, roomId).catch(() => {});
+			if (room_id && space_id && space_id !== "home") {
+				const server_name = client.getDomain?.() || "";
+				await client.sendStateEvent(space_id, "m.space.child", { via: [server_name], suggested: true, ...(section_id ? { [SPACE_SECTION_FIELD]: section_id } : {}) }, room_id).catch(() => {});
 			}
 			dialog.close();
-			if (roomId) onCreated?.(roomId);
+			if (room_id) on_created?.(room_id);
 		} catch (err) {
-			submitBtn.disabled = false;
-			submitBtn.textContent = "Create room";
-			alert(`Failed to create room: ${err?.message || err}`);
+			submit_btn.disabled = false;
+			submit_btn.textContent = "Create room";
+			await NoticeDialog.open({ title: "Failed to create room", message: err?.message || String(err) });
 		}
 	});
 
-	foot.append(cancelBtn, submitBtn);
+	foot.append(cancel_btn, submit_btn);
 	dialog.append(head, body, foot);
 	showDialog(dialog);
 };
 
 // --- 3. Room Settings (Modify / Delete / Remove) ---
-export const openRoomSettingsDialog = (client, roomId, { spaceId, onUpdated } = {}) => {
-	const room = store.getRoomView(roomId);
+export const openRoomSettingsDialog = (client, room_id, { spaceId: space_id, onUpdated: on_updated } = {}) => {
+	const room = store.getRoomView(room_id);
 	if (!room) return;
 
-	const dialog = element("dialog", "media-cache-dialog");
-	dialog.style.width = "min(520px, calc(100vw - 2rem))";
+	const dialog = element("dialog", "media-cache-dialog dialog-medium");
+	dialog.addEventListener("close", () => dialog.remove(), { once: true });
 
 	const head = element("div", "settings-top");
 	const h4 = element("h4", null, `Room Settings - #${room.name}`);
-	const closeBtn = element("button", "button", "×");
-	closeBtn.type = "button";
-	closeBtn.addEventListener("click", () => dialog.close());
-	head.append(h4, closeBtn);
+	const close_btn = element("button", "button", "×");
+	close_btn.type = "button";
+	close_btn.addEventListener("click", () => dialog.close());
+	head.append(h4, close_btn);
 
 	const body = element("div", "settings-body");
 
-	let currentAvatarMxc = room.avatarUrl ? null : null; // we can track state events if needed
-	let avatarFile = null;
-	let avatarPreviewUrl = null;
-	let avatarRemoved = false;
+	let current_avatar_mxc = room.avatarUrl ? null : null; // we can track state events if needed
+	const avatar = new AvatarPicker(dialog, { label: "Room avatar", initials: room.name[0]?.toUpperCase() ?? "#", existing_url: room.avatarUrl, editable: true });
 
-	const avatarField = element("div", "s-field");
-	const avatarLabel = element("label", null, "Room avatar");
-	const avatarRow = element("div", "s-row");
-	const avatarPreview = element("div", "s-preview-av", room.name[0]?.toUpperCase() ?? "#");
-	avatarPreview.style.background = "hsl(210 45% 40%)";
-	avatarPreview.style.marginTop = "0";
-	if (room.avatarUrl) {
-		avatarPreview.style.backgroundImage = `url("${room.avatarUrl}")`;
-		avatarPreview.style.backgroundSize = "cover";
-		avatarPreview.textContent = "";
-	}
+	const name_field = element("div", "s-field");
+	const name_label = element("label", null, "Room name");
+	const name_input = element("input", "s-inp");
+	name_input.type = "text";
+	name_input.value = room.name;
+	name_field.append(name_label, name_input);
 
-	const avatarInput = element("input");
-	avatarInput.type = "file";
-	avatarInput.accept = "image/*";
-	avatarInput.hidden = true;
-
-	const changeAvatarBtn = element("button", "button sm", "Change image…");
-	changeAvatarBtn.type = "button";
-	changeAvatarBtn.addEventListener("click", () => avatarInput.click());
-
-	const removeAvatarBtn = element("button", "button sm", "Remove");
-	removeAvatarBtn.type = "button";
-	removeAvatarBtn.style.color = "#ff7a6b";
-	removeAvatarBtn.addEventListener("click", () => {
-		if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
-		avatarPreviewUrl = null;
-		avatarFile = null;
-		avatarRemoved = true;
-		avatarPreview.style.backgroundImage = "";
-		avatarPreview.textContent = room.name[0]?.toUpperCase() ?? "#";
-	});
-
-	avatarInput.addEventListener("change", () => {
-		if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
-		avatarPreviewUrl = null;
-		avatarFile = avatarInput.files?.[0] ?? null;
-		avatarRemoved = false;
-		if (avatarFile) {
-			avatarPreviewUrl = URL.createObjectURL(avatarFile);
-			avatarPreview.style.backgroundImage = `url("${avatarPreviewUrl}")`;
-			avatarPreview.style.backgroundSize = "cover";
-			avatarPreview.textContent = "";
-		}
-	});
-
-	avatarRow.append(avatarPreview, changeAvatarBtn, removeAvatarBtn, avatarInput);
-	avatarField.append(avatarLabel, avatarRow);
-
-	const nameField = element("div", "s-field");
-	const nameLabel = element("label", null, "Room name");
-	const nameInput = element("input", "s-inp");
-	nameInput.type = "text";
-	nameInput.value = room.name;
-	nameField.append(nameLabel, nameInput);
-
-	const topicField = element("div", "s-field");
-	const topicLabel = element("label", null, "Topic");
-	const topicInput = element("textarea", "s-inp");
-	topicInput.rows = 2;
-	topicInput.value = room.topic ?? "";
-	topicField.append(topicLabel, topicInput);
+	const topic_field = element("div", "s-field");
+	const topic_label = element("label", null, "Topic");
+	const topic_input = element("textarea", "s-inp");
+	topic_input.rows = 2;
+	topic_input.value = room.topic ?? "";
+	topic_field.append(topic_label, topic_input);
 
 	// Section assignment within the current space (shared state).
-	let sectionField = null;
-	let sectionSelect = null;
-	let sectionInitialId = null;
-	if (spaceId && spaceId !== "home") {
-		const parentSpace = store.getSpace(spaceId);
-		if (parentSpace && !parentSpace.virtual) {
-			sectionInitialId = spaceChildEntry(store.getRoom(spaceId), roomId)?.sectionId ?? null;
-			sectionField = element("div", "s-field");
-			sectionField.append(element("label", null, "Section"));
-			sectionSelect = element("select", "s-inp");
-			const unsectionedOption = element("option", null, "Unsectioned");
-			unsectionedOption.value = "";
-			sectionSelect.append(unsectionedOption);
-			for (const section of parentSpace.sections.filter((candidate) => candidate.name)) {
+	let section_field = null;
+	let section_select = null;
+	let section_initial_id = null;
+	if (space_id && space_id !== "home") {
+		const parent_space = store.getSpace(space_id);
+		if (parent_space && !parent_space.virtual) {
+			section_initial_id = spaceChildEntry(store.getRoom(space_id), room_id)?.sectionId ?? null;
+			section_field = element("div", "s-field");
+			section_field.append(element("label", null, "Section"));
+			section_select = element("select", "s-inp");
+			const unsectioned_option = element("option", null, "Unsectioned");
+			unsectioned_option.value = "";
+			section_select.append(unsectioned_option);
+			for (const section of parent_space.sections.filter((candidate) => candidate.name)) {
 				const option = element("option", null, section.name);
 				option.value = section.id;
-				if (section.id === sectionInitialId) option.selected = true;
-				sectionSelect.append(option);
+				if (section.id === section_initial_id) option.selected = true;
+				section_select.append(option);
 			}
-			if (!canManageSpaceSections(client, spaceId)) sectionSelect.disabled = true;
-			sectionField.append(sectionSelect);
+			if (!canManageSpaceSections(client, space_id)) section_select.disabled = true;
+			section_field.append(section_select);
 		}
 	}
 
-	const publicRow = element("div", "s-row s-toggle-row");
-	publicRow.style.justifyContent = "space-between";
-	const publicInfo = element("div");
-	publicInfo.append(
-		element("div", null, "Public directory listing"),
-		element("div", "mono", "Publish this room in the public room directory")
-	);
-	publicInfo.lastChild.style.fontSize = "11.5px";
-	publicInfo.lastChild.style.color = "var(--text-dim)";
-	const publicToggle = element("input", "toggle-sw");
-	publicToggle.type = "checkbox";
+	const { row: public_row, input: public_toggle } = toggleField("Public directory listing", "Publish this room in the public room directory");
 	// Fetch current directory visibility if possible
-	let initialVisibility = false;
 	try {
-		client.getRoomDirectoryVisibility?.(roomId).then((res) => {
-			if (res?.visibility === "public") publicToggle.checked = true;
+		client.getRoomDirectoryVisibility?.(room_id).then((res) => {
+			if (res?.visibility === "public") public_toggle.checked = true;
 		}).catch(() => {});
 	} catch {}
-	publicRow.append(publicInfo, publicToggle);
 
-	const dangerZone = element("div", "danger-zone");
-	dangerZone.append(element("b", null, "Danger Zone"));
-	dangerZone.append(element("p", null, "Removing this room from the space or leaving it will revoke your active access."));
+	const danger_zone = element("div", "danger-zone");
+	danger_zone.append(element("b", null, "Danger Zone"));
+	danger_zone.append(element("p", null, "Removing this room from the space or leaving it will revoke your active access."));
 
-	const dangerBtns = element("div");
-	dangerBtns.style.display = "flex";
-	dangerBtns.style.gap = "8px";
-	dangerBtns.style.marginTop = "4px";
+	const danger_btns = element("div", "dialog-danger-actions");
 
-	if (spaceId && spaceId !== "home") {
-		const removeFromSpaceBtn = element("button", "button sm danger", "Remove from space");
-		removeFromSpaceBtn.type = "button";
-		removeFromSpaceBtn.addEventListener("click", async () => {
-			if (!confirm(`Remove #${room.name} from this space?`)) return;
+	if (space_id && space_id !== "home") {
+		const remove_from_space_btn = element("button", "button sm danger", "Remove from space");
+		remove_from_space_btn.type = "button";
+		remove_from_space_btn.addEventListener("click", async () => {
+			if (!await ConfirmDialog.open({ message: `Remove #${room.name} from this space?`, confirm_label: "Remove from space", danger: true }) || !dialog.open) return;
+			remove_from_space_btn.disabled = true;
 			try {
-				const serverName = client.getDomain?.() || "";
-				await client.sendStateEvent(spaceId, "m.space.child", { via: [serverName] }, roomId);
+				const server_name = client.getDomain?.() || "";
+				await client.sendStateEvent(space_id, "m.space.child", { via: [server_name] }, room_id);
 				dialog.close();
-				onUpdated?.();
+				on_updated?.();
 			} catch (err) {
-				alert(`Failed: ${err?.message || err}`);
+				await NoticeDialog.open({ title: "Failed", message: err?.message || String(err) });
+				remove_from_space_btn.disabled = false;
 			}
 		});
-		dangerBtns.append(removeFromSpaceBtn);
+		danger_btns.append(remove_from_space_btn);
 	}
 
-	const leaveBtn = element("button", "button sm danger", "Leave & forget room");
-	leaveBtn.type = "button";
-	leaveBtn.addEventListener("click", async () => {
-		if (!confirm(`Leave and forget #${room.name}?`)) return;
+	const leave_btn = element("button", "button sm danger", "Leave & forget room");
+	leave_btn.type = "button";
+	leave_btn.addEventListener("click", async () => {
+		if (!await ConfirmDialog.open({ message: `Leave and forget #${room.name}?`, confirm_label: "Leave room", danger: true }) || !dialog.open) return;
+		leave_btn.disabled = true;
 		try {
-			await client.leave(roomId);
-			await client.forget(roomId).catch(() => {});
+			await client.leave(room_id);
+			await client.forget(room_id).catch(() => {});
 			dialog.close();
-			onUpdated?.();
+			on_updated?.();
 		} catch (err) {
-			alert(`Failed: ${err?.message || err}`);
+			await NoticeDialog.open({ title: "Failed", message: err?.message || String(err) });
+			leave_btn.disabled = false;
 		}
 	});
-	dangerBtns.append(leaveBtn);
-	dangerZone.append(dangerBtns);
+	danger_btns.append(leave_btn);
+	danger_zone.append(danger_btns);
 
-	body.append(avatarField, nameField, topicField, ...(sectionField ? [sectionField] : []), publicRow, dangerZone);
+	body.append(avatar.field, name_field, topic_field, ...(section_field ? [section_field] : []), public_row, danger_zone);
 
 	const foot = element("div", "settings-foot");
-	const cancelBtn = element("button", "button", "Cancel");
-	cancelBtn.type = "button";
-	cancelBtn.addEventListener("click", () => dialog.close());
+	const cancel_btn = element("button", "button", "Cancel");
+	cancel_btn.type = "button";
+	cancel_btn.addEventListener("click", () => dialog.close());
 
-	const saveBtn = element("button", "button media-cache-primary", "Save changes");
-	saveBtn.type = "button";
-	saveBtn.addEventListener("click", async () => {
-		saveBtn.disabled = true;
-		saveBtn.textContent = "Saving…";
+	const save_btn = element("button", "button media-cache-primary", "Save changes");
+	save_btn.type = "button";
+	save_btn.addEventListener("click", async () => {
+		save_btn.disabled = true;
+		save_btn.textContent = "Saving…";
 		try {
-			const sdkRoom = store.getRoom(roomId);
-			const newName = nameInput.value.trim();
-			const newTopic = topicInput.value.trim();
+			const new_name = name_input.value.trim();
+			const new_topic = topic_input.value.trim();
 
-			if (newName && newName !== room.name) {
-				await client.setRoomName(roomId, newName);
+			if (new_name && new_name !== room.name) {
+				await client.setRoomName(room_id, new_name);
 			}
-			if (newTopic !== (room.topic ?? "")) {
-				await client.setRoomTopic(roomId, newTopic);
+			if (new_topic !== (room.topic ?? "")) {
+				await client.setRoomTopic(room_id, new_topic);
 			}
-			if (avatarFile && client?.uploadContent) {
-				const uploaded = await client.uploadContent(avatarFile);
+			if (avatar.file && client?.uploadContent) {
+				const uploaded = await client.uploadContent(avatar.file);
 				if (uploaded?.content_uri) {
-					await client.sendStateEvent(roomId, "m.room.avatar", { url: uploaded.content_uri }, "");
+					await client.sendStateEvent(room_id, "m.room.avatar", { url: uploaded.content_uri }, "");
 				}
-			} else if (avatarRemoved) {
-				await client.sendStateEvent(roomId, "m.room.avatar", {}, "").catch(() => {});
+			} else if (avatar.removed) {
+				await client.sendStateEvent(room_id, "m.room.avatar", {}, "").catch(() => {});
 			}
 			if (client.setRoomDirectoryVisibility) {
-				await client.setRoomDirectoryVisibility(roomId, publicToggle.checked ? "public" : "private").catch(() => {});
+				await client.setRoomDirectoryVisibility(room_id, public_toggle.checked ? "public" : "private").catch(() => {});
 			}
-			if (sectionSelect && !sectionSelect.disabled && spaceId && (sectionSelect.value || null) !== sectionInitialId) {
-				await sendSpaceChildAssignment(client, spaceId, roomId, { sectionId: sectionSelect.value || null });
+			if (section_select && !section_select.disabled && space_id && (section_select.value || null) !== section_initial_id) {
+				await sendSpaceChildAssignment(client, space_id, room_id, { sectionId: section_select.value || null });
 			}
 			dialog.close();
-			onUpdated?.();
+			on_updated?.();
 		} catch (err) {
-			saveBtn.disabled = false;
-			saveBtn.textContent = "Save changes";
-			alert(`Failed to save: ${err?.message || err}`);
+			save_btn.disabled = false;
+			save_btn.textContent = "Save changes";
+			await NoticeDialog.open({ title: "Failed to save", message: err?.message || String(err) });
 		}
 	});
 
-	foot.append(cancelBtn, saveBtn);
+	foot.append(cancel_btn, save_btn);
 	dialog.append(head, body, foot);
 	showDialog(dialog);
 };
 
 // --- 4. Space Settings (Modify / Leave & Forget Space) ---
-export const openSpaceSettingsDialog = (client, spaceId, { onUpdated } = {}) => {
-	const space = store.getSpace(spaceId);
+export const openSpaceSettingsDialog = (client, space_id, { onUpdated: on_updated } = {}) => {
+	const space = store.getSpace(space_id);
 	if (!space || space.virtual) return;
 
-	const dialog = element("dialog", "media-cache-dialog");
-	dialog.style.width = "min(520px, calc(100vw - 2rem))";
+	const dialog = element("dialog", "media-cache-dialog dialog-medium");
+	dialog.addEventListener("close", () => dialog.remove(), { once: true });
 
 	const head = element("div", "settings-top");
 	const h4 = element("h4", null, `Space Settings - ${space.name}`);
-	const closeBtn = element("button", "button", "×");
-	closeBtn.type = "button";
-	closeBtn.addEventListener("click", () => dialog.close());
-	head.append(h4, closeBtn);
+	const close_btn = element("button", "button", "×");
+	close_btn.type = "button";
+	close_btn.addEventListener("click", () => dialog.close());
+	head.append(h4, close_btn);
 
 	const body = element("div", "settings-body");
 
-	let avatarFile = null;
-	let avatarPreviewUrl = null;
-	let avatarRemoved = false;
+	const avatar = new AvatarPicker(dialog, { label: "Space avatar", initials: space.initials, existing_url: space.avatarUrl, editable: true });
 
-	const avatarField = element("div", "s-field");
-	const avatarLabel = element("label", null, "Space avatar");
-	const avatarRow = element("div", "s-row");
-	const avatarPreview = element("div", "s-preview-av", space.initials);
-	avatarPreview.style.background = "hsl(210 45% 40%)";
-	avatarPreview.style.marginTop = "0";
-	if (space.avatarUrl) {
-		avatarPreview.style.backgroundImage = `url("${space.avatarUrl}")`;
-		avatarPreview.style.backgroundSize = "cover";
-		avatarPreview.textContent = "";
-	}
+	const name_field = element("div", "s-field");
+	const name_label = element("label", null, "Space name");
+	const name_input = element("input", "s-inp");
+	name_input.type = "text";
+	name_input.value = space.name;
+	name_field.append(name_label, name_input);
 
-	const avatarInput = element("input");
-	avatarInput.type = "file";
-	avatarInput.accept = "image/*";
-	avatarInput.hidden = true;
+	const raw_room = store.getRoom(space_id);
+	const topic_state = raw_room?.currentState?.getStateEvents?.("m.room.topic", "")?.getContent?.()?.topic ?? "";
 
-	const changeAvatarBtn = element("button", "button sm", "Change image…");
-	changeAvatarBtn.type = "button";
-	changeAvatarBtn.addEventListener("click", () => avatarInput.click());
+	const topic_field = element("div", "s-field");
+	const topic_label = element("label", null, "Topic");
+	const topic_input = element("textarea", "s-inp");
+	topic_input.rows = 2;
+	topic_input.value = topic_state;
+	topic_field.append(topic_label, topic_input);
 
-	const removeAvatarBtn = element("button", "button sm", "Remove");
-	removeAvatarBtn.type = "button";
-	removeAvatarBtn.style.color = "#ff7a6b";
-	removeAvatarBtn.addEventListener("click", () => {
-		if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
-		avatarPreviewUrl = null;
-		avatarFile = null;
-		avatarRemoved = true;
-		avatarPreview.style.backgroundImage = "";
-		avatarPreview.textContent = space.initials;
-	});
-
-	avatarInput.addEventListener("change", () => {
-		if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
-		avatarPreviewUrl = null;
-		avatarFile = avatarInput.files?.[0] ?? null;
-		avatarRemoved = false;
-		if (avatarFile) {
-			avatarPreviewUrl = URL.createObjectURL(avatarFile);
-			avatarPreview.style.backgroundImage = `url("${avatarPreviewUrl}")`;
-			avatarPreview.style.backgroundSize = "cover";
-			avatarPreview.textContent = "";
-		}
-	});
-
-	avatarRow.append(avatarPreview, changeAvatarBtn, removeAvatarBtn, avatarInput);
-	avatarField.append(avatarLabel, avatarRow);
-
-	const nameField = element("div", "s-field");
-	const nameLabel = element("label", null, "Space name");
-	const nameInput = element("input", "s-inp");
-	nameInput.type = "text";
-	nameInput.value = space.name;
-	nameField.append(nameLabel, nameInput);
-
-	const rawRoom = store.getRoom(spaceId);
-	const topicState = rawRoom?.currentState?.getStateEvents?.("m.room.topic", "")?.getContent?.()?.topic ?? "";
-
-	const topicField = element("div", "s-field");
-	const topicLabel = element("label", null, "Topic");
-	const topicInput = element("textarea", "s-inp");
-	topicInput.rows = 2;
-	topicInput.value = topicState;
-	topicField.append(topicLabel, topicInput);
-
-	const publicRow = element("div", "s-row s-toggle-row");
-	publicRow.style.justifyContent = "space-between";
-	const publicInfo = element("div");
-	publicInfo.append(
-		element("div", null, "Public directory listing"),
-		element("div", "mono", "Visible in public space exploration")
-	);
-	publicInfo.lastChild.style.fontSize = "11.5px";
-	publicInfo.lastChild.style.color = "var(--text-dim)";
-	const publicToggle = element("input", "toggle-sw");
-	publicToggle.type = "checkbox";
+	const { row: public_row, input: public_toggle } = toggleField("Public directory listing", "Visible in public space exploration");
 	try {
-		client.getRoomDirectoryVisibility?.(spaceId).then((res) => {
-			if (res?.visibility === "public") publicToggle.checked = true;
+		client.getRoomDirectoryVisibility?.(space_id).then((res) => {
+			if (res?.visibility === "public") public_toggle.checked = true;
 		}).catch(() => {});
 	} catch {}
-	publicRow.append(publicInfo, publicToggle);
 
-	const sectionsField = element("div", "s-field");
-	sectionsField.append(element("label", null, "Sections"));
-	const sectionsNotice = element("div", "mono", "You need permission to manage sections of this space.");
-	const sectionsList = element("div", "section-room-list");
-	const newSectionButton = element("button", "button sm", "New section");
-	newSectionButton.type = "button";
-	const openSectionEditor = (sectionId) => {
-		openSectionDialog(client, spaceId, sectionId, {
+	const sections_field = element("div", "s-field");
+	sections_field.append(element("label", null, "Sections"));
+	const sections_notice = element("div", "mono", "You need permission to manage sections of this space.");
+	const sections_list = element("div", "section-room-list");
+	const new_section_button = element("button", "button sm", "New section");
+	new_section_button.type = "button";
+	const openSectionEditor = (section_id) => {
+		openSectionDialog(client, space_id, section_id, {
 			onUpdated: () => {
 				refreshSections();
-				onUpdated?.();
+				on_updated?.();
 			}
 		});
 	};
 	const refreshSections = () => {
-		const freshSpace = store.getSpace(spaceId);
-		const canManage = canManageSpaceSections(client, spaceId);
-		sectionsNotice.hidden = canManage;
-		newSectionButton.disabled = !canManage;
-		const namedSections = (freshSpace?.sections ?? []).filter((candidate) => candidate.name);
-		sectionsList.replaceChildren(...namedSections.map((section) => {
+		const fresh_space = store.getSpace(space_id);
+		const can_manage = canManageSpaceSections(client, space_id);
+		sections_notice.hidden = can_manage;
+		new_section_button.disabled = !can_manage;
+		const named_sections = (fresh_space?.sections ?? []).filter((candidate) => candidate.name);
+		sections_list.replaceChildren(...named_sections.map((section) => {
 			const row = element("div", "section-room-row");
-			const configureButton = element("button", "button sm", "Configure");
-			configureButton.type = "button";
-			configureButton.disabled = !canManage;
-			configureButton.addEventListener("click", () => openSectionEditor(section.id));
-			row.append(element("span", "section-room-name", section.name), configureButton);
+			const configure_button = element("button", "button sm", "Configure");
+			configure_button.type = "button";
+			configure_button.disabled = !can_manage;
+			configure_button.addEventListener("click", () => openSectionEditor(section.id));
+			row.append(element("span", "section-room-name", section.name), configure_button);
 			return row;
 		}));
-		if (namedSections.length === 0) sectionsList.append(element("div", "mono", "No sections yet."));
+		if (named_sections.length === 0) sections_list.append(element("div", "mono", "No sections yet."));
 	};
-	newSectionButton.addEventListener("click", () => openSectionEditor(null));
-	sectionsField.append(sectionsNotice, sectionsList, newSectionButton);
+	new_section_button.addEventListener("click", () => openSectionEditor(null));
+	sections_field.append(sections_notice, sections_list, new_section_button);
 	refreshSections();
 
-	const dangerZone = element("div", "danger-zone");
-	dangerZone.append(element("b", null, "Danger Zone"));
-	dangerZone.append(element("p", null, "Leaving this space will remove your access to it."));
+	const danger_zone = element("div", "danger-zone");
+	danger_zone.append(element("b", null, "Danger Zone"));
+	danger_zone.append(element("p", null, "Leaving this space will remove your access to it."));
 
-	const leaveBtn = element("button", "button sm danger", "Leave & forget space");
-	leaveBtn.type = "button";
-	leaveBtn.addEventListener("click", async () => {
-		if (!confirm(`Leave and forget space ${space.name}?`)) return;
+	const leave_btn = element("button", "button sm danger", "Leave & forget space");
+	leave_btn.type = "button";
+	leave_btn.addEventListener("click", async () => {
+		if (!await ConfirmDialog.open({ message: `Leave and forget space ${space.name}?`, confirm_label: "Leave space", danger: true }) || !dialog.open) return;
+		leave_btn.disabled = true;
 		try {
-			await client.leave(spaceId);
-			await client.forget(spaceId).catch(() => {});
+			await client.leave(space_id);
+			await client.forget(space_id).catch(() => {});
 			dialog.close();
-			onUpdated?.();
+			on_updated?.();
 		} catch (err) {
-			alert(`Failed: ${err?.message || err}`);
+			await NoticeDialog.open({ title: "Failed", message: err?.message || String(err) });
+			leave_btn.disabled = false;
 		}
 	});
-	dangerZone.append(leaveBtn);
+	danger_zone.append(leave_btn);
 
-	body.append(avatarField, nameField, topicField, publicRow, sectionsField, dangerZone);
+	body.append(avatar.field, name_field, topic_field, public_row, sections_field, danger_zone);
 
 	const foot = element("div", "settings-foot");
-	const cancelBtn = element("button", "button", "Cancel");
-	cancelBtn.type = "button";
-	cancelBtn.addEventListener("click", () => dialog.close());
+	const cancel_btn = element("button", "button", "Cancel");
+	cancel_btn.type = "button";
+	cancel_btn.addEventListener("click", () => dialog.close());
 
-	const saveBtn = element("button", "button media-cache-primary", "Save changes");
-	saveBtn.type = "button";
-	saveBtn.addEventListener("click", async () => {
-		saveBtn.disabled = true;
-		saveBtn.textContent = "Saving…";
+	const save_btn = element("button", "button media-cache-primary", "Save changes");
+	save_btn.type = "button";
+	save_btn.addEventListener("click", async () => {
+		save_btn.disabled = true;
+		save_btn.textContent = "Saving…";
 		try {
-			const newName = nameInput.value.trim();
-			const newTopic = topicInput.value.trim();
+			const new_name = name_input.value.trim();
+			const new_topic = topic_input.value.trim();
 
-			if (newName && newName !== space.name) {
-				await client.setRoomName(spaceId, newName);
+			if (new_name && new_name !== space.name) {
+				await client.setRoomName(space_id, new_name);
 			}
-			if (newTopic !== topicState) {
-				await client.setRoomTopic(spaceId, newTopic);
+			if (new_topic !== topic_state) {
+				await client.setRoomTopic(space_id, new_topic);
 			}
-			if (avatarFile && client?.uploadContent) {
-				const uploaded = await client.uploadContent(avatarFile);
+			if (avatar.file && client?.uploadContent) {
+				const uploaded = await client.uploadContent(avatar.file);
 				if (uploaded?.content_uri) {
-					await client.sendStateEvent(spaceId, "m.room.avatar", { url: uploaded.content_uri }, "");
+					await client.sendStateEvent(space_id, "m.room.avatar", { url: uploaded.content_uri }, "");
 				}
-			} else if (avatarRemoved) {
-				await client.sendStateEvent(spaceId, "m.room.avatar", {}, "").catch(() => {});
+			} else if (avatar.removed) {
+				await client.sendStateEvent(space_id, "m.room.avatar", {}, "").catch(() => {});
 			}
 			if (client.setRoomDirectoryVisibility) {
-				await client.setRoomDirectoryVisibility(spaceId, publicToggle.checked ? "public" : "private").catch(() => {});
+				await client.setRoomDirectoryVisibility(space_id, public_toggle.checked ? "public" : "private").catch(() => {});
 			}
 			dialog.close();
-			onUpdated?.();
+			on_updated?.();
 		} catch (err) {
-			saveBtn.disabled = false;
-			saveBtn.textContent = "Save changes";
-			alert(`Failed to save: ${err?.message || err}`);
+			save_btn.disabled = false;
+			save_btn.textContent = "Save changes";
+			await NoticeDialog.open({ title: "Failed to save", message: err?.message || String(err) });
 		}
 	});
 
-	foot.append(cancelBtn, saveBtn);
+	foot.append(cancel_btn, save_btn);
 	dialog.append(head, body, foot);
 	showDialog(dialog);
 };

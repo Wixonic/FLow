@@ -1,4 +1,4 @@
-import { getIcon } from "../../../../scripts/lib/icon.js";
+import { applyIcon } from "../../../../scripts/lib/icon.js";
 import { store } from "../../../../scripts/matrix/store.js";
 
 import { avatarFallback, userAvatar } from "./user.js";
@@ -16,9 +16,7 @@ const platformMark = () => {
 	mark.setAttribute("role", "img");
 	mark.setAttribute("aria-label", "Mirrored from Discord");
 	mark.setAttribute("tooltip", "Mirrored from Discord");
-	// Set unconditionally: the mark joins the icon only once the base
-	// glyph arrives, which may be after the Discord icon resolved.
-	getIcon("discord").then((svg) => { mark.innerHTML = svg; });
+	void applyIcon(mark, "discord");
 	return mark;
 };
 
@@ -36,12 +34,11 @@ export const roomIcon = (room) => {
 	}
 	const base = element("span", "room-icon-base");
 	const mark = room.bridged ? platformMark() : null;
-	if (mark) icon.classList.add("has-platform");
-	getIcon(genericRoomIconName(room)).then((svg) => {
-		if (!icon.isConnected) return;
-		base.innerHTML = svg;
-		icon.replaceChildren(base, ...(mark ? [mark] : []));
-	});
 	icon.append(base);
+	if (mark) {
+		icon.classList.add("has-platform");
+		icon.append(mark);
+	}
+	void applyIcon(base, genericRoomIconName(room));
 	return icon;
 };

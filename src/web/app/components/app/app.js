@@ -1,4 +1,4 @@
-import { getIcon } from "../../scripts/lib/icon.js";
+import { applyIcon } from "../../scripts/lib/icon.js";
 import { mediaCache } from "../../scripts/lib/media-cache.js";
 import { closeAllDrawers, setRoomsToggleIcon, syncDrawerBackdrop, syncMembersToggleExpanded } from "../../scripts/lib/drawers.js";
 import { store, uiState } from "../../scripts/matrix/store.js";
@@ -13,30 +13,30 @@ import { RoomDirectoryDialog } from "../../scripts/lib/room-directory.js";
 import { selectRoom } from "./views/shared/room-list.js";
 import { renderSpace } from "./views/space/space.js";
 
-let currentCleanup = null;
+let current_cleanup = null;
 
 const showView = async (render) => {
-	currentCleanup?.();
-	currentCleanup = null;
+	current_cleanup?.();
+	current_cleanup = null;
 
 	const response = await render();
 	if (response?.title) {
 		const location = document.querySelector("header.titlebar .location");
 		if (location) location.textContent = response.title;
 	}
-	currentCleanup = response?.cleanup ?? null;
+	current_cleanup = response?.cleanup ?? null;
 };
 
-export const renderApp = (container, { client, session, onLogout, onSwitchAccount, onAddAccount, accounts } = {}) => {
+export const renderApp = (container, { client, session, onLogout: on_logout, onSwitchAccount: on_switch_account, onAddAccount: on_add_account, accounts } = {}) => {
 	// The shell markup ships inert so nothing behind the auth screen is tabbable or announced; the auth overlay is gone by the time we render.
 	for (const child of container.children) { child.inert = false; child.removeAttribute("inert"); }
 	const main = container.querySelector("main");
-	const spacesContainer = container.querySelector(".sidebar .spaces");
-	const directMessagesButton = container.querySelector("#direct-messages");
-	const settingsButton = container.querySelector("#settings");
+	const spaces_container = container.querySelector(".sidebar .spaces");
+	const direct_messages_button = container.querySelector("#direct-messages");
+	const settings_button = container.querySelector("#settings");
 
 	container.querySelectorAll("[data-icon]").forEach((element) => {
-		getIcon(element.dataset.icon).then((svg) => { element.innerHTML = svg; });
+		void applyIcon(element, element.dataset.icon);
 	});
 
 	// Start /sync now: the shell renders immediately in its syncing
@@ -44,9 +44,9 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 	// room list and this bar as soon as the first sync lands.
 	store.start(client);
 
-	const selfId = session?.userId ?? store.selfId ?? "";
-	let youPanel = null;
-	startPresence({ userId: selfId });
+	const self_id = session?.userId ?? store.selfId ?? "";
+	let you_panel = null;
+	startPresence({ userId: self_id });
 
 	const host = (() => {
 		try {
@@ -57,49 +57,49 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 	})();
 
 	const updateSelfBar = () => {
-		const self = store.getUserView(null, selfId);
-		const localpart = selfId.replace(/^@/, "").split(":")[0];
-		const presenceState = getPresenceState();
+		const self = store.getUserView(null, self_id);
+		const localpart = self_id.replace(/^@/, "").split(":")[0];
+		const presence_state = getPresenceState();
 
-		const selfAvatar = container.querySelector("#self-avatar");
-		if (selfAvatar) {
-			selfAvatar.innerHTML = "";
+		const self_avatar = container.querySelector("#self-avatar");
+		if (self_avatar) {
+			self_avatar.replaceChildren();
 			// Coloured background only behind the initials (see user.js).
-			const initialsBackground = `hsl(${hueOf(selfId)} 45% 40%)`;
-			selfAvatar.style.background = "";
-			selfAvatar.textContent = initialsOf(self?.name, selfId) || (localpart[0] ?? "?").toUpperCase();
+			const initials_background = `hsl(${hueOf(self_id)} 45% 40%)`;
+			self_avatar.style.background = "";
+			self_avatar.textContent = initialsOf(self?.name, self_id) || (localpart[0] ?? "?").toUpperCase();
 			if (self?.avatarUrl) {
-				selfAvatar.textContent = "";
+				self_avatar.textContent = "";
 				const img = document.createElement("img");
 				void mediaCache.bindAnimatedImage(img, self.avatarUrl, { kind: "avatar" }, { kind: "avatar" });
 				img.alt = "";
 				img.addEventListener("error", () => {
 					img.remove();
-					selfAvatar.style.background = initialsBackground;
-					selfAvatar.textContent = initialsOf(self?.name, selfId) || (localpart[0] ?? "?").toUpperCase();
+					self_avatar.style.background = initials_background;
+					self_avatar.textContent = initialsOf(self?.name, self_id) || (localpart[0] ?? "?").toUpperCase();
 				});
-				selfAvatar.append(img);
+				self_avatar.append(img);
 			} else {
-				selfAvatar.style.background = initialsBackground;
+				self_avatar.style.background = initials_background;
 			}
 		}
 
-		const selfName = container.querySelector("#self-name");
-		if (selfName) selfName.textContent = self?.name ?? localpart;
+		const self_name = container.querySelector("#self-name");
+		if (self_name) self_name.textContent = self?.name ?? localpart;
 
-		const selfStatus = container.querySelector("#self-status");
-		if (selfStatus) selfStatus.textContent = presenceState.label;
+		const self_status = container.querySelector("#self-status");
+		if (self_status) self_status.textContent = presence_state.label;
 
-		const youTrigger = container.querySelector("#you-trigger");
-		if (youTrigger) youTrigger.setAttribute("aria-label", `Profile: ${self?.name ?? localpart}`);
-		youPanel?.update(self);
+		const you_trigger = container.querySelector("#you-trigger");
+		if (you_trigger) you_trigger.setAttribute("aria-label", `Profile: ${self?.name ?? localpart}`);
+		you_panel?.update(self);
 
-		const selfPresence = container.querySelector("#self-presence");
-		if (selfPresence) {
-			const presence_indicator_element = presenceIcon(presenceState.dot);
+		const self_presence = container.querySelector("#self-presence");
+		if (self_presence) {
+			const presence_indicator_element = presenceIcon(presence_state.dot);
 			presence_indicator_element.id = "self-presence";
-			if (presence_indicator_element.classList.contains("online") && !presenceState.afk) presence_indicator_element.classList.add("calm-pulse");
-			selfPresence.replaceWith(presence_indicator_element);
+			if (presence_indicator_element.classList.contains("online") && !presence_state.afk) presence_indicator_element.classList.add("calm-pulse");
+			self_presence.replaceWith(presence_indicator_element);
 		}
 	};
 
@@ -109,37 +109,37 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 	// every server reports as not-FLow, which is the honest answer).
 	// A FLow server shows nothing extra; a non-FLow server gets the
 	// usual tooltip saying some FLow features will not be available.
-	let serverIsFlow = false;
-	let probeDone = false;
+	let server_is_flow = false;
+	let probe_done = false;
 	let disposed = false;
 
 	const updateConnectionState = () => {
 		const state = container.querySelector("#connection-state");
-		const hostEl = container.querySelector("#server-host");
+		const host_el = container.querySelector("#server-host");
 		const logo = container.querySelector("#server-logo");
 		const pop = container.querySelector("#disconnect-pop");
-		const discHost = container.querySelector("#disconnect-host");
-		if (hostEl) hostEl.textContent = host;
-		if (discHost) discHost.textContent = host;
+		const disc_host = container.querySelector("#disconnect-host");
+		if (host_el) host_el.textContent = host;
+		if (disc_host) disc_host.textContent = host;
 
 		const disconnected = store.syncState === "ERROR" || store.syncState === "RECONNECTING";
 		state?.classList.toggle("disconnected", disconnected);
 		if (pop) pop.hidden = true; // CSS shows it on hover/focus while disconnected
 
-		const notFlow = probeDone && !serverIsFlow && !disconnected;
+		const not_flow = probe_done && !server_is_flow && !disconnected;
 		if (logo) {
-			logo.classList.toggle("flow", serverIsFlow && !disconnected);
-			logo.classList.toggle("notflow", notFlow);
+			logo.classList.toggle("flow", server_is_flow && !disconnected);
+			logo.classList.toggle("notflow", not_flow);
 			// Usual tooltip popup (scripts/lib/tooltip.js), bottom
 			// oriented in the markup; no tooltip on a FLow server.
-			if (notFlow) logo.setAttribute("tooltip", "Some FLow features unavailable");
+			if (not_flow) logo.setAttribute("tooltip", "Some FLow features unavailable");
 			else logo.removeAttribute("tooltip");
 		}
 	};
 
 	void (async () => {
 		if (!session?.baseUrl) {
-			probeDone = true;
+			probe_done = true;
 			setFlowServerSupported(false);
 			updateConnectionState();
 			return;
@@ -149,20 +149,20 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 			const timer = setTimeout(() => controller.abort(), 4000);
 			const response = await fetch(new URL("/_flow/v1/info", session.baseUrl), { signal: controller.signal });
 			clearTimeout(timer);
-			serverIsFlow = response.ok;
+			server_is_flow = response.ok;
 		} catch {
-			serverIsFlow = false;
+			server_is_flow = false;
 		}
-		probeDone = true;
+		probe_done = true;
 		if (!disposed) {
-			setFlowServerSupported(serverIsFlow);
+			setFlowServerSupported(server_is_flow);
 			updateConnectionState();
 		}
 	})();
 
-	let railSignature = "";
+	let rail_signature = "";
 	const renderRail = () => {
-		if (!spacesContainer) return;
+		if (!spaces_container) return;
 		// Skip identical rebuilds: structure events fire on every
 		// sync, and recreating the space buttons flashed their icons.
 		const signature = JSON.stringify([
@@ -170,10 +170,10 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 			uiState.spaceId,
 			store.getSpaces().map((space) => [space.id, space.name, space.avatarUrl ?? "", space.initials]),
 		]);
-		if (signature === railSignature && spacesContainer.children.length > 0) return;
-		railSignature = signature;
-		spacesContainer.innerHTML = "";
-		directMessagesButton?.classList.toggle("selected", uiState.view === "dm");
+		if (signature === rail_signature && spaces_container.children.length > 0) return;
+		rail_signature = signature;
+		spaces_container.replaceChildren();
+		direct_messages_button?.classList.toggle("selected", uiState.view === "dm");
 
 		for (const space of store.getSpaces()) {
 			const button = document.createElement("button");
@@ -203,7 +203,7 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 				await showView(() => renderSpace(main, space.id));
 				renderRail();
 			});
-			spacesContainer.append(button);
+			spaces_container.append(button);
 		}
 	};
 
@@ -211,11 +211,11 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 		await showView(() => renderDirectMessages(main));
 		renderRail();
 	};
-	directMessagesButton?.addEventListener("click", handleDirectMessagesClick);
+	direct_messages_button?.addEventListener("click", handleDirectMessagesClick);
 
 	// Mobile rooms drawer (titlebar toggle, phone only): mutually
 	// exclusive with the members drawer, closes on backdrop/Escape.
-	const roomsToggle = container.querySelector("#rooms-toggle");
+	const rooms_toggle = container.querySelector("#rooms-toggle");
 	const handleRoomsToggle = () => {
 		const rooms = container.querySelector(".rooms");
 		if (!rooms) return;
@@ -233,25 +233,25 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 			closeAllDrawers(container);
 		}
 	};
-	const drawerBackdrop = container.querySelector(".drawer-backdrop");
-	roomsToggle?.addEventListener("click", handleRoomsToggle);
-	drawerBackdrop?.addEventListener("click", handleDrawerBackdrop);
+	const drawer_backdrop = container.querySelector(".drawer-backdrop");
+	rooms_toggle?.addEventListener("click", handleRoomsToggle);
+	drawer_backdrop?.addEventListener("click", handleDrawerBackdrop);
 	document.addEventListener("keydown", handleDrawerEscape);
 
-	const createSpaceButton = container.querySelector("#create-space");
-	const exploreRoomsButton = container.querySelector("#explore-rooms");
+	const create_space_button = container.querySelector("#create-space");
+	const explore_rooms_button = container.querySelector("#explore-rooms");
 
-	createSpaceButton?.addEventListener("click", () => {
-		openCreateSpaceDialog(client, async (spaceId) => {
-			await showView(() => renderSpace(main, spaceId));
+	create_space_button?.addEventListener("click", () => {
+		openCreateSpaceDialog(client, async (space_id) => {
+			await showView(() => renderSpace(main, space_id));
 			renderRail();
 		});
 	});
-	const spaceContaining = (roomId) => store.getSpaces().find((space) => space.sections.some((section) => section.rooms.includes(roomId)));
+	const spaceContaining = (room_id) => store.getSpaces().find((space) => space.sections.some((section) => section.rooms.includes(room_id)));
 
 	// Joining resolves before the sync that delivers the room.
-	const waitForRoom = (roomId) => new Promise((resolve) => {
-		const joined = () => client.getRoom(roomId)?.getMyMembership() === "join";
+	const waitForRoom = (room_id) => new Promise((resolve) => {
+		const joined = () => client.getRoom(room_id)?.getMyMembership() === "join";
 		if (joined()) return resolve();
 
 		const finish = () => {
@@ -265,14 +265,14 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 		const timer = setTimeout(finish, 10_000);
 	});
 
-	exploreRoomsButton?.addEventListener("click", () => {
+	explore_rooms_button?.addEventListener("click", () => {
 		new RoomDirectoryDialog(client, {
-			onJoined: async (roomId, { isSpace }) => {
-				await waitForRoom(roomId);
-				const spaceId = isSpace ? roomId : spaceContaining(roomId)?.id;
-				if (spaceId) await showView(() => renderSpace(main, spaceId));
+			onJoined: async (room_id, { isSpace: is_space }) => {
+				await waitForRoom(room_id);
+				const space_id = is_space ? room_id : spaceContaining(room_id)?.id;
+				if (space_id) await showView(() => renderSpace(main, space_id));
 				renderRail();
-				if (!isSpace) selectRoom(main, roomId);
+				if (!is_space) selectRoom(main, room_id);
 			}
 		}).open();
 	});
@@ -286,27 +286,27 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 		if (!space) return false;
 		// An empty space must not strand the app on "No rooms yet"
 		// when DMs exist: the DM list is the landing view.
-		const roomCount = space.sections.reduce((total, section) => total + section.rooms.length, 0);
-		return roomCount > 0 || store.getDirectMessages().length === 0;
+		const room_count = space.sections.reduce((total, section) => total + section.rooms.length, 0);
+		return room_count > 0 || store.getDirectMessages().length === 0;
 	};
 
-	let refreshingView = false;
+	let refreshing_view = false;
 	const refreshView = async () => {
-		if (refreshingView) return;
-		refreshingView = true;
+		if (refreshing_view) return;
+		refreshing_view = true;
 		try {
 			// Fall back to the DM list when the current space is gone
 			// or empty and DMs are available (default landing).
 			if (uiState.view !== "dm") {
 				const space = uiState.spaceId !== null ? store.getSpace(uiState.spaceId) : null;
-				const roomCount = space ? space.sections.reduce((total, section) => total + section.rooms.length, 0) : 0;
-				if ((!space || roomCount === 0) && store.getDirectMessages().length > 0) uiState.view = "dm";
+				const room_count = space ? space.sections.reduce((total, section) => total + section.rooms.length, 0) : 0;
+				if ((!space || room_count === 0) && store.getDirectMessages().length > 0) uiState.view = "dm";
 			}
 			if (uiState.view === "dm") await showView(() => renderDirectMessages(main));
 			else await showView(() => renderSpace(main, store.getSpace(uiState.spaceId)?.id));
 			renderRail();
 		} finally {
-			refreshingView = false;
+			refreshing_view = false;
 		}
 	};
 
@@ -320,31 +320,31 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 			updateSelfBar();
 			renderRail();
 			if (store.ready && !selectionValid()) void refreshView();
-		} else if (descriptor.type === "user" && descriptor.userId === selfId) {
+		} else if (descriptor.type === "user" && descriptor.userId === self_id) {
 			updateSelfBar();
 		}
 	});
 
-	const handleLogoutClick = () => onLogout?.(client);
+	const handleLogoutClick = () => on_logout?.(client);
 
 	// Log out lives in the settings panel, not the you-bar toolbar.
 	const handleSettingsClick = () => void openSettings(mediaCache, { client, session, onLogout: handleLogoutClick });
-	settingsButton?.addEventListener("click", handleSettingsClick);
+	settings_button?.addEventListener("click", handleSettingsClick);
 
 	// Profile popover actions (see profile-popover.js).
 	const handleOpenDm = async (event) => {
-		const { userId, roomId } = event.detail ?? {};
-		if (!userId && !roomId) return;
-		let target = roomId;
+		const { userId: user_id, roomId: room_id } = event.detail ?? {};
+		if (!user_id && !room_id) return;
+		let target = room_id;
 		try {
-			if (!target && client && userId) {
-				const created = await client.createRoom({ invite: [userId], is_direct: true });
+			if (!target && client && user_id) {
+				const created = await client.createRoom({ invite: [user_id], is_direct: true });
 				target = created?.room_id ?? null;
 				if (target) {
 					const current = client.getAccountData?.("m.direct")?.getContent?.() ?? {};
-					const rooms = Array.isArray(current[userId]) ? current[userId] : [];
+					const rooms = Array.isArray(current[user_id]) ? current[user_id] : [];
 					if (!rooms.includes(target)) {
-						await client.setAccountData("m.direct", { ...current, [userId]: [target, ...rooms] }).catch(() => {});
+						await client.setAccountData("m.direct", { ...current, [user_id]: [target, ...rooms] }).catch(() => {});
 					}
 				}
 			}
@@ -362,7 +362,7 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 	document.addEventListener("flow:open-dm", handleOpenDm);
 	document.addEventListener("flow:open-profile-settings", handleOpenProfileSettings);
 
-	youPanel = setupYouPanel({ container, selfId, accounts, onSwitchAccount, onAddAccount });
+	you_panel = setupYouPanel({ container, selfId: self_id, accounts, onSwitchAccount: on_switch_account, onAddAccount: on_add_account });
 
 	updateSelfBar();
 	updateConnectionState();
@@ -371,20 +371,20 @@ export const renderApp = (container, { client, session, onLogout, onSwitchAccoun
 
 	return () => {
 		disposed = true;
-		youPanel?.destroy();
-		youPanel = null;
+		you_panel?.destroy();
+		you_panel = null;
 		stopPresence();
 		document.removeEventListener("flow:open-dm", handleOpenDm);
 		document.removeEventListener("flow:open-profile-settings", handleOpenProfileSettings);
-		roomsToggle?.removeEventListener("click", handleRoomsToggle);
-		drawerBackdrop?.removeEventListener("click", handleDrawerBackdrop);
+		rooms_toggle?.removeEventListener("click", handleRoomsToggle);
+		drawer_backdrop?.removeEventListener("click", handleDrawerBackdrop);
 		document.removeEventListener("keydown", handleDrawerEscape);
 		unsubscribe();
-		directMessagesButton?.removeEventListener("click", handleDirectMessagesClick);
-		settingsButton?.removeEventListener("click", handleSettingsClick);
-		createSpaceButton?.replaceWith(createSpaceButton.cloneNode(true));
-		exploreRoomsButton?.replaceWith(exploreRoomsButton.cloneNode(true));
-		currentCleanup?.();
-		currentCleanup = null;
+		direct_messages_button?.removeEventListener("click", handleDirectMessagesClick);
+		settings_button?.removeEventListener("click", handleSettingsClick);
+		create_space_button?.replaceWith(create_space_button.cloneNode(true));
+		explore_rooms_button?.replaceWith(explore_rooms_button.cloneNode(true));
+		current_cleanup?.();
+		current_cleanup = null;
 	};
 };

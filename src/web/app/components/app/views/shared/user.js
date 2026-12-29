@@ -1,6 +1,6 @@
 import { initialsOf } from "../../../../scripts/matrix/mapping.js";
 import { mediaCache } from "../../../../scripts/lib/media-cache.js";
-import { getIcon } from "../../../../scripts/lib/icon.js";
+import { applyIcon } from "../../../../scripts/lib/icon.js";
 
 export { initialsOf };
 
@@ -24,19 +24,19 @@ export const avatarFallback = (user) => {
 	// The coloured background is only for the initials fallback: with a
 	// real avatar image it stays transparent (the image may itself have
 	// transparency) and only reappears if the image fails to load.
-	const initialsBackground = `hsl(${hueOf(user.id)} 45% 40%)`;
+	const initials_background = `hsl(${hueOf(user.id)} 45% 40%)`;
 	if (user.avatarUrl) {
 		const img = document.createElement("img");
 		img.alt = "";
 		img.loading = "lazy";
 		img.addEventListener("error", () => {
 			img.remove();
-			fallback.style.background = initialsBackground;
+			fallback.style.background = initials_background;
 		});
 		void mediaCache.bindAnimatedImage(img, user.avatarUrl, { kind: "avatar" }, { kind: "avatar" });
 		fallback.append(img);
 	} else {
-		fallback.style.background = initialsBackground;
+		fallback.style.background = initials_background;
 	}
 	return fallback;
 };
@@ -60,7 +60,7 @@ export const presenceIcon = (state) => {
 	presence_indicator_element.setAttribute("aria-hidden", "true");
 	const presence_icon_name = PRESENCE_ICON_BY_STATE[resolved_state_name];
 	if (presence_icon_name) {
-		void getIcon(presence_icon_name).then((icon_svg) => { if (presence_indicator_element.isConnected) presence_indicator_element.innerHTML = icon_svg; });
+		void applyIcon(presence_indicator_element, presence_icon_name);
 	}
 	return presence_indicator_element;
 };

@@ -6,9 +6,7 @@
 
 	<aside class="state" id="connection-state" data-tauri-drag-region>
 		<span class="server-logo unknown" id="server-logo" tooltip-orientation="bottom">
-			<span class="mark" aria-hidden="true">
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 4h14M5 12h10M5 4v16" /></svg>
-			</span>
+			<img class="mark" src="/app/assets/logo.svg" alt="">
 			<span class="sep">|</span>
 			<span class="host" id="server-host">flow.wixonic.fr</span>
 		</span>
@@ -75,10 +73,7 @@
 		<div class="yp-id"><b id="you-panel-name"></b><span id="you-panel-mxid"></span></div>
 	</div>
 	<div class="yp-actions">
-		<button type="button" class="yp-primary" id="you-edit-profile">
-			<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
-			Edit profile
-		</button>
+		<button type="button" class="yp-primary" id="you-edit-profile">Edit profile</button>
 	</div>
 	<div class="yp-bottom">
 		<button type="button" class="yp-row" id="you-presence-btn" aria-expanded="false">

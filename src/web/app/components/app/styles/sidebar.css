@@ -19,7 +19,7 @@
 
 	padding: 6px 0 70px;
 
-	z-index: 1;
+	z-index: var(--layer-base);
 }
 
 .flow-app .sidebar::-webkit-scrollbar {

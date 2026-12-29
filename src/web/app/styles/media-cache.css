@@ -342,14 +342,6 @@ dialog.media-cache-dialog::backdrop {
 	overscroll-behavior: contain;
 }
 
-.media-cache-dialog .settings-body[hidden],
-.media-cache-dialog .settings-tab-panel[hidden],
-.media-cache-dialog .storage-settings[hidden],
-.media-cache-dialog .s-foot-actions [hidden],
-.media-cache-dialog .settings-foot [hidden] {
-	display: none !important;
-}
-
 .media-cache-dialog .settings-profile,
 .media-cache-dialog .storage-settings {
 	display: flex;

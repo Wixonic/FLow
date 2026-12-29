@@ -13,7 +13,7 @@
 
 	overflow: clip;
 
-	z-index: 20;
+	z-index: var(--layer-popover);
 
 	animation: flow-pop-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.05) both;
 }

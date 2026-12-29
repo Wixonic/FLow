@@ -1,4 +1,5 @@
-import { getIcon } from "./icon.js";
+import { MEDIA_QUERIES } from "../config.js";
+import { applyIcon } from "./icon.js";
 
 // Mobile/tablet drawers: the rooms list (phone, toggled from the
 // titlebar) and the members panel (tablet/phone, toggled from the
@@ -12,7 +13,7 @@ export const setRoomsToggleIcon = (root, open) => {
 	const toggle = appRoot(root)?.querySelector("#rooms-toggle");
 	if (!toggle) return;
 	toggle.setAttribute("aria-expanded", String(open));
-	getIcon(open ? "x" : "list").then((svg) => { toggle.innerHTML = svg; });
+	void applyIcon(toggle, open ? "x" : "list");
 };
 
 export const syncDrawerBackdrop = (root) => {
@@ -24,9 +25,9 @@ export const syncDrawerBackdrop = (root) => {
 // Keep the header members button's aria-expanded in sync when drawers are
 // closed without going through the button itself (backdrop, Escape, rooms
 // drawer opening, room switch). Drawer modes only: on desktop the button
-// reflects the overlay collapse state instead, handled in room.js.
+// reflects the collapse state set by the room header.
 export const syncMembersToggleExpanded = (root) => {
-	if (!window.matchMedia("(max-width: 50rem)").matches) return;
+	if (!window.matchMedia(MEDIA_QUERIES.tablet_or_smaller).matches) return;
 	const open = root?.querySelector(".members")?.classList.contains("open") ?? false;
 	root?.querySelector(".header-members-button")?.setAttribute("aria-expanded", String(open));
 };

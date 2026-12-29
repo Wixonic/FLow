@@ -7,10 +7,9 @@ import { devicesSettingsSection } from "./devices-ui.js";
 import { emptyFlowProfile, fetchOwnFlowProfile, saveFlowProfile } from "./flow-profile.js";
 import { store } from "../matrix/store.js";
 import { element } from "./element.js";
+import { applyIcon } from "./icon.js";
 import { mediaCache } from "./media-cache.js";
 import { mxcToHttp } from "../matrix/mapping.js";
-
-const CLOSE_ICON = '<svg width="13" height="13" viewBox="0 0 256 256" aria-hidden="true"><line x1="200" y1="56" x2="56" y2="200" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/><line x1="200" y1="200" x2="56" y2="56" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="24"/></svg>';
 
 // Media is authenticated: it goes through the media cache, which sends the token.
 const loadMediaUrl = async (client, mxc, width, height) => {
@@ -25,23 +24,23 @@ const loadMediaUrl = async (client, mxc, width, height) => {
 
 const buildProfileSection = async (client, status, save) => {
 	const section = element("div", "settings-profile");
-	const userId = client?.getUserId?.() ?? store.selfId ?? "";
-	const self = store.getUserView(null, userId);
-	const flowRecord = await fetchOwnFlowProfile(client);
-	const record = flowRecord ?? emptyFlowProfile();
-	const localpart = userId.replace(/^@/, "").split(":")[0];
+	const user_id = client?.getUserId?.() ?? store.selfId ?? "";
+	const self = store.getUserView(null, user_id);
+	const flow_record = await fetchOwnFlowProfile(client);
+	const record = flow_record ?? emptyFlowProfile();
+	const localpart = user_id.replace(/^@/, "").split(":")[0];
 	const initial = (self?.name ?? localpart ?? "?").trim()[0]?.toUpperCase() ?? "?";
 
-	let currentAvatarMxc = self?.avatarUrl ?? null;
-	let currentBannerMxc = record.bannerMxc;
+	let current_avatar_mxc = self?.avatarUrl ?? null;
+	let current_banner_mxc = record.bannerMxc;
 
-	let fieldCounter = 0;
-	const sfield = (labelText, control) => {
+	let field_counter = 0;
+	const sfield = (label_text, control) => {
 		const wrapper = element("div", "s-field");
-		const label = element("label", null, labelText);
+		const label = element("label", null, label_text);
 		// Associate label and control so clicking the label focuses
 		// (or opens) the field.
-		if (control.id === undefined || control.id === "") control.id = `settings-field-${++fieldCounter}`;
+		if (control.id === undefined || control.id === "") control.id = `settings-field-${++field_counter}`;
 		label.htmlFor = control.id;
 		wrapper.append(label, control);
 		return wrapper;
@@ -49,173 +48,173 @@ const buildProfileSection = async (client, status, save) => {
 
 	// Live preview mini card (banner/gradient + avatar + name/bio).
 	const preview = element("div", "s-preview-mini");
-	const previewBanner = element("div", "s-preview-ban");
-	const previewIn = element("div", "s-preview-in");
-	const avatarPreview = element("div", "s-preview-av", initial);
-	const previewMeta = element("div", "s-preview-meta");
-	const colourPreview = element("div", "s-preview-name", self?.name ?? "Your name");
-	const bioPreview = element("div", "s-preview-bio");
-	previewMeta.append(colourPreview, bioPreview);
-	previewIn.append(avatarPreview, previewMeta);
-	preview.append(previewBanner, previewIn);
+	const preview_banner = element("div", "s-preview-ban");
+	const preview_in = element("div", "s-preview-in");
+	const avatar_preview = element("div", "s-preview-av", initial);
+	const preview_meta = element("div", "s-preview-meta");
+	const colour_preview = element("div", "s-preview-name", self?.name ?? "Your name");
+	const bio_preview = element("div", "s-preview-bio");
+	preview_meta.append(colour_preview, bio_preview);
+	preview_in.append(avatar_preview, preview_meta);
+	preview.append(preview_banner, preview_in);
 
 	// Display name.
-	const nameInput = element("input", "s-inp");
-	nameInput.type = "text";
-	nameInput.value = self?.name ?? "";
-	nameInput.maxLength = 256;
+	const name_input = element("input", "s-inp");
+	name_input.type = "text";
+	name_input.value = self?.name ?? "";
+	name_input.maxLength = 256;
 
 	// Avatar.
-	const avatarInput = element("input");
-	avatarInput.type = "file";
-	avatarInput.accept = "image/*";
-	let avatarFile = null;
-	let avatarPreviewUrl = null;
+	const avatar_input = element("input");
+	avatar_input.type = "file";
+	avatar_input.accept = "image/*";
+	let avatar_file = null;
+	let avatar_preview_url = null;
 
 	// Banner.
-	const bannerInput = element("input");
-	bannerInput.type = "file";
-	bannerInput.accept = "image/*";
-	let bannerFile = null;
-	let bannerPreviewUrl = null;
-	let bannerRemoved = false;
-	let bannerUrl = null;
-	let avatarUrl = null;
+	const banner_input = element("input");
+	banner_input.type = "file";
+	banner_input.accept = "image/*";
+	let banner_file = null;
+	let banner_preview_url = null;
+	let banner_removed = false;
+	let banner_url = null;
+	let avatar_url = null;
 
 	const renderAvatar = () => {
-		const url = avatarPreviewUrl ?? avatarUrl;
+		const url = avatar_preview_url ?? avatar_url;
 		if (url) {
-			avatarPreview.style.backgroundImage = `url("${url}")`;
-			avatarPreview.textContent = "";
+			avatar_preview.style.backgroundImage = `url("${url}")`;
+			avatar_preview.textContent = "";
 		} else {
-			avatarPreview.style.backgroundImage = "";
-			avatarPreview.textContent = (nameInput.value.trim() || self?.name || localpart || "?").trim()[0]?.toUpperCase() ?? "?";
+			avatar_preview.style.backgroundImage = "";
+			avatar_preview.textContent = (name_input.value.trim() || self?.name || localpart || "?").trim()[0]?.toUpperCase() ?? "?";
 		}
 	};
 
 	const renderBanner = () => {
-		const url = bannerPreviewUrl ?? (bannerRemoved ? null : bannerUrl);
+		const url = banner_preview_url ?? (banner_removed ? null : banner_url);
 		if (url) {
-			previewBanner.style.background = "#000";
-			previewBanner.style.backgroundImage = `url("${url}")`;
-			previewBanner.style.backgroundSize = "cover";
-			previewBanner.style.backgroundPosition = "center";
+			preview_banner.style.background = "#000";
+			preview_banner.style.backgroundImage = `url("${url}")`;
+			preview_banner.style.backgroundSize = "cover";
+			preview_banner.style.backgroundPosition = "center";
 		} else {
-			previewBanner.style.backgroundImage = `linear-gradient(100deg, ${gradientFrom.value}, ${gradientTo.value})`;
-			previewBanner.style.backgroundSize = "";
-			previewBanner.style.backgroundPosition = "";
+			preview_banner.style.backgroundImage = `linear-gradient(100deg, ${gradient_from.value}, ${gradient_to.value})`;
+			preview_banner.style.backgroundSize = "";
+			preview_banner.style.backgroundPosition = "";
 		}
 	};
 
-	avatarInput.addEventListener("change", () => {
-		if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl);
-		avatarPreviewUrl = null;
-		avatarFile = avatarInput.files?.[0] ?? null;
-		if (avatarFile) {
-			avatarPreviewUrl = URL.createObjectURL(avatarFile);
+	avatar_input.addEventListener("change", () => {
+		if (avatar_preview_url) URL.revokeObjectURL(avatar_preview_url);
+		avatar_preview_url = null;
+		avatar_file = avatar_input.files?.[0] ?? null;
+		if (avatar_file) {
+			avatar_preview_url = URL.createObjectURL(avatar_file);
 		}
 		renderAvatar();
 	});
 
-	bannerInput.addEventListener("change", () => {
-		if (bannerPreviewUrl) URL.revokeObjectURL(bannerPreviewUrl);
-		bannerPreviewUrl = null;
-		bannerFile = bannerInput.files?.[0] ?? null;
-		bannerRemoved = false;
-		if (bannerFile) {
-			bannerPreviewUrl = URL.createObjectURL(bannerFile);
+	banner_input.addEventListener("change", () => {
+		if (banner_preview_url) URL.revokeObjectURL(banner_preview_url);
+		banner_preview_url = null;
+		banner_file = banner_input.files?.[0] ?? null;
+		banner_removed = false;
+		if (banner_file) {
+			banner_preview_url = URL.createObjectURL(banner_file);
 		}
 		renderBanner();
 	});
 
-	const removeBanner = element("button", "button s-remove-banner", "Remove banner");
-	removeBanner.type = "button";
-	removeBanner.addEventListener("click", () => {
-		if (bannerPreviewUrl) URL.revokeObjectURL(bannerPreviewUrl);
-		bannerPreviewUrl = null;
-		bannerFile = null;
-		bannerUrl = null;
-		bannerInput.value = "";
-		bannerRemoved = true;
+	const remove_banner = element("button", "button s-remove-banner", "Remove banner");
+	remove_banner.type = "button";
+	remove_banner.addEventListener("click", () => {
+		if (banner_preview_url) URL.revokeObjectURL(banner_preview_url);
+		banner_preview_url = null;
+		banner_file = null;
+		banner_url = null;
+		banner_input.value = "";
+		banner_removed = true;
 		renderBanner();
 	});
 
 	// Name colour.
-	const useColour = element("input", "toggle-sw");
-	useColour.type = "checkbox";
-	useColour.checked = record.nameColour !== null;
-	useColour.setAttribute("aria-label", "Use a custom name colour");
-	const colourInput = element("input", "swatch settings-colour-input");
-	colourInput.type = "color";
-	colourInput.value = record.nameColour ?? "#7dd3fc";
-	const colourHex = element("span", "mono s-hex", colourInput.value);
+	const use_colour = element("input", "toggle-sw");
+	use_colour.type = "checkbox";
+	use_colour.checked = record.nameColour !== null;
+	use_colour.setAttribute("aria-label", "Use a custom name colour");
+	const colour_input = element("input", "swatch settings-colour-input");
+	colour_input.type = "color";
+	colour_input.value = record.nameColour ?? "#7dd3fc";
+	const colour_hex = element("span", "mono s-hex", colour_input.value);
 
 	// Gradient (two profile colours).
-	const useGradient = element("input", "toggle-sw");
-	useGradient.type = "checkbox";
-	useGradient.checked = record.gradient !== null;
-	useGradient.setAttribute("aria-label", "Use a profile gradient");
-	const gradientFrom = element("input", "swatch settings-colour-input");
-	gradientFrom.type = "color";
-	gradientFrom.value = record.gradient?.[0] ?? "#1e3a5f";
-	const gradientTo = element("input", "swatch settings-colour-input");
-	gradientTo.type = "color";
-	gradientTo.value = record.gradient?.[1] ?? "#115e59";
+	const use_gradient = element("input", "toggle-sw");
+	use_gradient.type = "checkbox";
+	use_gradient.checked = record.gradient !== null;
+	use_gradient.setAttribute("aria-label", "Use a profile gradient");
+	const gradient_from = element("input", "swatch settings-colour-input");
+	gradient_from.type = "color";
+	gradient_from.value = record.gradient?.[0] ?? "#1e3a5f";
+	const gradient_to = element("input", "swatch settings-colour-input");
+	gradient_to.type = "color";
+	gradient_to.value = record.gradient?.[1] ?? "#115e59";
 
 	const syncName = () => {
-		const name = nameInput.value.trim() || self?.name || "Your name";
-		colourPreview.textContent = name;
-		colourPreview.style.color = useColour.checked ? colourInput.value : "";
-		colourHex.textContent = colourInput.value;
+		const name = name_input.value.trim() || self?.name || "Your name";
+		colour_preview.textContent = name;
+		colour_preview.style.color = use_colour.checked ? colour_input.value : "";
+		colour_hex.textContent = colour_input.value;
 		renderAvatar();
 	};
 	const syncBio = () => {
-		const bio = bioInput.value.trim();
-		bioPreview.textContent = bio || (localpart ? `@${localpart}` : "FLow user");
+		const bio = bio_input.value.trim();
+		bio_preview.textContent = bio || (localpart ? `@${localpart}` : "FLow user");
 	};
-	nameInput.addEventListener("input", syncName);
-	colourInput.addEventListener("input", syncName);
-	useColour.addEventListener("change", syncName);
-	gradientFrom.addEventListener("input", renderBanner);
-	gradientTo.addEventListener("input", renderBanner);
-	useGradient.addEventListener("change", renderBanner);
+	name_input.addEventListener("input", syncName);
+	colour_input.addEventListener("input", syncName);
+	use_colour.addEventListener("change", syncName);
+	gradient_from.addEventListener("input", renderBanner);
+	gradient_to.addEventListener("input", renderBanner);
+	use_gradient.addEventListener("change", renderBanner);
 
-	const colourRow = element("div", "s-row");
-	colourRow.append(colourInput, colourHex, useColour);
+	const colour_row = element("div", "s-row");
+	colour_row.append(colour_input, colour_hex, use_colour);
 
-	const gradientRow = element("div", "s-row");
-	gradientRow.append(gradientFrom, gradientTo, useGradient);
+	const gradient_row = element("div", "s-row");
+	gradient_row.append(gradient_from, gradient_to, use_gradient);
 
 	// Bio.
-	const bioInput = element("textarea", "s-inp");
-	bioInput.rows = 2;
-	bioInput.maxLength = 160;
-	bioInput.value = record.bio;
-	bioInput.placeholder = "Short bio shown on your profile";
-	const bioCount = element("span", "s-count mono", `${bioInput.value.length}/160`);
-	bioInput.addEventListener("input", () => { bioCount.textContent = `${bioInput.value.length}/160`; syncBio(); });
-	const bioField = sfield("Short bio", bioInput);
-	bioField.append(bioCount);
+	const bio_input = element("textarea", "s-inp");
+	bio_input.rows = 2;
+	bio_input.maxLength = 160;
+	bio_input.value = record.bio;
+	bio_input.placeholder = "Short bio shown on your profile";
+	const bio_count = element("span", "s-count mono", `${bio_input.value.length}/160`);
+	bio_input.addEventListener("input", () => { bio_count.textContent = `${bio_input.value.length}/160`; syncBio(); });
+	const bio_field = sfield("Short bio", bio_input);
+	bio_field.append(bio_count);
 
 	// Website.
-	const websiteInput = element("input", "s-inp");
-	websiteInput.type = "url";
-	websiteInput.placeholder = "https://your-website.example";
-	websiteInput.value = record.website ?? "";
+	const website_input = element("input", "s-inp");
+	website_input.type = "url";
+	website_input.placeholder = "https://your-website.example";
+	website_input.value = record.website ?? "";
 
 	// About.
-	const aboutInput = element("textarea", "s-inp");
-	aboutInput.rows = 4;
-	aboutInput.maxLength = 2000;
-	aboutInput.value = record.about;
-	aboutInput.placeholder = "Markdown subset: paragraphs, lists, **bold**, *italic*, `code`, links";
+	const about_input = element("textarea", "s-inp");
+	about_input.rows = 4;
+	about_input.maxLength = 2000;
+	about_input.value = record.about;
+	about_input.placeholder = "Markdown subset: paragraphs, lists, **bold**, *italic*, `code`, links";
 
 	// Public page.
-	const publicToggle = element("input", "toggle-sw");
-	publicToggle.type = "checkbox";
-	publicToggle.checked = record.publicPage;
-	const publicRow = element("div", "s-row s-toggle-row");
-	publicRow.append(element("span", null, "Public page (anyone with the link can view it)"), publicToggle);
+	const public_toggle = element("input", "toggle-sw");
+	public_toggle.type = "checkbox";
+	public_toggle.checked = record.publicPage;
+	const public_row = element("div", "s-row s-toggle-row");
+	public_row.append(element("span", null, "Public page (anyone with the link can view it)"), public_toggle);
 
 	save.addEventListener("click", async () => {
 		status.textContent = "Saving…";
@@ -225,52 +224,52 @@ const buildProfileSection = async (client, status, save) => {
 		try {
 			if (!client) throw new Error("Not connected");
 
-			const website = websiteInput.value.trim();
+			const website = website_input.value.trim();
 			if (website !== "" && !/^https?:\/\//i.test(website)) throw new Error("Website must start with http:// or https://");
 
 			// Standard Matrix profile first, on its own: it must not
 			// fail just because the FLow profile endpoint is absent.
 			try {
-				let avatarMxc = currentAvatarMxc;
-				if (avatarFile) {
-					({ content_uri: avatarMxc } = await client.uploadContent(avatarFile));
-					avatarFile = null;
-					avatarInput.value = "";
+				let avatar_mxc = current_avatar_mxc;
+				if (avatar_file) {
+					({ content_uri: avatar_mxc } = await client.uploadContent(avatar_file));
+					avatar_file = null;
+					avatar_input.value = "";
 				}
 
-				const displayName = nameInput.value.trim();
-				if (displayName && displayName !== self?.name) {
-					await client.setDisplayName?.(displayName);
+				const display_name = name_input.value.trim();
+				if (display_name && display_name !== self?.name) {
+					await client.setDisplayName?.(display_name);
 					done.push("display name");
 				}
-				if (avatarMxc !== currentAvatarMxc && avatarMxc) {
-					await client.setAvatarUrl?.(avatarMxc);
+				if (avatar_mxc !== current_avatar_mxc && avatar_mxc) {
+					await client.setAvatarUrl?.(avatar_mxc);
 					done.push("avatar");
 				}
-				currentAvatarMxc = avatarMxc;
+				current_avatar_mxc = avatar_mxc;
 			} catch (error) {
 				failed.push(`Matrix profile: ${error?.message ?? error}`);
 			}
 
-			if (flowRecord) try {
-				let bannerMxc = bannerRemoved ? null : currentBannerMxc;
-				if (bannerFile) {
-					({ content_uri: bannerMxc } = await client.uploadContent(bannerFile));
-					bannerFile = null;
-					bannerInput.value = "";
+			if (flow_record) try {
+				let banner_mxc = banner_removed ? null : current_banner_mxc;
+				if (banner_file) {
+					({ content_uri: banner_mxc } = await client.uploadContent(banner_file));
+					banner_file = null;
+					banner_input.value = "";
 				}
 
 				await saveFlowProfile(client, {
-					nameColour: useColour.checked ? colourInput.value : null,
-					gradient: useGradient.checked ? [gradientFrom.value, gradientTo.value] : null,
-					bannerMxc,
-					bio: bioInput.value,
+					nameColour: use_colour.checked ? colour_input.value : null,
+					gradient: use_gradient.checked ? [gradient_from.value, gradient_to.value] : null,
+					bannerMxc: banner_mxc,
+					bio: bio_input.value,
 					website: website || null,
-					about: aboutInput.value,
-					publicPage: publicToggle.checked
+					about: about_input.value,
+					publicPage: public_toggle.checked
 				});
-				currentBannerMxc = bannerMxc;
-				bannerRemoved = false;
+				current_banner_mxc = banner_mxc;
+				banner_removed = false;
 				done.push("FLow profile");
 			} catch (error) {
 				failed.push(`FLow profile: ${error?.message ?? error}`);
@@ -286,23 +285,23 @@ const buildProfileSection = async (client, status, save) => {
 		}
 	});
 
-	const colourField = element("div", "s-field");
-	colourField.append(element("label", null, "Name colour"), colourRow);
-	const gradientField = element("div", "s-field");
-	gradientField.append(element("label", null, "Profile gradient"), gradientRow);
+	const colour_field = element("div", "s-field");
+	colour_field.append(element("label", null, "Name colour"), colour_row);
+	const gradient_field = element("div", "s-field");
+	gradient_field.append(element("label", null, "Profile gradient"), gradient_row);
 
-	const bannerRow = element("div", "s-row s-file-row");
-	bannerRow.append(bannerInput, removeBanner);
+	const banner_row = element("div", "s-row s-file-row");
+	banner_row.append(banner_input, remove_banner);
 
-	const avatarField = sfield("Avatar", avatarInput);
-	const bannerField = sfield("Banner", bannerRow);
+	const avatar_field = sfield("Avatar", avatar_input);
+	const banner_field = sfield("Banner", banner_row);
 
-	const flowFields = [colourField, gradientField, bannerField, bioField, sfield("Website (quick link)", websiteInput), sfield("About me", aboutInput), publicRow];
-	section.append(preview, sfield("Display name", nameInput), avatarField);
-	if (flowRecord) {
-		section.append(...flowFields, element("p", "media-cache-note", "Your public page shows your banner, avatar, name colour, bio and About, with your status icon. Detailed presence is not shown."));
+	const flow_fields = [colour_field, gradient_field, banner_field, bio_field, sfield("Website (quick link)", website_input), sfield("About me", about_input), public_row];
+	section.append(preview, sfield("Display name", name_input), avatar_field);
+	if (flow_record) {
+		section.append(...flow_fields, element("p", "media-cache-note", "Your public page shows your banner, avatar, name colour, bio and About, with your status icon. Detailed presence is not shown."));
 	} else {
-		previewBanner.hidden = true;
+		preview_banner.hidden = true;
 		section.append(element("p", "media-cache-note", "The extended FLow profile (banner, colours, bio, public page) is not available on this server yet."));
 	}
 
@@ -312,11 +311,11 @@ const buildProfileSection = async (client, status, save) => {
 	save.disabled = !client;
 
 	void Promise.all([
-		loadMediaUrl(client, currentAvatarMxc, 96, 96),
-		loadMediaUrl(client, currentBannerMxc, 640, 170)
+		loadMediaUrl(client, current_avatar_mxc, 96, 96),
+		loadMediaUrl(client, current_banner_mxc, 640, 170)
 	]).then(([avatar, banner]) => {
-		avatarUrl = avatar;
-		bannerUrl = banner;
+		avatar_url = avatar;
+		banner_url = banner;
 		renderBanner();
 		renderAvatar();
 	});
@@ -324,24 +323,24 @@ const buildProfileSection = async (client, status, save) => {
 	return section;
 };
 
-export const openSettings = (cache, { client, onLogout, initialTab = "profile" } = {}) => {
+export const openSettings = (cache, { client, onLogout: on_logout, initialTab: initial_tab = "profile" } = {}) => {
 	if (typeof document === "undefined") return null;
 
 	const dialog = element("dialog", "media-cache-dialog settings-dialog");
 
 	const top = element("div", "settings-top");
 	top.append(element("h4", null, "Settings"));
-	const closeIcon = element("button", "hicon-btn");
-	closeIcon.type = "button";
-	closeIcon.setAttribute("aria-label", "Close");
-	closeIcon.innerHTML = CLOSE_ICON;
-	closeIcon.addEventListener("click", () => dialog.close());
-	top.append(closeIcon);
+	const close_icon = element("button", "hicon-btn");
+	close_icon.type = "button";
+	close_icon.setAttribute("aria-label", "Close");
+	close_icon.addEventListener("click", () => dialog.close());
+	top.append(close_icon);
 	dialog.append(top);
+	void applyIcon(close_icon, "x");
 
 	const tabs = element("div", "settings-tabs");
 	tabs.setAttribute("role", "tablist");
-	const tabButtons = new Map();
+	const tab_buttons = new Map();
 	const panels = new Map();
 	for (const [id, label] of [["profile", "Profile"], ["devices", "Devices"], ["storage", "Storage"]]) {
 		const button = element("button", "stab settings-tab", label);
@@ -351,7 +350,7 @@ export const openSettings = (cache, { client, onLogout, initialTab = "profile" }
 		button.setAttribute("role", "tab");
 		button.setAttribute("aria-controls", `settings-panel-${id}`);
 		button.addEventListener("click", () => selectTab(id));
-		tabButtons.set(id, button);
+		tab_buttons.set(id, button);
 		tabs.append(button);
 		const panel = element("div", "settings-body settings-tab-panel");
 		panel.id = `settings-panel-${id}`;
@@ -367,24 +366,24 @@ export const openSettings = (cache, { client, onLogout, initialTab = "profile" }
 	save.disabled = true;
 
 	const foot = element("div", "settings-foot");
-	const footActions = element("div", "s-row s-foot-actions");
+	const foot_actions = element("div", "s-row s-foot-actions");
 	const cancel = element("button", "button s-btn", "Cancel");
 	cancel.type = "button";
 	cancel.addEventListener("click", () => dialog.close());
-	footActions.append(cancel, save);
-	foot.append(status, footActions);
+	foot_actions.append(cancel, save);
+	foot.append(status, foot_actions);
 	dialog.append(foot);
 
 	const selectTab = (id) => {
-		for (const [tabId, button] of tabButtons) {
-			button.classList.toggle("active", tabId === id);
-			button.classList.toggle("selected", tabId === id);
-			button.setAttribute("aria-selected", String(tabId === id));
+		for (const [tab_id, button] of tab_buttons) {
+			button.classList.toggle("active", tab_id === id);
+			button.classList.toggle("selected", tab_id === id);
+			button.setAttribute("aria-selected", String(tab_id === id));
 		}
-		for (const [tabId, panel] of panels) panel.hidden = tabId !== id;
+		for (const [tab_id, panel] of panels) panel.hidden = tab_id !== id;
 		save.hidden = id !== "profile";
 	};
-	selectTab(panels.has(initialTab) ? initialTab : "profile");
+	selectTab(panels.has(initial_tab) ? initial_tab : "profile");
 	showDialog(dialog);
 
 	// The dialog opens at once; each section fills in when its data arrives.
@@ -399,7 +398,7 @@ export const openSettings = (cache, { client, onLogout, initialTab = "profile" }
 	};
 	void load("profile", () => buildProfileSection(client, status, save));
 	void load("devices", () => devicesSettingsSection(client, status));
-	void load("storage", () => storageSettingsSection(cache, { onLogout }));
+	void load("storage", () => storageSettingsSection(cache, { onLogout: on_logout }));
 
 	return dialog;
 };

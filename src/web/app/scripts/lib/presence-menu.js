@@ -1,7 +1,7 @@
 // Status list of the profile panel, with the Do Not Disturb duration as a second screen.
 
 import { element } from "./element.js";
-import { getIcon } from "./icon.js";
+import { applyIcon } from "./icon.js";
 import { DND_DURATIONS, PRESENCE_STATUSES, getPresenceState, setDndDuration, setPresenceStatus } from "./presence.js";
 
 export class PresenceMenu {
@@ -13,9 +13,9 @@ export class PresenceMenu {
 	#durationButtons = new Map();
 	#durationHint = element("span", "pm-hint");
 
-	constructor(root, { onDone } = {}) {
+	constructor(root, { onDone: on_done } = {}) {
 		this.#root = root;
-		this.#onDone = onDone;
+		this.#onDone = on_done;
 		this.#buildStatusView();
 		this.#buildDurationView();
 		root.replaceChildren(this.#statusView, this.#durationView);
@@ -82,7 +82,7 @@ export class PresenceMenu {
 	}
 
 	#loadIcon(icon_slot, icon_name) {
-		void getIcon(icon_name).then((icon_svg) => { if (icon_slot.isConnected) icon_slot.innerHTML = icon_svg; });
+		void applyIcon(icon_slot, icon_name);
 	}
 
 	#buildDurationView() {
@@ -107,12 +107,12 @@ export class PresenceMenu {
 		}
 	}
 
-	#buildItem(label, onSelect) {
+	#buildItem(label, on_select) {
 		const button = element("button", "pm-row");
 		button.type = "button";
 		button.setAttribute("role", "menuitemradio");
 		button.append(element("span", "pm-label", label));
-		button.addEventListener("click", onSelect);
+		button.addEventListener("click", on_select);
 		return button;
 	}
 
@@ -122,8 +122,8 @@ export class PresenceMenu {
 		const buttons = [...this.#root.querySelectorAll(".pm-view:not([hidden]) .pm-row")];
 		if (buttons.length === 0) return;
 		const index = buttons.indexOf(document.activeElement);
-		const nextIndex = index < 0 ? (step > 0 ? 0 : buttons.length - 1) : ((index + step) % buttons.length + buttons.length) % buttons.length;
-		buttons.at(nextIndex)?.focus();
+		const next_index = index < 0 ? (step > 0 ? 0 : buttons.length - 1) : ((index + step) % buttons.length + buttons.length) % buttons.length;
+		buttons.at(next_index)?.focus();
 		event.preventDefault();
 	}
 }

@@ -24,7 +24,7 @@
 
 	padding: 0 0.5rem;
 
-	z-index: 2;
+	z-index: var(--layer-sticky);
 
 	transition: border-color 0.15s ease-in-out;
 }
