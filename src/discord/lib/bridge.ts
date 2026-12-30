@@ -5,7 +5,7 @@ import { ActivityType, AttachmentBuilder, PermissionFlagsBits, WebhookClient, ty
 import { bridgeConfiguration } from "../config.ts";
 import type { BridgeContext } from "./context.ts";
 import type { MatrixMessageDelivery } from "./database.ts";
-import type { InternalRoomInfo, MatrixPresenceState } from "./internal.ts";
+import type { FlowPresenceStatus, InternalRoomInfo, MatrixPresenceState } from "./internal.ts";
 import { ghostUserId, hashShort } from "./pairing.ts";
 import { RemoteMedia } from "./remote-media.ts";
 
@@ -105,14 +105,16 @@ export const ensureDiscordGhost = async (
 // Discord presence -> Matrix presence for a ghost. Only ghosts that
 // already exist are synced (presence updates for users that never
 // messaged through the bridge are ignored); their presence is also
-// refreshed whenever they post, and swept once at startup.
-const discordPresenceToMatrix = (status: string): { presence: MatrixPresenceState; fallbackMessage: string | null } | undefined => {
+// refreshed whenever they post, and swept once at startup. Idle and
+// DND share the Matrix `unavailable` state, so `flowStatus` carries
+// the distinction FLow clients render.
+const discordPresenceToMatrix = (status: string): { presence: MatrixPresenceState; flowStatus: FlowPresenceStatus | null; fallbackMessage: string | null } | undefined => {
 	switch (status) {
-		case "online": return { presence: "online", fallbackMessage: null };
-		case "idle": return { presence: "unavailable", fallbackMessage: "Idle" };
-		case "dnd": return { presence: "unavailable", fallbackMessage: "Do not disturb" };
+		case "online": return { presence: "online", flowStatus: "online", fallbackMessage: null };
+		case "idle": return { presence: "unavailable", flowStatus: "idle", fallbackMessage: "Idle" };
+		case "dnd": return { presence: "unavailable", flowStatus: "dnd", fallbackMessage: "Do not disturb" };
 		case "invisible":
-		case "offline": return { presence: "offline", fallbackMessage: null };
+		case "offline": return { presence: "offline", flowStatus: null, fallbackMessage: null };
 		default: return undefined;
 	}
 };
@@ -123,7 +125,7 @@ export const syncDiscordPresence = async (ctx: BridgeContext, discordUserId: str
 	const mapped = discordPresenceToMatrix(status);
 	if (!mapped || !ctx.db.getGhost(discordUserId)) return;
 
-	await ctx.internal.setPresence(ghostUserId(ctx, discordUserId), mapped.presence, statusMessage ?? mapped.fallbackMessage)
+	await ctx.internal.setPresence(ghostUserId(ctx, discordUserId), mapped.presence, statusMessage ?? mapped.fallbackMessage, mapped.flowStatus)
 		.catch((error) => ctx.logger.warn(`Could not sync Discord presence for ${discordUserId}:`, error));
 };
 

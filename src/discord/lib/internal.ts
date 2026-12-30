@@ -14,6 +14,7 @@ export interface InternalRoomInfo {
 }
 
 export type MatrixPresenceState = "online" | "offline" | "unavailable";
+export type FlowPresenceStatus = "online" | "idle" | "dnd";
 
 export class InternalClient extends InternalApiClient {
 	static fromConfig(config: BridgeConfig): InternalClient {
@@ -40,10 +41,11 @@ export class InternalClient extends InternalApiClient {
 		return result.user_id;
 	}
 
-	async setPresence(userId: string, presence: MatrixPresenceState, statusMessage?: string | null, signal?: AbortSignal): Promise<void> {
+	async setPresence(userId: string, presence: MatrixPresenceState, statusMessage?: string | null, flowStatus?: FlowPresenceStatus | null, signal?: AbortSignal): Promise<void> {
 		await this.request("PUT", `/internal/users/${encodeURIComponent(userId)}/presence`, {
 			presence,
 			status_msg: statusMessage ?? null,
+			"fr.wixonic.flow.status": flowStatus ?? null,
 			currently_active: presence === "online"
 		}, signal);
 	}

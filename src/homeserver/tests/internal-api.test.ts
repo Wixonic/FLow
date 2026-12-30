@@ -233,7 +233,7 @@ test("internal API uploads media for a ghost", async () => {
 test("internal API sets ghost presence and refuses humans", async () => {
 	const session = await registerUser("internalpresence");
 	const ghostId = "@_discord_123456789:flow.test";
-	const putPresence = async (userId: string, body: { presence: string; status_msg?: string | null }) => signedFetch(`/internal/users/${encodeURIComponent(userId)}/presence`, {
+	const putPresence = async (userId: string, body: { presence: string; status_msg?: string | null; "fr.wixonic.flow.status"?: string | null }) => signedFetch(`/internal/users/${encodeURIComponent(userId)}/presence`, {
 		method: "PUT",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify(body)
@@ -248,6 +248,30 @@ test("internal API sets ghost presence and refuses humans", async () => {
 	assert.equal(status.body.presence, "online");
 	assert.equal(status.body.status_msg, "On Discord");
 	assert.equal(status.body.currently_active, true);
+
+	// Discord DND and Idle both map to Matrix `unavailable`; the FLow
+	// status field is what keeps them distinct for FLow clients.
+	const dnd = await putPresence(ghostId, { presence: "unavailable", status_msg: "Do not disturb", "fr.wixonic.flow.status": "dnd" });
+	assert.equal(dnd.status, 200);
+	const dndStatus = await requestJson("GET", `/_matrix/client/v3/presence/${encodeURIComponent(ghostId)}/status`, { token: session.accessToken });
+	assert.equal(dndStatus.body.presence, "unavailable");
+	assert.equal(dndStatus.body["fr.wixonic.flow.status"], "dnd");
+
+	const idle = await putPresence(ghostId, { presence: "unavailable", status_msg: "Idle", "fr.wixonic.flow.status": "idle" });
+	assert.equal(idle.status, 200);
+	const idleStatus = await requestJson("GET", `/_matrix/client/v3/presence/${encodeURIComponent(ghostId)}/status`, { token: session.accessToken });
+	assert.equal(idleStatus.body.presence, "unavailable");
+	assert.equal(idleStatus.body["fr.wixonic.flow.status"], "idle");
+
+	const invalidFlowStatus = await putPresence(ghostId, { presence: "unavailable", "fr.wixonic.flow.status": "banana" });
+	assert.equal(invalidFlowStatus.status, 400);
+
+	// Omitting the field clears any previously stored FLow status.
+	const backOnline = await putPresence(ghostId, { presence: "online", status_msg: "On Discord" });
+	assert.equal(backOnline.status, 200);
+	const clearedStatus = await requestJson("GET", `/_matrix/client/v3/presence/${encodeURIComponent(ghostId)}/status`, { token: session.accessToken });
+	assert.equal(clearedStatus.body.presence, "online");
+	assert.equal(clearedStatus.body["fr.wixonic.flow.status"], undefined);
 
 	const human = await putPresence(session.userId, { presence: "online" });
 	assert.equal(human.status, 403);

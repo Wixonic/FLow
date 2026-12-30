@@ -334,8 +334,9 @@ export class InternalApi {
 
 		if (statusMessage === undefined) throw new InternalError("The status_msg field must be a string or null.", 400);
 
+		const flowStatus = Presence.validateFlowStatus(body["fr.wixonic.flow.status"]);
 		const currentlyActive = typeof body.currently_active === "boolean" ? body.currently_active : presence === "online";
-		const row = Presence.set(user.userIdentifier, presence, statusMessage, currentlyActive);
+		const row = Presence.set(user.userIdentifier, presence, statusMessage, currentlyActive, true, flowStatus);
 		return { user_id: user.userIdentifier, presence: row.presence };
 	}
 

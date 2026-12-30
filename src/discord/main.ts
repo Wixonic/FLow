@@ -106,7 +106,7 @@ export class BridgeService {
 
 			const directRooms = await matrix.directRooms(signal);
 			synchronizer.updateDirectRooms(directRooms);
-			await internal.setPresence(config.systemUserId, "online", "FLow Bridge", signal).then(() => { presenceEnabled = true; }).catch((error) => {
+			await internal.setPresence(config.systemUserId, "online", "FLow Bridge", null, signal).then(() => { presenceEnabled = true; }).catch((error) => {
 				if (!signal.aborted) this.logger.warn("Could not set @system presence:", error);
 			});
 			if (signal.aborted) return;
