@@ -52,14 +52,19 @@ const renderInline = (text) => {
 	let work = escapeHtml(text);
 	const hrefFor = (url) => url.startsWith("www.") ? `https://${url}` : url;
 	work = work.replace(/`([^`]+)`/g, (_match, code) => stash(`<code>${code}</code>`));
-	// Angle-bracketed URLs stay clickable but are stashed before autolinking
-	// so link-embed extraction can suppress their embed (Discord behaviour).
+	// Markdown links first, including the <url> destination form, so the
+	// angle autolink below cannot tear `[label](<url>)` apart.
+	work = work.replace(/\[([^\]]+)\]\((?:&lt;((?:https?:\/\/|www\.)[^\s]+?)&gt;|((?:https?:\/\/|www\.)(?:[^\s()]|\([^\s()]*\))+|mailto:[^\s)]+))\)/g, (_match, label, angle_url, plain_url) => {
+		const url = angle_url ?? plain_url;
+		const angle_marker = angle_url ? ' data-angle-destination="1"' : "";
+		return stash(`<a class="link unlink"${angle_marker} href="${hrefFor(url)}" target="_blank" rel="noopener noreferrer">${emphasis(label)}</a>`);
+	});
+	// Standalone angle-bracketed URLs stay clickable but are stashed before
+	// autolinking so link-embed extraction can suppress their embed.
 	work = work.replace(/&lt;((?:https?:\/\/|www\.)[^\s]+?)&gt;/g, (_match, url) => {
 		const clean = url.replace(/[.,;:!?]+$/, "");
 		return stash(`<a class="link unlink" data-autolink="1" data-angle="1" href="${hrefFor(clean)}" target="_blank" rel="noopener noreferrer">${clean}</a>`);
 	});
-	work = work.replace(/\[([^\]]+)\]\(((?:https?:\/\/|www\.)[^\s)]+|mailto:[^\s)]+)\)/g, (_match, label, url) =>
-		stash(`<a class="link unlink" href="${hrefFor(url)}" target="_blank" rel="noopener noreferrer">${emphasis(label)}</a>`));
 	work = work.replace(/((?:(?:https?:\/\/|www\.)[^\s<]+)|(?<![\w.-])@([\w.-]+)(?::([\w.-]+))?)/g, (match, url, mention_user, mention_server) => {
 		if (mention_user) return stash(mentionSpan(mention_user, mention_server));
 		const clean = url.replace(/[.,;:!?]+$/, "");
@@ -127,7 +132,7 @@ export const renderMarkdownHtml = (text = "") => {
 
 // Detect whether outgoing text contains Markdown formatting worth sending
 // as org.matrix.custom.html (plain messages stay plain m.text).
-const MARKDOWN_HINT = /(\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*\s][^*]*\*|\|\|[^|]+\|\||`[^`]+`|```|^>\s?|^-#\s?|\[[^\]]+\]\((?:https?:\/\/|mailto:))/m;
+const MARKDOWN_HINT = /(\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*\s][^*]*\*|\|\|[^|]+\|\||`[^`]+`|```|^>\s?|^-#\s?|\[[^\]]+\]\(\s*<?(?:https?:\/\/|www\.|mailto:))/m;
 
 export const markdownToMatrixContent = (text, custom_emoji_map = null) => {
 	const has_custom_emoji = custom_emoji_map && custom_emoji_map.size > 0;
@@ -332,10 +337,54 @@ const bindSpoilers = (container) => {
 	});
 };
 
-// Sender HTML is rendered as-is, so bare URLs a bridge left as plain text
-// stay unclickable here (the plain-text fallback autolinks them). Wrap any
-// remaining bare URL text nodes in anchors (or mention pills for matrix.to
-// user permalinks), leaving links, code, and mentions untouched.
+// Split a text node's content into literal text, markdown links, and
+// bare URLs. Older Discord-bridged events carry `[label](<url>)` and
+// `[label](url)` as literal formatted_body text (the bridge's link
+// conversion was broken), so rendering heals them into anchors here
+// instead of showing raw brackets on already-stored messages.
+export const textLinkSegments = (text) => {
+	const value = String(text);
+	const segments = [];
+	const pattern = /\[([^\]]+)\]\(\s*<((?:https?:\/\/|www\.)[^\s>]+)>\s*\)|\[([^\]]+)\]\(((?:https?:\/\/|www\.)(?:[^\s()]|\([^\s()]*\))+)\)|\[([^\]]+)\]\((mailto:[^\s)]+)\)|((?:https?:\/\/|www\.)[^\s<]+)/g;
+	let last_index = 0;
+	for (const match of value.matchAll(pattern)) {
+		if (match.index > last_index) segments.push({ kind: "text", text: value.slice(last_index, match.index) });
+		const label = match[1] ?? match[3] ?? match[5];
+		const href = match[2] ?? match[4] ?? match[6];
+		if (href) segments.push({ kind: "link", label, href });
+		else segments.push({ kind: "url", text: match[7] });
+		last_index = match.index + match[0].length;
+	}
+	if (last_index < value.length) segments.push({ kind: "text", text: value.slice(last_index) });
+	return segments;
+};
+
+const linkOrMentionNode = (label, href) => {
+	const permalink = decodeHref(href).match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
+	if (permalink) {
+		const { userId: user_id, label: resolved_label } = resolveMention(permalink[1], permalink[2]);
+		const span = document.createElement("span");
+		span.className = "mention";
+		span.dataset.localpart = permalink[1];
+		if (user_id) span.dataset.userId = user_id;
+		const trimmed_label = label.trim();
+		span.textContent = trimmed_label && trimmed_label !== href && !/^@[\w.-]+(?::[\w.-]+)?$/.test(trimmed_label) ? label : `@${resolved_label}`;
+		return span;
+	}
+	const anchor = document.createElement("a");
+	anchor.className = "link unlink";
+	anchor.dataset.autolink = "1";
+	anchor.href = href;
+	anchor.target = "_blank";
+	anchor.rel = "noopener noreferrer";
+	anchor.textContent = label;
+	return anchor;
+};
+
+// Sender HTML is rendered as-is, so bare URLs and markdown links a
+// bridge left as plain text stay unclickable here (the plain-text
+// fallback autolinks them). Wrap them in anchors, leaving links,
+// code, and mentions untouched.
 const autolinkBareUrls = (root) => {
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 	const text_nodes = [];
@@ -346,41 +395,31 @@ const autolinkBareUrls = (root) => {
 		// an <a>/<code>/<pre> ancestor (none for those) excludes a node.
 		if (node.parentElement?.closest("a, code, pre")) continue;
 		const text = node.textContent ?? "";
-		if (!text.includes("http") && !text.includes("www.")) continue;
+		if (!text.includes("http") && !text.includes("www.") && !text.includes("mailto:")) continue;
 		const fragment = document.createDocumentFragment();
 		let changed = false;
-		let last_index = 0;
-		for (const match of text.matchAll(/((?:https?:\/\/|www\.)[^\s<]+)/g)) {
-			const raw_url = match[0];
-			const clean_url = raw_url.replace(/[.,;:!?]+$/, "");
-			if (!clean_url) continue;
-			const href = clean_url.startsWith("www.") ? `https://${clean_url}` : clean_url;
-			fragment.append(document.createTextNode(text.slice(last_index, match.index)));
-			const permalink = decodeHref(href).match(/^https:\/\/matrix\.to\/#\/@([\w.-]+):([\w.-]+)\/?$/);
-			if (permalink) {
-				const { userId: user_id, label } = resolveMention(permalink[1], permalink[2]);
-				const span = document.createElement("span");
-				span.className = "mention";
-				span.dataset.localpart = permalink[1];
-				if (user_id) span.dataset.userId = user_id;
-				span.textContent = `@${label}`;
-				fragment.append(span);
-			} else {
-				const anchor = document.createElement("a");
-				anchor.className = "link unlink";
-				anchor.dataset.autolink = "1";
-				anchor.href = href;
-				anchor.target = "_blank";
-				anchor.rel = "noopener noreferrer";
-				anchor.textContent = clean_url;
-				fragment.append(anchor);
+		for (const segment of textLinkSegments(text)) {
+			if (segment.kind === "text") {
+				fragment.append(document.createTextNode(segment.text));
+				continue;
 			}
-			fragment.append(document.createTextNode(raw_url.slice(clean_url.length)));
-			last_index = match.index + raw_url.length;
+			if (segment.kind === "link") {
+				const href = segment.href.startsWith("www.") ? `https://${segment.href}` : segment.href;
+				fragment.append(linkOrMentionNode(segment.label, href));
+				changed = true;
+				continue;
+			}
+			const clean_url = segment.text.replace(/[.,;:!?>\]]+$/, "");
+			if (!clean_url) {
+				fragment.append(document.createTextNode(segment.text));
+				continue;
+			}
+			const href = clean_url.startsWith("www.") ? `https://${clean_url}` : clean_url;
+			fragment.append(linkOrMentionNode(clean_url, href));
+			fragment.append(document.createTextNode(segment.text.slice(clean_url.length)));
 			changed = true;
 		}
 		if (!changed) continue;
-		fragment.append(document.createTextNode(text.slice(last_index)));
 		node.replaceWith(fragment);
 	}
 };

@@ -68,6 +68,8 @@ test("inline markup escapes labels and leaves non-web links as text", () => {
 	assert.equal(formatInline('[<label>](https://example.org/?q="name"&a=1)'),
 		'<a href="https://example.org/?q=%22name%22&amp;a=1" target="_blank" rel="noopener noreferrer">&lt;label&gt;</a>');
 	assert.equal(formatInline("[site](http://example.org)"), "[site](http://example.org)");
+	assert.equal(formatInline("[notes](<https://example.org/a_(b)>)"),
+		'<a href="https://example.org/a_(b)" target="_blank" rel="noopener noreferrer">notes</a>');
 	assert.match(formatInline("[*site*](http://example.org)", { allow_http: true, rich: true }), /<i>site<\/i>/);
 	assert.equal(safeHref("/relative"), null);
 	assert.equal(safeHref("mailto:maya@example.org"), "mailto:maya@example.org");

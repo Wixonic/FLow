@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { getFlowProfiles, invalidateFlowProfile, renderFlowAbout, saveFlowProfile } from "../web/app/scripts/lib/flow-profile.js";
-import { markdownToMatrixContent, renderMarkdownHtml } from "../web/app/scripts/lib/formatting.js";
+import { markdownToMatrixContent, renderMarkdownHtml, textLinkSegments } from "../web/app/scripts/lib/formatting.js";
 import { applyIcon } from "../web/app/scripts/lib/icon.js";
 import { classifyMediaFetch, createMemoryStorage, MediaCache, mediaCacheKey, MemoryBackend } from "../web/app/scripts/lib/media-cache.js";
 import { ModerationApi } from "../web/app/scripts/lib/moderation-api.js";
 import { actionLabel, activityText, powerSummaryText, profileName } from "../web/app/scripts/lib/moderation-formatters.js";
 import { messageView, stripDiscordEmbedTranscription } from "../web/app/scripts/matrix/message-mapping.js";
-import { instagramEmbedUrl, platformForUrl, tiktokEmbedUrl, twitchEmbedUrl } from "../web/app/scripts/lib/link-embeds.js";
+import { extractUrls, instagramEmbedUrl, platformForUrl, tiktokEmbedUrl, twitchEmbedUrl } from "../web/app/scripts/lib/link-embeds.js";
 
 test("FLow profile saves invalidate the batch cache and preserve wire fields", async (context) => {
 	const user_id = "@maya:example.org";
@@ -41,6 +41,44 @@ test("FLow About and Matrix message formatting keep their distinct markup", () =
 	assert.deepEqual(markdownToMatrixContent("**bold**"), {
 		msgtype: "m.text", body: "**bold**", format: "org.matrix.custom.html", formatted_body: "<b>bold</b>"
 	});
+	// A <url> destination keeps parentheses inside the URL and renders as
+	// one plain markdown link, never as literal brackets around an autolink.
+	assert.equal(renderMarkdownHtml("[notes](<https://example.org/a_(b)>)"),
+		'<a class="link unlink" data-angle-destination="1" href="https://example.org/a_(b)" target="_blank" rel="noopener noreferrer">notes</a>');
+	assert.deepEqual(markdownToMatrixContent("[notes](<https://example.org/a>)"), {
+		msgtype: "m.text", body: "[notes](<https://example.org/a>)", format: "org.matrix.custom.html",
+		formatted_body: '<a data-angle-destination="1" href="https://example.org/a" target="_blank" rel="noopener noreferrer">notes</a>'
+	});
+});
+
+test("literal markdown links in stored formatted text heal into link segments", () => {
+	// Shape of the old bridge output on already-stored Discord messages.
+	assert.deepEqual(textLinkSegments("les [releases](<https://github.com/a_(b)>) et https://youtube.com/watch?v=XoDY9vFAaG8"), [
+		{ kind: "text", text: "les " },
+		{ kind: "link", label: "releases", href: "https://github.com/a_(b)" },
+		{ kind: "text", text: " et " },
+		{ kind: "url", text: "https://youtube.com/watch?v=XoDY9vFAaG8" }
+	]);
+	assert.deepEqual(textLinkSegments("[site](https://example.org) [mail](mailto:a@example.org)"), [
+		{ kind: "link", label: "site", href: "https://example.org" },
+		{ kind: "text", text: " " },
+		{ kind: "link", label: "mail", href: "mailto:a@example.org" }
+	]);
+	assert.deepEqual(textLinkSegments("plain text"), [{ kind: "text", text: "plain text" }]);
+});
+
+test("rich cards come from bare URLs and plain []() destinations, never from <> forms", () => {
+	assert.deepEqual(extractUrls("[video](https://www.youtube.com/watch?v=XoDY9vFAaG8)"), ["https://www.youtube.com/watch?v=XoDY9vFAaG8"]);
+	assert.deepEqual(extractUrls("[notes](<https://github.com/wixonic/flow>)"), []);
+	assert.deepEqual(extractUrls("<https://www.youtube.com/watch?v=XoDY9vFAaG8>"), []);
+	assert.deepEqual(extractUrls("`[x](https://example.org/code)`"), []);
+	assert.deepEqual(extractUrls("[wiki](https://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software))"),
+		["https://en.wikipedia.org/wiki/PC_Tools_(Central_Point_Software)"]);
+	// <> forms are skipped without consuming the cap; a bare occurrence of
+	// the same URL still embeds.
+	assert.deepEqual(extractUrls("see [a](<https://example.org/1>), <https://example.org/hidden>, https://example.org/2 and [b](https://example.org/3)"),
+		["https://example.org/2", "https://example.org/3"]);
+	assert.deepEqual(extractUrls("[a](<https://example.org/1>) https://example.org/1"), ["https://example.org/1"]);
 });
 
 test("media cache skips history originals and deduplicates and persists requested bytes", async (context) => {

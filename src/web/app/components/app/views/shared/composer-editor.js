@@ -43,6 +43,7 @@ const composerModel = (root) => {
 			// turn the source into a markdown link).
 			const href = node.getAttribute("href") ?? "";
 			if (node.hasAttribute("data-angle")) { pushMarker("<"); kids(); pushMarker(">"); return; }
+			if (node.hasAttribute("data-angle-destination")) { pushMarker("["); kids(); pushMarker(`](<${href}>)`); return; }
 			if (node.hasAttribute("data-autolink")) { kids(); return; }
 			const label = node.textContent ?? "";
 			if (!href || label === href || href === `https://${label}`) { kids(); return; }

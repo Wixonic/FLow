@@ -26,8 +26,8 @@ export const formatInline = (value, { allow_http = false, rich = false, bold_tag
 		return rich ? formatted.replace(/\*([^*]+)\*/g, "<i>$1</i>").replace(/`([^`]+)`/g, "<code>$1</code>") : formatted;
 	};
 	const link_pattern = allow_http
-		? /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g
-		: /\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g;
+		? /\[([^\]]+)\]\((?:<((?:https?:\/\/)[^\s>]+)>|((?:https?:\/\/)(?:[^\s()]|\([^\s()]*\))+))\)/g
+		: /\[([^\]]+)\]\((?:<(https:\/\/[^\s>]+)>|(https:\/\/(?:[^\s()]|\([^\s()]*\))+))\)/g;
 	const allowed_protocols = allow_http ? ["https:", "http:"] : ["https:"];
 	let output = "";
 	let last_index = 0;
@@ -35,7 +35,7 @@ export const formatInline = (value, { allow_http = false, rich = false, bold_tag
 	while ((match = link_pattern.exec(source))) {
 		output += formatText(source.slice(last_index, match.index));
 		const label = rich ? formatText(match[1]) : escapeHtml(match[1]);
-		const href = safeHref(match[2], { allowed_protocols });
+		const href = safeHref(match[2] ?? match[3], { allowed_protocols });
 		output += href ? `<a href="${escapeHtml(href)}"${rich ? "" : ' target="_blank"'} rel="noopener noreferrer">${label}</a>` : label;
 		last_index = link_pattern.lastIndex;
 	}

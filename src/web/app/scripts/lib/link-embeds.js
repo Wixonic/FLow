@@ -11,29 +11,56 @@ const hrefFor = (url) => String(url).startsWith("www.") ? `https://${url}` : Str
 
 // Embeddable URLs from the plain body plus the <a href> targets of a
 // formatted_body (a markdown link's body may only carry its label).
-// URLs wrapped in <…> never embed (Discord behaviour), and code is ignored.
+// URLs written inside <…> never embed (Discord behaviour), whether a
+// standalone <url> or an angle destination of [label](<url>); bare URLs
+// and plain [label](url) destinations do.
 export const extractUrls = (text = "", formatted_body = null) => {
 	const unique = [];
 	const seen = new Set();
+	const suppressed = new Set();
+	const cleanUrl = (raw) => {
+		let clean = String(raw).trim().replace(/[.,;:!?\]]+$/, "");
+		while (clean.endsWith(")") && (clean.split(")").length - 1) > (clean.split("(").length - 1)) {
+			clean = clean.slice(0, -1).replace(/[.,;:!?\]]+$/, "");
+		}
+		return clean;
+	};
 	const push = (raw) => {
 		if (unique.length >= MAX_EMBEDS_PER_MESSAGE) return;
-		const clean = String(raw).trim().replace(/[.,;:!?)\]]+$/, "");
+		const clean = cleanUrl(raw);
 		const href = hrefFor(clean);
 		if (!/^https?:\/\//i.test(href) || /^https:\/\/matrix\.to\//i.test(href) || seen.has(href)) return;
 		seen.add(href);
 		unique.push(clean);
 	};
+	const suppress = (raw) => {
+		const href = hrefFor(cleanUrl(raw));
+		if (/^https?:\/\//i.test(href)) suppressed.add(href);
+	};
 	if (text) {
 		const stripped = String(text)
-			.replace(/<((?:https?:\/\/|www\.)[^\s>]+)>/g, " ")
 			.replace(/```[\s\S]*?```/g, " ")
 			.replace(/`[^`]+`/g, " ");
-		for (const raw of stripped.match(/(?:https?:\/\/|www\.)[^\s<>()]+/g) ?? []) push(raw);
+		const url_pattern = /\[[^\]]*\]\(\s*<((?:https?:\/\/|www\.)[^\s>]+)>\s*\)|\[[^\]]*\]\(((?:https?:\/\/|www\.)(?:[^\s()]|\([^\s()]*\))+)\)|<((?:https?:\/\/|www\.)[^\s>]+)>|((?:https?:\/\/|www\.)(?:[^\s()]|\([^\s()]*\))+)/g;
+		for (const match of stripped.matchAll(url_pattern)) {
+			const suppressed_url = match[1] ?? match[3];
+			if (suppressed_url) {
+				suppress(suppressed_url);
+				continue;
+			}
+			const url = match[2] ?? match[4];
+			if (url) push(url);
+		}
 	}
 	if (formatted_body && typeof DOMParser !== "undefined") {
 		try {
 			const parsed = new DOMParser().parseFromString(formatted_body, "text/html");
-			for (const anchor of parsed.querySelectorAll("a[href]")) push(anchor.getAttribute("href") ?? "");
+			for (const anchor of parsed.querySelectorAll("a[href]")) {
+				if (anchor.hasAttribute("data-angle") || anchor.hasAttribute("data-angle-destination")) continue;
+				const href = hrefFor(cleanUrl(anchor.getAttribute("href") ?? ""));
+				if (suppressed.has(href)) continue;
+				push(href);
+			}
 		} catch {
 			// Malformed formatted_body: the plain-body URLs above still apply.
 		}

@@ -178,7 +178,7 @@ const discordMarkdownToHtml = (html: string): string => {
 	let work = html
 		.replace(/```(\w*)\n?([\s\S]*?)```/g, (_whole, language: string, code: string) => stash(`<pre><code class="language-${escapeHtml(language)}">${code.replace(/^\n/, "").replace(/\n$/, "")}</code></pre>`))
 		.replace(/`([^`\n]+)`/g, (_whole, code: string) => stash(`<code>${code}</code>`))
-		.replace(/\[([^\]]+)\]\((<?)(https?:\/\/[^\s)>]+)\1\)/g, (_whole, label: string, _angle: string, url: string) => stash(`<a href="${escapeHtml(url)}">${label}</a>`))
+		.replace(/\[([^\]]+)\]\((?:&lt;(https?:\/\/[^\s]+?)&gt;|(https?:\/\/(?:[^\s()]|\([^\s()]*\])+))\)/g, (_whole, label: string, angle_url: string | undefined, plain_url: string | undefined) => stash(`<a${angle_url ? ' data-angle-destination="1"' : ""} href="${escapeHtml((angle_url ?? plain_url ?? "").replaceAll("&amp;", "&"))}">${label}</a>`))
 		.replace(/\*\*\*([^*]+)\*\*\*/g, "<strong><em>$1</em></strong>")
 		.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
 		.replace(/__([^_]+)__/g, "<u>$1</u>")

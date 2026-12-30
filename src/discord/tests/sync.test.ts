@@ -450,6 +450,37 @@ test("Discord gif-provider embeds relay their video source as a gifv video", asy
 	assert.match(String(sent[0]?.body), /\.mp4$/);
 });
 
+test("Discord []() links, including <url> destinations, relay as Matrix anchors", async () => {
+	const database = new BridgeDatabase(":memory:");
+	const context = createContext(database, new Set(), []);
+	const sent: Record<string, unknown>[] = [];
+	context.config.serverName = "test";
+	(context.discord as unknown as { user: { id: string } }).user = { id: "999" };
+	context.internal.ensureGhost = async () => "@_discord_123:test";
+	context.internal.sendMessage = async (_roomId, _userId, content) => {
+		sent.push(content);
+		return "$links";
+	};
+
+	try {
+		linkRoom(database, "!room:test", "channel");
+		const message = {
+			id: "201", guildId: "guild", channelId: "channel", channel: { isTextBased: () => true },
+			author: { id: "123", username: "Alice", globalName: undefined, avatar: null, displayAvatarURL: () => "" },
+			member: null, webhookId: null,
+			content: "les [releases](<https://github.com/highlightjs/highlight.js/releases/tag/12.0.0-beta.1>) et [site](https://example.org/?a=1&b=2)",
+			mentions: { users: new Map(), everyone: false },
+			attachments: new Map(), reference: null, embeds: []
+		} as unknown as Message;
+		await discordMessageToMatrix(context, message, { syncReadState: false });
+	} finally {
+		database.close();
+	}
+
+	assert.equal(sent.length, 1);
+	assert.equal(sent[0]?.formatted_body, 'les <a data-angle-destination="1" href="https://github.com/highlightjs/highlight.js/releases/tag/12.0.0-beta.1">releases</a> et <a href="https://example.org/?a=1&amp;b=2">site</a>');
+});
+
 test("Matrix reply fallbacks are not relayed on top of the Discord reply", async () => {
 	const database = new BridgeDatabase(":memory:");
 	const deliveries: Delivery[] = [];
