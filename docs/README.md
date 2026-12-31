@@ -13,7 +13,7 @@ Status labels are **implemented**, **partial**, **prototype**, or **planned**.
 | **FLow Core** (homeserver) | `src/homeserver/` | **Working prototype.** Matrix Client-Server API, partial federation, media, E2EE, Sliding Sync, presence, and moderation. |
 | **FLow Web** (client) | `src/web/` | **Partial read/write client.** Login/session restore, sync, text/reply/edit sending, reactions, redactions, media upload/rendering, room/space creation, unread badges, and profile/presence/moderation UI. Full Matrix parity and some FLow server APIs remain. |
 | **FLow App** (Tauri) | `src/app/` | **Partial.** Tauri shell, bundled web client, media-cache backend, and release `.app`. Keychain token storage, native notifications, and deep links remain. Third-party link embeds can fetch remote assets. |
-| **FLow ID** (identity) | `src/id/` | **Partial.** Mounted service with auth/account/public UI, OAuth/OIDC, Matrix OpenID linking, SMTP outbox and deterministic local provisioning. Matrix SSO login and full Web multi-account switching remain. |
+| **FLow ID** (identity) | `src/id/` | **Partial.** Mounted service with auth/account/public UI, OAuth/OIDC, Matrix OpenID linking, SMTP outbox and deterministic local provisioning. Matrix SSO login remains; Web multi-account switching is implemented. |
 | **FLow Bridge** (Discord) | `src/discord/` | **Implemented, partial v1.** Channel pairing and bidirectional text/media/edits/deletions/pins. Reactions, threads, Matrix-to-Discord redactions, and account migration remain. |
 | **Internal API** (service provisioning) | `src/homeserver/lib/internal-api.ts` | **Implemented.** Loopback HMAC API on `127.0.0.1:3074` for system/ghost and FLow ID local provisioning plus mirror writes. General provisioning outside FLow ID, room creation, and migration deactivation remain. |
 
@@ -21,7 +21,7 @@ Status labels are **implemented**, **partial**, **prototype**, or **planned**.
 
 - Federation is a deliberate subset, not full Matrix Server-Server parity. Spec-exact state resolution v2, knocking, and remote room upgrades remain.
 - Voice/video, server-side search, thread listing, room summary, and push notifications are not implemented. Ordinary FLow access tokens do not expire; OAuth refresh tokens are supported.
-- FLow ID still needs Matrix SSO / login tokens and full multi-account switching in FLow Web.
+- FLow ID still needs Matrix SSO / login tokens on FLow Core. (Web multi-account switching is implemented; OAuth/QR login exists separately and is not Matrix SSO.)
 - FLow Web still needs Matrix parity and the canonical profile and FLow Files server APIs.
 - The Discord bridge does not mirror reactions or threads. Matrix-to-Discord messages have a persistent retry queue, but Discord-to-Matrix delivery, account migration, and audit are not fully durable.
 
